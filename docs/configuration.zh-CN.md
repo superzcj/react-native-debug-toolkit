@@ -37,7 +37,7 @@
 | `track.maxLogs` | `200` | 正安全整数；内存上限。 |
 | `connect.enabled` | `true` | boolean；页面、发现和上传任务。 |
 | `connect.appId` | `undefined` | string；否则使用 nativeApplicationId；缺少原生标识时 Connect 不可用。 |
-| `connect.endpoint` | `undefined` | string；显式 Hub HTTP(S) 地址；面板保存的手动地址优先。 |
+| `connect.endpoint` | `undefined` | string；显式 Hub HTTP 地址；面板保存的手动地址优先。 |
 | `clipboard.enabled` | `true` | boolean；文本页面及 copyToComputer 动作；不轮询剪贴板。 |
 | `history.enabled` | `true` | boolean；历史日志磁盘读写和页面；业务偏好独立。 |
 | `history.maxSessions` | `5` | 正安全整数；保留会话数上限。 |
