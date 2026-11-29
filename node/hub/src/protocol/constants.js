@@ -1,7 +1,7 @@
 'use strict';
 
 const HUB_NAME = 'react-native-debug-toolkit-hub';
-const HUB_VERSION = '4.0.0';
+const HUB_VERSION = require('../../../../package.json').version;
 const PROTOCOL_VERSION = 1;
 const CANONICAL_VERSION = 1;
 const DEFAULT_PORT = 3800;
