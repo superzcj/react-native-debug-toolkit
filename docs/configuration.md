@@ -37,7 +37,7 @@ The following parser-default column uses JSON, with `undefined` for an absent va
 | `track.maxLogs` | `200` | Positive safe integer; in-memory limit. |
 | `connect.enabled` | `true` | boolean; page, discovery and upload tasks. |
 | `connect.appId` | `undefined` | string; otherwise use nativeApplicationId. Missing native identity makes Connect unavailable. |
-| `connect.endpoint` | `undefined` | string; explicit Hub HTTP(S) address. A saved manual address takes precedence. |
+| `connect.endpoint` | `undefined` | string; explicit Hub HTTP address. A saved manual address takes precedence. |
 | `clipboard.enabled` | `true` | boolean; text page and copyToComputer action; no clipboard polling. |
 | `history.enabled` | `true` | boolean; historical log disk reads/writes and page. Preferences are separate. |
 | `history.maxSessions` | `5` | Positive safe integer; maximum retained sessions. |
