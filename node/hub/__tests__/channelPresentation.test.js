@@ -188,6 +188,21 @@ test('list polling failure invalidates the loaded state so recovery renders the 
   expect(renderList).toHaveBeenCalledTimes(1);
 });
 
+test('session heartbeats that only reorder the list do not redraw it', async () => {
+  const sessions = [{ sessionId: 'first', appId: 'app' }, { sessionId: 'second', appId: 'app' }];
+  const state = { appId: 'app', loadedAppId: 'app', sessionsLoaded: true, sessions, sessionId: null, didAutoOpen: true };
+  const renderList = jest.fn(), scheduleListPolling = jest.fn(), start = html.indexOf('async function loadSessions(');
+  const end = html.indexOf("  $('#appSelect').addEventListener", start);
+  const loadSessions = vm.runInNewContext('(' + html.slice(start, end).trim() + ')', {
+    state, api: jest.fn().mockResolvedValue({ sessions: [sessions[1], sessions[0]] }), app: { innerHTML: '' }, esc: String,
+    t: (key) => key, readHash: () => ({ appId: 'app', sessionId: '' }), renderList, scheduleListPolling, openSession() {},
+  });
+
+  await loadSessions(true);
+  expect(renderList).not.toHaveBeenCalled();
+  expect(scheduleListPolling).toHaveBeenCalledTimes(1);
+});
+
 test('loadSessions(true) does not auto-open a session', async () => {
   const state = {
     appId: 'app',
