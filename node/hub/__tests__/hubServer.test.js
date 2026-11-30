@@ -5,6 +5,7 @@ const http = require('http');
 const os = require('os');
 const path = require('path');
 const { createHubServer } = require('../src/server/hubServer');
+const packageVersion = require('../../../package.json').version;
 
 const appId = 'com.example.audit';
 const sessionId = '123e4567-e89b-42d3-a456-426614174000';
@@ -86,6 +87,11 @@ describe('Local Hub HTTP flow', () => {
       expect(liveHandler?.[1]).toContain('appendLiveEvent(event)');
       expect(liveHandler?.[1]).not.toContain('renderDetail()');
       expect(consolePage.body).toContain('window.scrollBy(0, entry.offsetHeight)');
+
+      const ready = await request(started.address.port, 'GET', '/ready');
+      expect(ready.body.version).toBe(packageVersion);
+      const health = await request(started.address.port, 'GET', '/health');
+      expect(health.body.version).toBe(packageVersion);
     } finally {
       await server.stop();
       fs.rmSync(dataDir, { recursive: true, force: true });

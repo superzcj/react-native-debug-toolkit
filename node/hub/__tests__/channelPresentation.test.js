@@ -94,6 +94,143 @@ test('channel payload renderer preserves raw message and full hex and escapes un
   expect(output).toContain('requestId');
 });
 
+test('channel attachment titles are escaped exactly once', () => {
+  const escape = (value) => String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const render = fn('renderChannelData', 'renderEventData', {
+    renderSection: (title, body) => title + body,
+    renderValue: JSON.stringify,
+    renderCollapsedSection: (title, body) => '<summary>' + escape(title) + '</summary>' + body,
+    esc: escape,
+    t: (key) => key,
+  });
+  const output = render({ message: 'raw', attachments: [{ label: 'A&B <x>', value: 'payload' }] });
+  expect(output).toContain('A&amp;B &lt;x&gt;');
+  expect(output).not.toContain('A&amp;amp;B');
+});
+
+test('copyText reports unavailable when the Clipboard API is missing', () => {
+  const messages = [];
+  const copy = fn('copyText', 'stopListPolling', {
+    navigator: {},
+    showToast: (message) => messages.push(message),
+    t: (key) => key,
+  });
+  copy('payload');
+  expect(messages).toEqual(['web.copyUnavailable']);
+});
+
+test('list polling schedules once, skips hidden pages, and stops for an open session', async () => {
+  const state = { sessionId: null, listPollTimer: null };
+  const timers = [];
+  const loadApps = jest.fn().mockResolvedValue(undefined);
+  const document = { hidden: false };
+  const start = html.indexOf('function stopListPolling(');
+  const end = html.indexOf('async function loadApps(', start);
+  const polling = vm.runInNewContext(
+    '(function(){' + html.slice(start, end) + '; return { scheduleListPolling, stopListPolling }; })()',
+    {
+      state,
+      LIST_POLL_MS: 3000,
+      document,
+      loadApps,
+      setTimeout: (callback) => { timers.push(callback); return timers.length; },
+      clearTimeout: jest.fn(),
+    },
+  );
+
+  polling.scheduleListPolling();
+  polling.scheduleListPolling();
+  expect(timers).toHaveLength(1);
+  await timers[0]();
+  expect(loadApps).toHaveBeenCalledWith(true);
+  expect(timers).toHaveLength(2);
+
+  document.hidden = true;
+  await timers[1]();
+  expect(loadApps).toHaveBeenCalledTimes(1);
+  expect(timers).toHaveLength(3);
+
+  state.sessionId = 'session';
+  polling.scheduleListPolling();
+  expect(timers).toHaveLength(3);
+});
+
+test('list polling failure invalidates the loaded state so recovery renders the list', async () => {
+  const state = {
+    appId: 'app',
+    loadedAppId: 'app',
+    sessionsLoaded: true,
+    sessions: [{ sessionId: 'session', ackThrough: 1 }],
+    sessionId: null,
+    didAutoOpen: true,
+  };
+  const renderList = jest.fn();
+  const api = jest.fn()
+    .mockRejectedValueOnce(new Error('temporary failure'))
+    .mockResolvedValueOnce({ sessions: [{ sessionId: 'session', ackThrough: 1 }] });
+  const start = html.indexOf('async function loadSessions(');
+  const end = html.indexOf("  $('#appSelect').addEventListener", start);
+  const loadSessions = vm.runInNewContext('(' + html.slice(start, end).trim() + ')', {
+    state,
+    api,
+    app: { innerHTML: '' },
+    esc: String,
+    t: (key) => key,
+    readHash: () => ({ appId: 'app', sessionId: '' }),
+    renderList,
+    scheduleListPolling() {},
+    openSession() {},
+  });
+
+  await loadSessions(true);
+  expect(state.sessionsLoaded).toBe(false);
+  await loadSessions(true);
+  expect(renderList).toHaveBeenCalledTimes(1);
+});
+
+test('session heartbeats that only reorder the list do not redraw it', async () => {
+  const sessions = [{ sessionId: 'first', appId: 'app' }, { sessionId: 'second', appId: 'app' }];
+  const state = { appId: 'app', loadedAppId: 'app', sessionsLoaded: true, sessions, sessionId: null, didAutoOpen: true };
+  const renderList = jest.fn(), scheduleListPolling = jest.fn(), start = html.indexOf('async function loadSessions(');
+  const end = html.indexOf("  $('#appSelect').addEventListener", start);
+  const loadSessions = vm.runInNewContext('(' + html.slice(start, end).trim() + ')', {
+    state, api: jest.fn().mockResolvedValue({ sessions: [sessions[1], sessions[0]] }), app: { innerHTML: '' }, esc: String,
+    t: (key) => key, readHash: () => ({ appId: 'app', sessionId: '' }), renderList, scheduleListPolling, openSession() {},
+  });
+
+  await loadSessions(true);
+  expect(renderList).not.toHaveBeenCalled();
+  expect(scheduleListPolling).toHaveBeenCalledTimes(1);
+});
+
+test('loadSessions(true) does not auto-open a session', async () => {
+  const state = {
+    appId: 'app',
+    loadedAppId: 'app',
+    sessionsLoaded: false,
+    sessions: [],
+    sessionId: null,
+    didAutoOpen: false,
+  };
+  const openSession = jest.fn();
+  const start = html.indexOf('async function loadSessions(');
+  const end = html.indexOf("  $('#appSelect').addEventListener", start);
+  const loadSessions = vm.runInNewContext('(' + html.slice(start, end).trim() + ')', {
+    state,
+    api: jest.fn().mockResolvedValue({ sessions: [{ sessionId: 'session', connectionState: 'active' }] }),
+    app: { innerHTML: '' },
+    esc: String,
+    t: (key) => key,
+    readHash: () => ({ appId: '', sessionId: '' }),
+    renderList: jest.fn(),
+    scheduleListPolling() {},
+    openSession,
+  });
+
+  await loadSessions(true);
+  expect(openSession).not.toHaveBeenCalled();
+});
+
 test('opening a channel session reads every server page and resumes streaming after the loaded sequence', async () => {
   const state = {
     appId: 'app',
@@ -126,6 +263,7 @@ test('opening a channel session reads every server page and resumes streaming af
     api,
     app: { innerHTML: '' },
     closeStream() {},
+    stopListPolling() {},
     writeHash() {},
     esc: String,
     t: (key) => key,
