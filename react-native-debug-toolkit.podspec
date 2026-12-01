@@ -1,4 +1,5 @@
 require 'json'
+require_relative 'ios/view_inspector_pods' if defined?(Pod::Installer)
 
 package = JSON.parse(File.read(File.join(__dir__, 'package.json')))
 

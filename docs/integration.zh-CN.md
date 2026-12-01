@@ -2,7 +2,7 @@
 
 [English](integration.md) · [全部配置字段](configuration.zh-CN.md) · [完整示例](examples/integration/App.tsx)
 
-本指南供人和 AI 编程助手使用，适用于版本 4.3.0。先读本页，补充业务数据时再读 configuration.zh-CN.md 和随包示例。无需接入 Skill、内部源码、指定 AI 产品或新的 setup CLI。
+本指南供人和 AI 编程助手使用，适用于版本 4.4.0。先读本页，补充业务数据时再读 configuration.zh-CN.md 和随包示例。无需接入 Skill、内部源码、指定 AI 产品或新的 setup CLI。
 
 ## 1. 找到现有根入口
 
@@ -71,7 +71,7 @@ import { name as appName } from "./app.json";
 AppRegistry.registerComponent(appName, () => App);
 ```
 
-“一行接入”指安装与原生构建之后的一行根包装，默认注册全部十二页：Network、Console、Native、State、Navigation、Track、Connect、Clipboard、History、Environment、Accounts、Custom。没有状态源、账号、环境、ref、自定义组件时显示正常空页，不要编造业务数据填空。
+“一行接入”指安装与原生构建之后的一行根包装，默认注册全部十二页：Network、Console、Native、State、Navigation、Track、Connect、Clipboard、History、Environment、Accounts、Custom，并在 Debug 构建中自动提供「视图检查」动作入口。没有状态源、账号、环境、ref、自定义组件时显示正常空页，不要编造业务数据填空。
 
 需要业务绑定时，把完整 [App.tsx](examples/integration/App.tsx)、[debug.config.tsx](examples/integration/debug.config.tsx)、[source.ts](examples/integration/source.ts)、[Verification.tsx](examples/integration/Verification.tsx) 放在同一个目录。示例包括本地演示身份（不是远程认证）、共享外部 store、App 内 Context Provider、source 自定义页和真实请求验证。将演示切换操作替换为实际认证逻辑。配置通过 import 传入，SDK 不自动扫描文件。
 

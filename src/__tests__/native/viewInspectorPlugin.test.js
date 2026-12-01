@@ -1,98 +1,75 @@
-jest.mock('expo/config-plugins', () => {
-  const hook = name => (config, callback) => {
-    config.hooks[name] = callback;
-    return config;
-  };
-  return {
-    withBaseMod: (config, { action }) => {
-      config.hooks.podfileProperties = mod => action({
-        ...mod,
-        modRequest: { nextMod: config.nextPodfilePropertiesMod ?? (value => value) },
-      });
-      return config;
-    },
-    withPodfile: hook('podfile'),
-  };
-}, { virtual: true });
+jest.mock('expo/config-plugins', () => ({
+  withDangerousMod: (config, [, action]) => ({ ...config, migrate: action }),
+  withPodfileProperties: (config, action) => ({ ...config, properties: action }),
+}), { virtual: true });
 
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const withViewInspector = require('../../../expo/view-inspector');
 
-function fixture() {
-  return {
-    hooks: {},
-    mods: {
-      podfileProperties: { modResults: { 'apple.extraPods': '[{"name":"Other"}]' } },
-      podfile: { modResults: { contents: 'post_install do |installer|\nend\n' } },
-    },
-  };
-}
+const legacyPod = { name: 'FLEX', version: '5.22.10', configurations: ['Debug'] };
+const legacyPatch = [
+  '    # react-native-debug-toolkit FLEX snapshot patch',
+  '    require File.join(File.dirname(`node --print "require.resolve(\'react-native-debug-toolkit/package.json\')"`.strip), \'ios\', \'patch_flex\')',
+  '    patch_debug_toolkit_flex(installer)',
+].join('\n') + '\n';
+const hostHook = '    host_post_install(installer)\n';
+const hostPodfile = '  post_install do |installer|\n' + hostHook + '  end\n';
+let iosRoot, podfilePath, propertiesPath;
 
-async function apply(config) {
-  for (const [name, callback] of Object.entries(config.hooks)) {
-    await callback(config.mods[name]);
-  }
+beforeEach(() => {
+  iosRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'view-inspector-expo-'));
+  podfilePath = path.join(iosRoot, 'Podfile');
+  propertiesPath = path.join(iosRoot, 'Podfile.properties.json');
+  fs.writeFileSync(podfilePath, hostPodfile);
+  fs.writeFileSync(propertiesPath, '{}');
+});
+afterEach(() => fs.rmSync(iosRoot, { recursive: true, force: true }));
+
+function prebuild(options) {
+  const mods = withViewInspector({}, options);
+  mods.migrate({ modRequest: { platformProjectRoot: iosRoot } });
+  const modResults = JSON.parse(fs.readFileSync(propertiesPath, 'utf8'));
+  const properties = mods.properties({ modResults }).modResults;
+  fs.writeFileSync(propertiesPath, JSON.stringify(properties));
+  return properties;
 }
 
 test.each([
-  [undefined, true],
-  [{}, true],
-  [{ ios: false }, false],
-  [{ android: true }, true],
-  [{ enabled: true, ios: true, android: true }, true],
-  [{ enabled: true, ios: false, android: true }, false],
-  [{ enabled: true, ios: true, android: false }, true],
-  [{ enabled: true, ios: false, android: false }, false],
-  [{ enabled: false, ios: true, android: true }, false],
-  [{ enabled: false, ios: false, android: true }, false],
-  [{ enabled: false, ios: true, android: false }, false],
-  [{ enabled: false, ios: false, android: false }, false],
-])('applies options %j to iOS FLEX only without touching Android Gradle', async (options, ios) => {
-  const config = fixture();
-  const before = JSON.parse(JSON.stringify(config.mods));
-  expect(withViewInspector(config, options)).toBe(config);
-  await apply(config);
-  expect(Object.keys(config.hooks).sort()).toEqual(ios ? ['podfile', 'podfileProperties'] : []);
-  if (ios) {
-    expect(JSON.parse(config.mods.podfileProperties.modResults['apple.extraPods'])).toEqual([
-      { name: 'Other' },
-      { name: 'FLEX', version: '5.22.10', configurations: ['Debug'] },
-    ]);
-    expect(config.mods.podfile.modResults.contents).toContain('patch_debug_toolkit_flex(installer)');
-  } else {
-    expect(config.mods.podfileProperties).toEqual(before.podfileProperties);
-    expect(config.mods.podfile).toEqual(before.podfile);
-  }
+  [undefined, undefined],
+  [{ ios: true }, undefined],
+  [{ android: false }, undefined],
+  [{ ios: false }, 'false'],
+  [{ enabled: false }, 'false'],
+])('preserves the Expo opt-out for %j without changing other pods', (options, expected) => {
+  const pods = JSON.stringify([{ name: 'Other' }, legacyPod]);
+  fs.writeFileSync(propertiesPath, JSON.stringify({ 'apple.extraPods': pods }));
+  const properties = prebuild(options);
+  expect(properties['debugToolkit.iosViewInspector']).toBe(expected);
+  expect(properties['apple.extraPods']).toBe(pods);
+  expect(fs.readFileSync(podfilePath, 'utf8')).toBe(hostPodfile);
 });
 
-test('applying the plugin repeatedly is idempotent across prebuilds', async () => {
-  const config = fixture();
-  withViewInspector(config);
-  await apply(config);
-  const once = JSON.stringify(config.mods);
-  await apply(config);
-  expect(JSON.stringify(config.mods)).toBe(once);
+test.each([undefined, { ios: false }, { enabled: false }])('migrates a legacy prebuild with %j and can re-enable it', options => {
+  const hostPods = [{ name: 'Other' }, { ...legacyPod, path: '../HostFLEX' }];
+  const legacyProperties = { 'apple.extraPods': JSON.stringify([...hostPods, legacyPod]), owner: 'host' };
+  fs.writeFileSync(propertiesPath, JSON.stringify(legacyProperties));
+  fs.writeFileSync(podfilePath, hostPodfile.replace(hostHook, legacyPatch + hostHook).replaceAll('\n', '\r\n'));
+
+  const hostProperties = { 'apple.extraPods': JSON.stringify(hostPods), owner: 'host' };
+  const expected = options ? { ...hostProperties, 'debugToolkit.iosViewInspector': 'false' } : hostProperties;
+  expect(prebuild(options)).toEqual(expected);
+  expect(fs.readFileSync(podfilePath, 'utf8')).toBe(hostPodfile.replaceAll('\n', '\r\n'));
+  expect(prebuild(options)).toEqual(expected);
+  expect(prebuild()).toEqual(hostProperties);
 });
 
-test('retains other pods when another property mod overwrites the pod list', async () => {
-  const config = fixture();
-  config.nextPodfilePropertiesMod = mod => {
-    mod.modResults['apple.extraPods'] = JSON.stringify([{ name: 'Other' }]);
-    return mod;
-  };
-  withViewInspector(config);
-  await apply(config);
-  expect(JSON.parse(config.mods.podfileProperties.modResults['apple.extraPods'])).toEqual([
-    { name: 'Other' },
-    { name: 'FLEX', version: '5.22.10', configurations: ['Debug'] },
-  ]);
-});
-
-test('handles empty string apple.extraPods without failing JSON parsing', async () => {
-  const config = fixture();
-  config.mods.podfileProperties.modResults['apple.extraPods'] = '';
-  withViewInspector(config);
-  await apply(config);
-  expect(JSON.parse(config.mods.podfileProperties.modResults['apple.extraPods'])).toEqual([
-    { name: 'FLEX', version: '5.22.10', configurations: ['Debug'] },
-  ]);
+test('preserves a host-edited patch and its FLEX declaration', () => {
+  const edited = hostPodfile.replace(hostHook, legacyPatch.replace('patch_flex', 'host_patch') + hostHook);
+  const pods = JSON.stringify([legacyPod]);
+  fs.writeFileSync(podfilePath, edited);
+  fs.writeFileSync(propertiesPath, JSON.stringify({ 'apple.extraPods': pods }));
+  expect(prebuild({ ios: false })['apple.extraPods']).toBe(pods);
+  expect(fs.readFileSync(podfilePath, 'utf8')).toBe(edited);
 });

@@ -135,7 +135,10 @@ afterAll(() => {
   consoleWarnSpy.mockRestore();
 });
 
-beforeEach(() => { NativeModules.DebugToolkitDevConnect = { isDebugBuild: async () => true }; });
+beforeEach(() => {
+  NativeModules.DebugToolkitDevConnect = { isDebugBuild: async () => true };
+  NativeModules.DebugToolkitViewInspector = { show: jest.fn() };
+});
 
 test('opens the complete showcase directly with a single active root host', async () => {
   global.fetch = mockHubFetch() as jest.MockedFunction<typeof fetch>;

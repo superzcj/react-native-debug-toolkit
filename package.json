@@ -1,6 +1,6 @@
 {
   "name": "react-native-debug-toolkit",
-  "version": "4.3.0",
+  "version": "4.4.0",
   "description": "React Native debugging toolkit with an in-app HTTP inspector, console logs, a local Web Console, and runtime diagnostics for AI coding assistants",
   "main": "lib/commonjs/index.js",
   "module": "lib/module/index.js",
@@ -50,12 +50,13 @@
     "!**/__mocks__",
     "!**/.gradle/**",
     "!android/build/**",
-    "!android/.cxx/**"
+    "!android/.cxx/**",
+    "!android/.settings/**"
   ],
   "scripts": {
     "hub": "node bin/debug-toolkit.js hub dev",
     "demo:ios": "npm --prefix Demo run ios",
-    "demo:android": "npm --prefix Demo run android",
+    "demo:android": "npm --prefix Demo run android --",
     "ai:init": "node bin/debug-toolkit.js init",
     "typecheck": "tsc --noEmit",
     "typecheck:api": "tsc -p type-tests/tsconfig.json",

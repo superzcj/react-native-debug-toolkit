@@ -1,5 +1,9 @@
 'use strict';
 
+const fs = require('node:fs');
+const path = require('node:path');
+const { isDeepStrictEqual } = require('node:util');
+
 let expoConfigPlugins;
 try {
   expoConfigPlugins = require('expo/config-plugins');
@@ -7,43 +11,44 @@ try {
   expoConfigPlugins = require(require.resolve('expo/config-plugins', { paths: [process.cwd()] }));
 }
 
-const {
-  withBaseMod,
-  withPodfile,
-} = expoConfigPlugins;
+const { withDangerousMod, withPodfileProperties } = expoConfigPlugins;
+const legacyPod = { name: 'FLEX', version: '5.22.10', configurations: ['Debug'] };
+const legacyPatch = /^[ \t]*# react-native-debug-toolkit FLEX snapshot patch[ \t]*\r?\n([^\n]*)\n[ \t]*patch_debug_toolkit_flex\(installer\)[ \t]*(?:\r?\n|$)/m;
+const legacyRequire = 'require File.join(File.dirname(`node --print "require.resolve(\'react-native-debug-toolkit/package.json\')"`.strip), \'ios\', \'patch_flex\')';
 
-// Android uses the built-in AndroidX inspector via autolinking; this plugin only configures iOS FLEX.
-// Legacy `android` option values are accepted and ignored for backward compatibility.
+// FLEX is installed by autolinking. Keep the existing plugin options for apps
+// that explicitly opt out of the iOS dependency.
 module.exports = function withViewInspector(config, { enabled = true, ios = true } = {}) {
-  if (!enabled || !ios) return config;
+  // Migrate the two files written by the old plugin before Expo reapplies host extraPods.
+  config = withDangerousMod(config, ['ios', (mod) => {
+    const iosRoot = mod.modRequest.platformProjectRoot;
+    const podfilePath = path.join(iosRoot, 'Podfile');
+    if (!fs.existsSync(podfilePath)) return mod;
+    const podfile = fs.readFileSync(podfilePath, 'utf8');
+    const patch = podfile.match(legacyPatch);
+    if (!patch || patch[1].trim() !== legacyRequire) return mod;
 
-  config = withBaseMod(config, {
-    platform: 'ios',
-    mod: 'podfileProperties',
-    async action({ modRequest: { nextMod, ...modRequest }, ...mod }) {
-      // Merge after the other property mods, including expo-build-properties.
-      const result = await nextMod({ ...mod, modRequest });
-      const pods = JSON.parse(result.modResults['apple.extraPods'] || '[]');
-      result.modResults['apple.extraPods'] = JSON.stringify([
-        ...pods.filter((pod) => pod.name !== 'FLEX'),
-        { name: 'FLEX', version: '5.22.10', configurations: ['Debug'] },
-      ]);
-      return result;
-    },
-  });
-  config = withPodfile(config, (mod) => {
-    const marker = '# react-native-debug-toolkit FLEX snapshot patch';
-    if (mod.modResults.contents.includes(marker)) return mod;
-    const needle = /^([ \t]*post_install do \|installer\|[ \t]*)$/m;
-    if (!needle.test(mod.modResults.contents)) throw new Error('Cannot locate the iOS Podfile post_install block');
-    const patch = [
-      marker,
-      'require File.join(File.dirname(`node --print "require.resolve(\'react-native-debug-toolkit/package.json\')"`.strip), \'ios\', \'patch_flex\')',
-      'patch_debug_toolkit_flex(installer)',
-    ].map((line) => `    ${line}`).join('\n');
-    mod.modResults.contents = mod.modResults.contents.replace(needle, `$1\n${patch}`);
+    const propertiesPath = path.join(iosRoot, 'Podfile.properties.json');
+    if (fs.existsSync(propertiesPath)) {
+      const properties = JSON.parse(fs.readFileSync(propertiesPath, 'utf8'));
+      const pods = JSON.parse(properties['apple.extraPods'] || '[]');
+      const index = pods.findLastIndex(pod => isDeepStrictEqual(pod, legacyPod));
+      if (index !== -1) {
+        pods.splice(index, 1);
+        properties['apple.extraPods'] = JSON.stringify(pods);
+        fs.writeFileSync(propertiesPath, JSON.stringify(properties, null, 2) + '\n');
+      }
+    }
+    fs.writeFileSync(podfilePath, podfile.replace(patch[0], ''));
+    return mod;
+  }]);
+
+  return withPodfileProperties(config, (mod) => {
+    if (enabled && ios) {
+      delete mod.modResults['debugToolkit.iosViewInspector'];
+    } else {
+      mod.modResults['debugToolkit.iosViewInspector'] = 'false';
+    }
     return mod;
   });
-
-  return config;
 };

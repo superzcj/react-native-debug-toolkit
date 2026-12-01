@@ -1,6 +1,7 @@
 package com.reactnativedebugtoolkit;
 
 import android.app.Activity;
+import androidx.annotation.Keep;
 import androidx.annotation.NonNull;
 import com.facebook.react.bridge.LifecycleEventListener;
 import com.facebook.react.bridge.Promise;
@@ -10,10 +11,12 @@ import com.facebook.react.bridge.ReactMethod;
 import com.facebook.react.bridge.UiThreadUtil;
 import java.lang.ref.WeakReference;
 
+@Keep
 public class DebugToolkitViewInspectorModule extends ReactContextBaseJavaModule implements LifecycleEventListener {
   private WeakReference<ViewInspectorOverlay> activeOverlay = new WeakReference<>(null);
   private WeakReference<Activity> activeActivity = new WeakReference<>(null);
 
+  @Keep
   public DebugToolkitViewInspectorModule(ReactApplicationContext context) {
     super(context);
     context.addLifecycleEventListener(this);

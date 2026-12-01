@@ -127,7 +127,9 @@ export function createToolkitRuntime(
       settle('disabled');
       return;
     }
-    const enabledFeatures = Object.values(config.features).filter((feature) => feature.enabled);
+    const enabledFeatures = Object.values(config.features).filter(feature =>
+      feature.enabled && (feature.key !== 'viewInspector' || deps.hasNativeViewInspector),
+    );
     // Register all enabled pages atomically, including those with invalid options.
     features = Object.fromEntries(enabledFeatures.map((feature) => [feature.key, {
       phase: feature.issues.length > 0 ? 'error' : 'initializing', issues: [...feature.issues],

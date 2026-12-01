@@ -19,6 +19,7 @@ export interface FeatureDriver {
 export interface RuntimeDependencies {
   detectDebugBuild(signal: AbortSignal): Promise<boolean | undefined>;
   fallbackDev: boolean | undefined;
+  readonly hasNativeViewInspector: boolean;
   createDriver(config: NormalizedFeature): FeatureDriver;
   publish(features: Partial<Record<FeatureKey, FeatureStatus>>): void;
 }

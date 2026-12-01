@@ -21,10 +21,10 @@ test('opens the inspector and reports unavailable and native errors', async () =
   await feature.onSelect!();
   expect(Alert.alert).not.toHaveBeenCalled();
   await feature.onSelect!();
-  expect(Alert.alert).toHaveBeenLastCalledWith('View inspector', expect.stringContaining('not installed'));
+  expect(Alert.alert).toHaveBeenLastCalledWith('View inspector', expect.stringContaining('Rebuild the Debug app'));
   await feature.onSelect!();
   expect(Alert.alert).toHaveBeenLastCalledWith('View inspector', 'native failure');
   delete NativeModules.DebugToolkitViewInspector;
   await feature.onSelect!();
-  expect(Alert.alert).toHaveBeenLastCalledWith('View inspector', expect.stringContaining('not installed'));
+  expect(Alert.alert).toHaveBeenLastCalledWith('View inspector', expect.stringContaining('Rebuild the Debug app'));
 });

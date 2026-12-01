@@ -66,7 +66,7 @@ export interface DebugToolkitConfig<
 > {
   enabled?: boolean;
   logChannels?: readonly LogChannelConfig[];
-  /** Show the native view inspector in the panel. Requires the optional native integration. */
+  /** The panel includes the native inspector in Debug builds by default. Set false to hide it. */
   viewInspector?: boolean | FeatureConfig<{}>;
   locale?: 'en' | 'zh-CN';
   network?: FeatureConfig<{ maxLogs?: number; excludeUrls?: readonly (string | RegExp)[] }>;

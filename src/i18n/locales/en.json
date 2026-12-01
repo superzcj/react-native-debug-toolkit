@@ -27,7 +27,7 @@
   "quickActions.error": "Action failed",
   "viewInspector.title": "View inspector",
   "viewInspector.short": "Inspect",
-  "viewInspector.unavailable": "The view inspector is not installed. Rebuild the Debug app.",
+  "viewInspector.unavailable": "The view inspector is unavailable in this build. Rebuild the Debug app.",
   "common.bad": "Bad",
   "common.time": "Time",
   "common.duration": "Duration",

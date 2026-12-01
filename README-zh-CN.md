@@ -41,6 +41,7 @@
 | **快捷操作**            | 长按悬浮球执行配置的业务操作，例如切换环境、刷新页面                                             |
 | **日志同步**            | 将请求、JS/原生日志、状态、导航和埋点同步到本地 Hub；支持上传一次与持续同步                      |
 | **测试账号 / 历史会话** | 接入业务账号切换，回看保留的历史日志                                                             |
+| **视图检查**            | 在 Debug 构建中直接检查原生视图树、盒模型与 3D 分层视角（Release 构建不引入）                    |
 
 Network 和 Console 在初始化后自动采集；状态、导航、埋点及业务工具按需接入。[查看接入示例与采集范围](docs/configuration.zh-CN.md)
 
@@ -85,7 +86,7 @@ export default withDebugToolkit(App);
 
 ### 连接浏览器与 AI
 
-Hub 默认不自动探测。4.3.0 已包含 `withDebugToolkitMetro`；要在 `hub dev` 运行时自动连接，请在 App 的 Metro 配置中包装已有配置并重启 Metro：
+Hub 默认不自动探测。4.4.0 已包含 `withDebugToolkitMetro`；要在 `hub dev` 运行时自动连接，请在 App 的 Metro 配置中包装已有配置并重启 Metro：
 
 ```js
 const { getDefaultConfig } = require('@react-native/metro-config');

@@ -11,8 +11,16 @@ const hosts: ReturnType<typeof createToolkitHost>[] = [];
 function host(config?: Parameters<typeof createToolkitHost>[0]) {
   const value = createToolkitHost(config); hosts.push(value); return value;
 }
-beforeEach(() => { diagnostics.mockClear(); NativeModules.DebugToolkitDevConnect = { isDebugBuild: jest.fn(async () => true) }; });
-afterEach(() => { hosts.splice(0).forEach(value => value.dispose()); jest.useRealTimers(); });
+beforeEach(() => {
+  diagnostics.mockClear();
+  NativeModules.DebugToolkitDevConnect = { isDebugBuild: jest.fn(async () => true) };
+  NativeModules.DebugToolkitViewInspector = { show: jest.fn() };
+});
+afterEach(() => {
+  hosts.splice(0).forEach(value => value.dispose());
+  delete NativeModules.DebugToolkitViewInspector;
+  jest.useRealTimers();
+});
 afterAll(() => { diagnostics.mockRestore(); });
 
 test('constructing the host is pure and disposing it before start is cancelled', async () => {
@@ -40,7 +48,7 @@ test('panel open, close and subscriptions are idempotent and owner-scoped', asyn
 
 test('actions-only configuration publishes quick actions without creating feature pages', async () => {
   const onPress = jest.fn();
-  const disabledFeatures = Object.fromEntries(FEATURE_KEYS.filter(key => key !== 'viewInspector').map((key) => [key, { enabled: false }]));
+  const disabledFeatures = Object.fromEntries(FEATURE_KEYS.map(key => [key, { enabled: false }]));
   const value = host({
     enabled: true,
     ...disabledFeatures,
@@ -54,13 +62,43 @@ test('actions-only configuration publishes quick actions without creating featur
   ]);
 });
 
-test('configuration errors keep their page while the other eleven start', async () => {
+test('configuration errors keep their page while other features start', async () => {
   const value = host({ network: { maxLogs: 0 } }); value.start();
   expect((await value.ready).status).toBe('partial');
-  expect(value.features.map(feature => feature.name)).toEqual(FEATURE_KEYS.filter(key => key !== 'viewInspector'));
+  expect(value.features.map(feature => feature.name)).toEqual(FEATURE_KEYS);
   expect(value.features[0]!.status).toEqual({ phase: 'error', issues: [expect.objectContaining({ path: 'network.maxLogs' })] });
   value.actions.track('still-works');
   expect(value.actions.getReport().logs.track).toHaveLength(1);
+});
+
+test('hides the iOS inspector when native FLEX installation is disabled', async () => {
+  NativeModules.DebugToolkitViewInspector = { isAvailable: false, show: jest.fn() };
+  const value = host({ viewInspector: true });
+  value.start();
+  expect((await value.ready).features.viewInspector).toBeUndefined();
+  expect(value.features.map(feature => feature.name)).not.toContain('viewInspector');
+});
+
+test('reads inspector availability from getConstants() without touching direct constant properties', async () => {
+  const directAccess = jest.fn(() => true);
+  const unavailable = { show: jest.fn(), getConstants: jest.fn(() => ({ isAvailable: false })) };
+  Object.defineProperty(unavailable, 'isAvailable', { get: directAccess, enumerable: true });
+  NativeModules.DebugToolkitViewInspector = unavailable;
+  const hidden = host({ viewInspector: true });
+  hidden.start();
+  expect((await hidden.ready).features.viewInspector).toBeUndefined();
+  expect(unavailable.getConstants).toHaveBeenCalled();
+  expect(directAccess).not.toHaveBeenCalled();
+
+  NativeModules.DebugToolkitViewInspector = { show: jest.fn(), getConstants: jest.fn(() => ({ isAvailable: true })) };
+  const visible = host({ viewInspector: true });
+  visible.start();
+  expect((await visible.ready).features.viewInspector).toEqual({ phase: 'ready', issues: [] });
+
+  NativeModules.DebugToolkitViewInspector = { show: jest.fn(), getConstants: jest.fn(() => ({})) };
+  const androidDefault = host({ viewInspector: true });
+  androidDefault.start();
+  expect((await androidDefault.ready).features.viewInspector).toEqual({ phase: 'ready', issues: [] });
 });
 
 test.each([null, 'yes'])('invalid inspector configuration %s leaves other features usable', async (viewInspector) => {
@@ -128,7 +166,7 @@ test('a ten-second detection timeout discards late startup and a new host can in
   const replacement = host(); replacement.start(); await replacement.ready;
   finish(true); await Promise.resolve();
   expect(first.features).toEqual([]);
-  expect(replacement.features).toHaveLength(12);
+  expect(replacement.features).toHaveLength(FEATURE_KEYS.length);
 });
 
 test('local release opt-in and unknown builds never discover or upload automatically', async () => {
@@ -136,6 +174,7 @@ test('local release opt-in and unknown builds never discover or upload automatic
   const fetch = jest.fn(); global.fetch = fetch;
   try {
     NativeModules.DebugToolkitDevConnect = { isDebugBuild: async () => false, getAppInfo: async () => ({ nativeApplicationId: 'com.release' }) };
+    delete NativeModules.DebugToolkitViewInspector;
     const release = host({ enabled: true }); release.start(); await release.ready;
     expect(release.features).toHaveLength(12); expect(fetch).not.toHaveBeenCalled(); release.dispose();
     delete NativeModules.DebugToolkitDevConnect;
@@ -148,7 +187,7 @@ test('actions-only hosts apply their explicit locale without starting feature se
   configureLocale('en');
   const value = host({
     enabled: true, locale: 'zh-CN',
-    ...Object.fromEntries(FEATURE_KEYS.filter(key => key !== 'viewInspector').map(key => [key, { enabled: false }])),
+    ...Object.fromEntries(FEATURE_KEYS.map(key => [key, { enabled: false }])),
     quickActions: { items: [{ id: 'run', title: '执行', onPress: () => {} }] },
   });
   value.start();
@@ -179,6 +218,7 @@ test('an inspector-only host respects global disable and non-debuggable defaults
   expect(disabled.getSnapshot().panelOpen).toBe(false);
 
   NativeModules.DebugToolkitDevConnect.isDebugBuild = async () => false;
+  delete NativeModules.DebugToolkitViewInspector;
   const release = host({ ...disabledPages, viewInspector: { enabled: true } });
   release.start();
   expect((await release.ready).status).toBe('disabled');

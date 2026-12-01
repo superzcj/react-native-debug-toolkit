@@ -20,14 +20,12 @@ const disabledPages = {
   environment: { enabled: false }, accounts: { enabled: false }, tabs: { enabled: false },
 };
 
-test('view inspector follows app logs and opens after the panel closes', async () => {
+test('the built-in Debug inspector follows app logs and opens after the panel closes', async () => {
   NativeModules.DebugToolkitDevConnect = { isDebugBuild: async () => true };
   const show = jest.fn(async () => 'opened');
   NativeModules.DebugToolkitViewInspector = { show };
   const Wrapped = withDebugToolkit(() => null, {
-    enabled: true,
     logChannels: [{ id: 'app', title: '应用' }],
-    viewInspector: true,
   });
   let tree!: ReturnType<typeof create>;
   let frame: Parameters<typeof requestAnimationFrame>[0] | undefined;
@@ -54,11 +52,28 @@ test('view inspector follows app logs and opens after the panel closes', async (
 });
 
 
+test('a Release panel omits the inspector even with an explicit opt-in', async () => {
+  NativeModules.DebugToolkitDevConnect = { isDebugBuild: async () => false };
+  const Wrapped = withDebugToolkit(() => null, { ...disabledPages, track: {}, enabled: true, viewInspector: true });
+  let tree!: ReturnType<typeof create>;
+  try {
+    await act(async () => { tree = create(<Wrapped />); });
+    await act(async () => { await debug.ready(); debug.open(); });
+    expect(tree.root.findAllByProps({ testID: 'debug-page-track' }).length).toBeGreaterThan(0);
+    expect(tree.root.findAllByProps({ testID: 'debug-tab-viewInspector' })).toHaveLength(0);
+    expect(debug.getReport().features.viewInspector).toBeUndefined();
+    await act(async () => { debug.close(); debug.open('viewInspector'); });
+    expect(tree.root.findAllByProps({ testID: 'debug-page-track' })).toHaveLength(0);
+  } finally {
+    await act(async () => { tree?.unmount(); });
+  }
+});
+
 test('inspector alone renders the launcher and opens after selecting the action', async () => {
   NativeModules.DebugToolkitDevConnect = { isDebugBuild: async () => true };
   const show = jest.fn(async () => 'opened');
   NativeModules.DebugToolkitViewInspector = { show };
-  const Wrapped = withDebugToolkit(() => null, { enabled: true, locale: 'en', ...disabledPages, viewInspector: { enabled: true } });
+  const Wrapped = withDebugToolkit(() => null, { locale: 'en', ...disabledPages });
   let tree!: ReturnType<typeof create>;
   let frame: Parameters<typeof requestAnimationFrame>[0] | undefined;
   try {
@@ -132,7 +147,7 @@ test('opening the action by name waits for its feature to initialize', async () 
   NativeModules.DebugToolkitDevConnect = { isDebugBuild: () => new Promise(resolve => { finishDetection = resolve; }) };
   const show = jest.fn(async () => 'opened');
   NativeModules.DebugToolkitViewInspector = { show };
-  const Wrapped = withDebugToolkit(() => null, { enabled: true, ...disabledPages, viewInspector: true });
+  const Wrapped = withDebugToolkit(() => null, { enabled: true, ...disabledPages });
   let tree!: ReturnType<typeof create>;
   try {
     await act(async () => { tree = create(<Wrapped />); });
@@ -156,7 +171,7 @@ test.each(['close', 'press the close button', 'open without a target', 'tap a ta
     NativeModules.DebugToolkitDevConnect = { isDebugBuild: () => new Promise(resolve => { finishDetection = resolve; }) };
     const show = jest.fn(async () => 'opened');
     NativeModules.DebugToolkitViewInspector = { show };
-    const Wrapped = withDebugToolkit(() => null, { enabled: true, ...disabledPages, state: {}, track: {}, viewInspector: true });
+    const Wrapped = withDebugToolkit(() => null, { enabled: true, ...disabledPages, state: {}, track: {} });
     let tree!: ReturnType<typeof create>;
     try {
       await act(async () => { tree = create(<Wrapped />); });
@@ -203,7 +218,7 @@ test('rapid taps and named requests launch once until the native call settles', 
   let finish!: (result: string) => void;
   const show = jest.fn(() => new Promise<string>(resolve => { finish = resolve; }));
   NativeModules.DebugToolkitViewInspector = { show };
-  const Wrapped = withDebugToolkit(() => null, { enabled: true, ...disabledPages, viewInspector: true });
+  const Wrapped = withDebugToolkit(() => null, { enabled: true, ...disabledPages });
   let tree!: ReturnType<typeof create>;
   try {
     await act(async () => { tree = create(<Wrapped />); });
@@ -236,7 +251,7 @@ test('selecting the inspector keeps the current custom tab and its saved prefere
   NativeModules.DebugToolkitDevConnect = { isDebugBuild: async () => true };
   NativeModules.DebugToolkitViewInspector = { show: jest.fn(async () => 'opened') };
   const Wrapped = withDebugToolkit(() => null, {
-    enabled: true, viewInspector: true,
+    enabled: true,
     tabs: { items: [{ id: 'my-page', title: 'My page', component: () => null }] },
   });
   let tree!: ReturnType<typeof create>;
