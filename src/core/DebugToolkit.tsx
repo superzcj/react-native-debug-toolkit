@@ -1,3 +1,4 @@
+import { NativeModules } from 'react-native';
 import type { AnyDebugFeature, FeatureDataProvider } from '../types/feature';
 import type { DebugQuickAction } from '../types/config';
 import type { DebugActions, DebugReport, FeatureStatus, ReadyResult } from '../types/debug';
@@ -100,6 +101,18 @@ export function createToolkitHost(input?: unknown): ToolkitHost {
   };
   const runtime = createToolkitRuntime(config, {
     detectDebugBuild: () => detect(), fallbackDev,
+    // iOS and Android register this module only in a native Debug build.
+    get hasNativeViewInspector() {
+      const inspector = NativeModules.DebugToolkitViewInspector as {
+        show?: unknown;
+        isAvailable?: unknown;
+        getConstants?: () => Record<string, unknown> | undefined;
+      } | undefined;
+      if (typeof inspector?.show !== 'function') { return false; }
+      const constants = typeof inspector.getConstants === 'function' ? inspector.getConstants() : undefined;
+      const available = constants && 'isAvailable' in constants ? constants.isAvailable : inspector.isAvailable;
+      return available !== false;
+    },
     publish(next) {
       if (disposed) { return; }
       configureLocale(config.locale);

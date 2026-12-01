@@ -19,8 +19,8 @@ const validOptions = {
 };
 
 describe('normalizeConfig', () => {
-  test('view inspector is opt-in and accepts boolean and feature configuration', () => {
-    expect(normalizeConfig().features.viewInspector.enabled).toBe(false);
+  test('view inspector is enabled by default and accepts boolean and feature configuration', () => {
+    expect(normalizeConfig().features.viewInspector.enabled).toBe(true);
     expect(normalizeConfig({ viewInspector: false }).features.viewInspector.enabled).toBe(false);
     expect(normalizeConfig({ viewInspector: true }).features.viewInspector).toMatchObject({ enabled: true, action: true, issues: [] });
     expect(normalizeConfig({ viewInspector: {} }).features.viewInspector.enabled).toBe(true);
@@ -41,7 +41,7 @@ describe('normalizeConfig', () => {
     const result = normalizeConfig();
 
     expect(result.issues).toEqual([]);
-    expect(FEATURE_KEYS.filter((key) => result.features[key].enabled)).toEqual(OBJECT_FEATURE_KEYS);
+    expect(FEATURE_KEYS.filter((key) => result.features[key].enabled)).toEqual(FEATURE_KEYS);
     expect(result.features.accounts.issues).toEqual([]);
     expect(result.features.tabs.issues).toEqual([]);
   });

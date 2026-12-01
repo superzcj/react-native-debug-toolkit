@@ -7,6 +7,7 @@ function runtime(): ToolkitRuntime {
   return createToolkitRuntime(normalizeConfig({ enabled: false }), {
     detectDebugBuild: jest.fn().mockResolvedValue(false),
     fallbackDev: false,
+    hasNativeViewInspector: false,
     createDriver: jest.fn(() => ({ start: jest.fn(), dispose: jest.fn() })),
     publish: jest.fn(),
   });

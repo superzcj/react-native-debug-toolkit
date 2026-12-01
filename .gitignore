@@ -76,3 +76,4 @@ Demo/recordings/
 android/.gradle/
 android/build/
 android/.cxx/
+android/.settings/

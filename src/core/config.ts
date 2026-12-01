@@ -63,7 +63,7 @@ export const FEATURE_DEFAULTS: Readonly<Record<BuiltinFeatureKey, Readonly<Recor
   environment: { items: [], defaultId: null },
   accounts: { items: [], scopeKey: 'default', closeOnSuccess: true },
   tabs: { items: [] },
-  viewInspector: { enabled: false },
+  viewInspector: { enabled: true },
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {

@@ -71,7 +71,7 @@ import { name as appName } from "./app.json";
 AppRegistry.registerComponent(appName, () => App);
 ```
 
-One line wraps the app after package installation and native build. It registers all twelve pages: Network, Console, Native, State, Navigation, Track, Connect, Clipboard, History, Environment, Accounts and Custom. Missing state sources, accounts, environments, refs or custom components yield normal empty pages. Do not invent business data to make them look populated.
+One line wraps the app after package installation and native build. It registers all twelve pages: Network, Console, Native, State, Navigation, Track, Connect, Clipboard, History, Environment, Accounts and Custom, plus the built-in View inspector action in Debug builds. Missing state sources, accounts, environments, refs or custom components yield normal empty pages. Do not invent business data to make them look populated.
 
 For real business bindings, copy the self-contained [App.tsx](examples/integration/App.tsx), [debug.config.tsx](examples/integration/debug.config.tsx), [source.ts](examples/integration/source.ts) and [Verification.tsx](examples/integration/Verification.tsx) into one folder. They demonstrate a local demo identity (not remote authentication), one shared external store, an App-internal Context Provider, a source-backed custom component and real request verification. Replace the demo switch operation with your authentication flow. Configuration is explicitly imported, never automatically discovered.
 

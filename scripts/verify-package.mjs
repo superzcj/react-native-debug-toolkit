@@ -32,6 +32,7 @@ export async function verifyPackage(tarball) {
     await exists(manifest.exports['./metro']?.default);
     await exists(manifest.exports['./expo/view-inspector']);
     await exists('./ios/patch_flex.rb');
+    await exists('./ios/view_inspector_pods.rb');
     await exists('./node/metro/activation.js');
     await exists('./src/utils/hubActivation.ts');
     await exists('./src/utils/defaultHubActivation.ts');
@@ -40,7 +41,7 @@ export async function verifyPackage(tarball) {
     for (const prefix of ['package/ios/', 'package/android/src/']) {
       if (!paths.some(p => p.startsWith(prefix) && /\.(mm?|swift|java|kt)$/.test(p))) throw new Error(`missing native sources: ${prefix}`);
     }
-    if (paths.some(p => /\/(?:__tests__|__fixtures__|__mocks__|node_modules|\.gradle)\//.test(p) || /^package\/docs\/(?:blog|plans|superpowers)\//.test(p))) throw new Error('private/internal files leaked into package');
+    if (paths.some(p => /\/(?:__tests__|__fixtures__|__mocks__|node_modules|\.gradle|\.settings)\//.test(p) || /^package\/docs\/(?:blog|plans|superpowers)\//.test(p))) throw new Error('private/internal files leaked into package');
     for (const group of ['dependencies', 'peerDependencies', 'optionalDependencies']) {
       for (const [name, version] of Object.entries(manifest[group] || {})) {
         if (/^(?:file:|link:|workspace:|\/|\.\.)/.test(version)) throw new Error(`local external dependency: ${name}`);

@@ -13,6 +13,7 @@ function createDependencies(
   return {
     detectDebugBuild: jest.fn().mockResolvedValue(true),
     fallbackDev: true,
+    hasNativeViewInspector: false,
     createDriver: jest.fn(() => ({
       start: jest.fn(),
       dispose: jest.fn(),

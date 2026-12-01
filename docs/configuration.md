@@ -60,27 +60,17 @@ The following parser-default column uses JSON, with `undefined` for an absent va
 | `accounts.closeOnSuccess` | `true` | boolean; close panel after successful switching. |
 | `tabs.enabled` | `true` | boolean; fixed Custom page and configured item lifetimes. |
 | `tabs.items` | `[]` | readonly typed DebugTab tuple; id/title/component required per item. |
-| `viewInspector.enabled` | `false` | boolean; add the native inspector action to the panel. A boolean `viewInspector` is also accepted. |
+| `viewInspector.enabled` | `true` | The Debug panel includes the native inspector by default. Set `viewInspector: false` or `viewInspector: { enabled: false }` to hide it. |
 
 ## View inspector
 
-Set `viewInspector: true` to add a view inspector entry after the panel's log channels. It is off when omitted. Use `viewInspector: __DEV__` to show it only in development, or use `viewInspector: { enabled: true }`. Supplying an empty object also enables it. The inspectors show native views, so layout-only React Native nodes may be merged.
+In a Debug build, open the toolkit and select **View inspector** after the log channels in the sidebar. The panel adds this action automatically when the native inspector module is registered. Release builds omit it even when the toolkit is enabled explicitly. The inspector shows native views, so React Native may merge layout-only nodes.
 
-On Android, the toolkit bundles a built-in AndroidX view inspector directly inside its autolinked native module—no extra Gradle dependencies, JitPack repository, `android.enableJetifier`, or overlay permission is required. The inspector module is registered at runtime only when the host app is debuggable (`ApplicationInfo.FLAG_DEBUGGABLE`). It supports tap selection with box-model highlights, distance measurement between two views, a searchable view hierarchy tree, live visibility/alpha editing, and an interactive 3D layer view.
+On Android, the toolkit bundles a built-in AndroidX view inspector inside its debug-only source set (`android/src/debug`)—no extra Gradle dependencies, JitPack repository, `android.enableJetifier`, or overlay permission is required. Release builds exclude the inspector classes at compile time, and the module is additionally gated at runtime by `ApplicationInfo.FLAG_DEBUGGABLE`. It supports tap selection with box-model highlights, distance measurement between two views, a searchable view hierarchy tree, live visibility/alpha editing, and an interactive 3D layer view.
 
-For iOS on Expo, add `"react-native-debug-toolkit/expo/view-inspector"` to `expo.plugins`, then run `npx expo prebuild` and rebuild the app. The plugin adds FLEX 5.22.10 to iOS Debug builds only. Use `enabled: false` or `ios: false` to skip the iOS FLEX integration. After changing plugin options for a previously generated native project, run `npx expo prebuild --clean` and rebuild. In FLEX, use views for 3D. Expo Go does not contain these native modules.
+The iOS inspector is built into the toolkit for React Native CLI and Expo development builds via autolinking (`FLEX 5.22.10` is linked into Debug configurations only, and the native module is compiled under `#if DEBUG`). Install pods and build the Debug app as usual. In the inspector, select **views** to explore the view hierarchy and its 3D snapshot. Expo Go cannot load this native module.
 
-For iOS on React Native CLI, add the following to `ios/Podfile` while preserving the existing `post_install` contents, then install pods:
-
-```ruby
-require File.join(File.dirname(`node --print "require.resolve('react-native-debug-toolkit/package.json')"`.strip), 'ios', 'patch_flex')
-target 'YourApp' do
-  pod 'FLEX', '5.22.10', :configurations => ['Debug']
-  post_install do |installer|
-    patch_debug_toolkit_flex(installer)
-  end
-end
-```
+To skip installing iOS FLEX in restricted/offline Pod environments without affecting other features, run `DEBUG_TOOLKIT_IOS_VIEW_INSPECTOR=false pod install`, set `"debugToolkit.iosViewInspector": false` in `ios/Podfile.properties.json`, or use the Expo plugin `["react-native-debug-toolkit/expo/view-inspector", { "ios": false }]`; the panel hides the inspector entry automatically. For manual or brownfield Podfiles that do not call `use_native_modules!`, either `require` `ios/view_inspector_pods.rb` before your target blocks or declare `pod 'FLEX', '5.22.10', :configurations => ['Debug']` directly.
 
 ## Quick actions
 

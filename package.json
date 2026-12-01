@@ -50,12 +50,13 @@
     "!**/__mocks__",
     "!**/.gradle/**",
     "!android/build/**",
-    "!android/.cxx/**"
+    "!android/.cxx/**",
+    "!android/.settings/**"
   ],
   "scripts": {
     "hub": "node bin/debug-toolkit.js hub dev",
     "demo:ios": "npm --prefix Demo run ios",
-    "demo:android": "npm --prefix Demo run android",
+    "demo:android": "npm --prefix Demo run android --",
     "ai:init": "node bin/debug-toolkit.js init",
     "typecheck": "tsc --noEmit",
     "typecheck:api": "tsc -p type-tests/tsconfig.json",

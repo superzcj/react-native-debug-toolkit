@@ -41,6 +41,7 @@ No account or cloud log service required. The Hub runs on your computer.
 | **Quick actions**            | Long-press the floating launcher to run configured actions, such as switching environments or refreshing a page                            |
 | **Log sync**                 | Send network, JS/native logs, state, navigation and analytics events to the local Hub, once or continuously                                |
 | **Test accounts / Sessions** | Integrate account switching and revisit retained logs                                                                                      |
+| **View inspector**           | Inspect native view hierarchy, box model, and 3D layers in Debug builds (omitted from Release builds)                                      |
 
 Network and console capture start automatically after initialization. State, navigation, events and business tools use small integrations. [See the integration examples and capture limits](docs/configuration.md)
 

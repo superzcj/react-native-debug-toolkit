@@ -60,27 +60,17 @@
 | `accounts.closeOnSuccess` | `true` | boolean；成功切换后收起面板。 |
 | `tabs.enabled` | `true` | boolean；固定自定义页与配置项生命周期。 |
 | `tabs.items` | `[]` | readonly 类型化 DebugTab 元组；每项必填 id/title/component。 |
-| `viewInspector.enabled` | `false` | boolean；在面板添加原生视图检查入口，也支持使用布尔值 `viewInspector`。 |
+| `viewInspector.enabled` | `true` | Debug 面板默认显示原生视图检查入口。传入 `viewInspector: false` 或 `viewInspector: { enabled: false }` 可隐藏。 |
 
 ## 视图检查
 
-`viewInspector: true` 在面板侧栏所有日志通道之后增加「视图检查」入口，省略时默认关闭。可使用 `viewInspector: __DEV__` 仅在开发环境显示，也可使用 `viewInspector: { enabled: true }`，传入空对象同样会启用。iOS 的 FLEX 仅在 Debug 构建中链接，Android 内置检查器仅在可调试构建中注册启用。该功能查看原生视图，React Native 合并的布局节点可能不会单独显示。
+在 Debug 构建中，打开工具箱，在侧栏的日志通道下方点击「视图检查」。工具箱会在检查器原生模块注册后自动显示入口。Release 构建始终隐藏入口，即使显式开启了工具箱。检查器展示原生视图，React Native 可能会合并仅用于布局的节点。
 
-Android 端在工具包原生模块中内置了纯 AndroidX 视图检查器，随 React Native autolinking 自动可用，**无需额外 Gradle 依赖、无需 JitPack、无需 `android.enableJetifier`，也不需要悬浮窗权限**。仅在宿主应用可调试（`ApplicationInfo.FLAG_DEBUGGABLE`）时注册检查器原生模块，支持点选高亮与盒模型标注、双视图测距、可搜索的视图树、Visibility/Alpha 实时调试以及交互式 3D 分层视角。
+Android 端在工具包仅 Debug 编译的源码集（`android/src/debug`）中内置了纯 AndroidX 视图检查器，随 React Native autolinking 自动可用，**无需额外 Gradle 依赖、无需 JitPack、无需 `android.enableJetifier`，也不需要悬浮窗权限**。Release 构建在编译期排除检查器代码，且运行时同时校验宿主应用可调试标志（`ApplicationInfo.FLAG_DEBUGGABLE`）。支持点选高亮与盒模型标注、双视图测距、可搜索的视图树、Visibility/Alpha 实时调试以及交互式 3D 分层视角。
 
-iOS 端在 Expo 项目中只需在 `app.json` 的 `expo.plugins` 添加 `"react-native-debug-toolkit/expo/view-inspector"`，执行 `npx expo prebuild` 并重新编译即可在 iOS Debug 构建中接入 FLEX 5.22.10（可用 `enabled: false` 或 `ios: false` 关闭 iOS 插件注入）。对于已生成的原生工程，调整插件开关后执行 `npx expo prebuild --clean` 并重新编译。iOS 可从 FLEX 的 views 进入 3D。Expo Go 不包含原生模块。
+在 React Native CLI 或 Expo 开发构建中，iOS 视图检查随 autolinking 自动接入（仅在 Debug 配置链接 `FLEX 5.22.10`，原生桥接模块位于 `#if DEBUG` 内）。按项目原有流程安装 Pods 并编译 Debug App 即可。进入检查器后，点 **views** 可查看视图树和 3D 快照。Expo Go 无法加载这个原生模块。
 
-iOS 端在 React Native CLI 项目中于 `ios/Podfile` 添加以下内容（保留现有的 `post_install` 内容），然后执行 Pod 安装：
-
-```ruby
-require File.join(File.dirname(`node --print "require.resolve('react-native-debug-toolkit/package.json')"`.strip), 'ios', 'patch_flex')
-target 'YourApp' do
-  pod 'FLEX', '5.22.10', :configurations => ['Debug']
-  post_install do |installer|
-    patch_debug_toolkit_flex(installer)
-  end
-end
-```
+若在无外网或私有 Pod 镜像等受限环境中需要跳过 iOS FLEX 安装，可使用 `DEBUG_TOOLKIT_IOS_VIEW_INSPECTOR=false pod install`、在 `ios/Podfile.properties.json` 设置 `"debugToolkit.iosViewInspector": false`，或在 Expo 中配置 `["react-native-debug-toolkit/expo/view-inspector", { "ios": false }]`；面板会自动隐藏视图检查入口，不影响其他功能。不使用 `use_native_modules!` 的原生混编 / 手动 Podfile 工程，可在 target 前引入 `ios/view_inspector_pods.rb`，或手动声明 `pod 'FLEX', '5.22.10', :configurations => ['Debug']`。
 
 ## 快捷操作
 
