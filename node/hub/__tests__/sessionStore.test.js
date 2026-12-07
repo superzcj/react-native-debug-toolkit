@@ -1,0 +1,136 @@
+'use strict';
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { DatabaseSync } = require('node:sqlite');
+const { SessionStore } = require('../src/storage/sessionStore');
+
+const sessionId = '423e4567-e89b-42d3-a456-426614174000';
+
+function wireEvent(sequence, overrides = {}) {
+  return {
+    sequence,
+    timestamp: 1700000000000 + sequence,
+    type: sequence % 2 === 0 ? 'network' : 'console',
+    severity: sequence % 3 === 0 ? 'error' : 'info',
+    data: { message: sequence === 5 ? 'Needle_100%' : `event-${sequence}` },
+    ...overrides,
+  };
+}
+
+function makeStore() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'debug-toolkit-sqlite-'));
+  const store = new SessionStore(dir, 'com.example.sqlite', sessionId);
+  store.initialize();
+  return { dir, store };
+}
+
+async function open(store) {
+  await store.open({
+    device: { platform: 'ios', nativeApplicationId: 'com.example.sqlite' },
+    startedAt: Date.now(),
+  }, '127.0.0.1');
+}
+
+describe('SessionStore SQLite persistence', () => {
+  it('appends in one batch and supports filters, literal text search, cursor, and bounded limits', async () => {
+    const { dir, store } = makeStore();
+    try {
+      await open(store);
+      const result = await store.appendEvents(1, Array.from({ length: 205 }, (_, i) => wireEvent(i + 1)));
+      expect(result).toMatchObject({ ok: true, ackThrough: 205 });
+
+      expect(store.queryEvents({ type: 'network', limit: 10 }).events.map(e => e.sequence))
+        .toEqual([2, 4, 6, 8, 10, 12, 14, 16, 18, 20]);
+      expect(store.queryEvents({ severity: 'error', limit: 10 }).events.map(e => e.sequence))
+        .toEqual([3, 6, 9, 12, 15, 18, 21, 24, 27, 30]);
+      expect(store.queryEvents({ text: 'needle', limit: 10 }).events.map(e => e.sequence)).toEqual([5]);
+      expect(store.queryEvents({ text: '_', limit: 10 }).events.map(e => e.sequence)).toEqual([5]);
+      expect(store.queryEvents({ text: '%', limit: 10 }).events.map(e => e.sequence)).toEqual([5]);
+      expect(store.queryEvents({ text: 'NEEDLE', limit: 10 }).events.map(e => e.sequence)).toEqual([5]);
+      expect(store.queryEvents({ text: sessionId, limit: 10 }).events).toEqual([]);
+      expect(store.queryEvents({ text: 'console', limit: 10 }).events).toEqual([]);
+      const page = store.queryEvents({ limit: 999 });
+      expect(page).toMatchObject({ hasMore: true, nextSequence: 200, total: 205 });
+      expect(page.events[0].sequence).toBe(1);
+      expect(page.events).toHaveLength(200);
+      const next = store.queryEvents({ cursor: page.nextSequence, limit: 10 });
+      expect(next.events.map(e => e.sequence)).toEqual([201, 202, 203, 204, 205]);
+      expect(next).toMatchObject({ hasMore: false, nextSequence: 205, total: 5 });
+      expect(store.queryEvents({ limit: -1 })).toMatchObject({ events: [], total: 205 });
+    } finally {
+      store.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('uses the normalized limit to determine whether more events remain', async () => {
+    const { dir, store } = makeStore();
+    try {
+      await open(store);
+      expect(store.queryEvents({ limit: -1 })).toMatchObject({ events: [], hasMore: false, total: 0 });
+
+      await store.appendEvents(1, [wireEvent(1), wireEvent(2)]);
+      const page = store.queryEvents({ limit: 1.5 });
+      expect(page.events.map(e => e.sequence)).toEqual([1, 2]);
+      expect(page).toMatchObject({ hasMore: false, total: 2 });
+    } finally {
+      store.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('filters invalid event times and only decodes the requested rows', async () => {
+    const { dir, store } = makeStore();
+    try {
+      await open(store);
+      await store.appendEvents(1, [wireEvent(1), wireEvent(2)]);
+      const db = new DatabaseSync(path.join(dir, 'session.db'));
+      db.exec("UPDATE events SET ts = 1.5, data_json = 'bad JSON' WHERE sequence = 2");
+      db.close();
+
+      const page = store.queryEvents({ limit: 1 });
+      expect(page.events.map(e => e.sequence)).toEqual([1]);
+      expect(page.total).toBe(2);
+      const eventPage = store.queryEvents({ timeBasis: 'event' });
+      expect(eventPage.events.map(e => e.sequence)).toEqual([1]);
+      expect(eventPage.total).toBe(1);
+      expect(store.getEventWindowSummary().matchedEventCount).toBe(1);
+      expect(store.selectContext({ throughSequence: 1 }).events.map(e => e.sequence)).toEqual([1]);
+    } finally {
+      store.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('deletes uncommitted rows past manifest ackThrough on load', async () => {
+    const { dir, store } = makeStore();
+    await open(store);
+    await store.appendEvents(1, [wireEvent(1), wireEvent(2)]);
+    store.close();
+
+    const db = new DatabaseSync(path.join(dir, 'session.db'));
+    db.prepare('INSERT INTO events(session_id, sequence, ts, received_at, type, severity, data_json) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(sessionId, 3, 1700000000003, new Date().toISOString(), 'console', 'info', JSON.stringify({ sequence: 3 }));
+    db.close();
+
+    const restarted = new SessionStore(dir, 'com.example.sqlite', sessionId);
+    restarted.initialize();
+    expect(restarted.queryEvents({ limit: 10 }).events.map(e => e.sequence)).toEqual([1, 2]);
+    restarted.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('purges the database and reports a damaged database explicitly', () => {
+    const { dir, store } = makeStore();
+    store.purge();
+    expect(fs.existsSync(dir)).toBe(false);
+
+    const damagedDir = fs.mkdtempSync(path.join(os.tmpdir(), 'debug-toolkit-sqlite-bad-'));
+    fs.writeFileSync(path.join(damagedDir, 'session.db'), 'not a sqlite database');
+    expect(() => new SessionStore(damagedDir, 'com.example.sqlite', sessionId).initialize())
+      .toThrow(`无法打开会话数据库 ${path.join(damagedDir, 'session.db')}`);
+    fs.rmSync(damagedDir, { recursive: true, force: true });
+  });
+});

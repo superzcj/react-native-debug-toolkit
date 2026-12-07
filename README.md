@@ -102,6 +102,8 @@ From your app project, start the Hub:
 npx --no-install debug-toolkit hub dev
 ```
 
+The Hub uses the built-in `node:sqlite` database and requires Node.js 22.13+ on the 22.x line, 23.4+ on the 23.x line, or 24+. After upgrading from JSONL storage, reload the app to start a new session. Old `events.jsonl` sessions stay on disk and no longer appear in the Hub.
+
 Open [localhost:3800](http://127.0.0.1:3800/). With the Metro wrapper, Debug builds connect while the Hub runs and stop when it exits. If Fast Refresh is disabled, reload the app after starting or stopping the Hub. Physical devices need a reachable LAN address for your computer.
 
 To let an AI assistant investigate, optionally install the diagnosis Skill once:

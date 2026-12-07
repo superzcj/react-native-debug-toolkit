@@ -4,6 +4,7 @@ const fs = require('fs');
 const http = require('http');
 const os = require('os');
 const path = require('path');
+const { DatabaseSync } = require('node:sqlite');
 const { createHubServer } = require('../../../src/server/hubServer');
 
 const APP_ID = 'com.example.eval';
@@ -92,16 +93,10 @@ function patchManifest(dataDir, appId, sessionId, patch) {
 }
 
 function patchEventReceivedAt(dataDir, appId, sessionId, sequence, receivedAt) {
-  const eventsPath = path.join(sessionDir(dataDir, appId, sessionId), 'events.jsonl');
-  const lines = fs.readFileSync(eventsPath, 'utf8').split('\n').filter(Boolean);
-  const next = lines.map((line) => {
-    const event = JSON.parse(line);
-    if (event.sequence === sequence) {
-      return JSON.stringify({ ...event, receivedAt });
-    }
-    return line;
-  });
-  fs.writeFileSync(eventsPath, `${next.join('\n')}\n`);
+  const db = new DatabaseSync(path.join(sessionDir(dataDir, appId, sessionId), 'session.db'));
+  db.prepare("UPDATE events SET received_at = ?, data_json = json_set(data_json, '$.receivedAt', ?) WHERE session_id = ? AND sequence = ?")
+    .run(receivedAt, receivedAt, sessionId, sequence);
+  db.close();
 }
 
 async function seedNetwork401(port, sessionId, timestamp = AT_1032_MS) {

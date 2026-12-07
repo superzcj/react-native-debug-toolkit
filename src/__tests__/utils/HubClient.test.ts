@@ -138,6 +138,73 @@ describe('HubClient transport', () => {
     } finally { client.disconnect(); }
   });
 
+  it.each(['events', 'heartbeat'])('replays retained logs from sequence one after %s loses the session', async endpoint => {
+    jest.useFakeTimers();
+    const sessions: string[] = [];
+    const posted: Array<{ url: string; events: Array<{ sequence: number; data: { id: number } }> }> = [];
+    let loseSession = false;
+    const refill = (total: number) => {
+      while (entries.length < total) {
+        const id = entries.length + 1;
+        entries.push({ id, timestamp: 1700000000000 + id, level: 'info', message: 'retained' });
+      }
+    };
+    const fetch = jest.fn(async (url: string, init: { body?: string }) => {
+      const body = JSON.parse(init.body!);
+      if (url.endsWith('/sessions')) {
+        sessions.push(body.sessionId);
+        return response(201, { ...openBody, sessionId: body.sessionId });
+      }
+      if (loseSession && url.endsWith('/' + endpoint) && url.includes(sessions[0]!)) {
+        refill(1000);
+        return response(404, { ok: false });
+      }
+      if (!url.endsWith('/events')) { return response(200, { ok: true }); }
+      posted.push({ url, events: body.events });
+      return response(200, { ok: true, ackThrough: body.events.at(-1).sequence });
+    });
+    const provider = createFeatureProviderWithConsoleEntry();
+    const entries = [{ id: 1, timestamp: 1700000000000, level: 'info', message: 'already uploaded' }];
+    provider.features[0]!.getSnapshot = () => entries;
+    const client = new HubClient({ fetch, featureProvider: provider });
+    client.configure({ appId: 'app', endpoint: 'http://hub:3800' });
+    client.connect({ live: true });
+    try {
+      await client.syncNow();
+      expect(posted[0]?.events[0]?.data.id).toBe(1);
+      loseSession = true;
+      if (endpoint === 'events') {
+        refill(2);
+        await client.syncNow();
+      }
+      await jest.advanceTimersByTimeAsync(40_000);
+      expect(sessions).toHaveLength(2);
+      expect(sessions[1]).not.toBe(sessions[0]);
+      const replayed = posted.filter(post => post.url.includes(sessions[1]!)).flatMap(post => post.events);
+      expect(replayed.map(event => event.sequence)).toEqual(Array.from({ length: 1000 }, (_, i) => i + 1));
+      expect(replayed.map(event => event.data.id).sort((a, b) => a - b)).toEqual(Array.from({ length: 1000 }, (_, i) => i + 1));
+    } finally { client.disconnect(); }
+  });
+
+  it('uses a fresh ID when opening a session runs into a metadata conflict', async () => {
+    jest.useFakeTimers();
+    const ids: string[] = [];
+    const fetch = jest.fn(async (_url: string, init: { body?: string }) => {
+      const { sessionId } = JSON.parse(init.body!);
+      ids.push(sessionId);
+      return ids.length === 1 ? response(409, { ok: false }) : response(201, { ...openBody, sessionId });
+    });
+    const client = new HubClient({ fetch, featureProvider: createFeatureProvider() });
+    client.configure({ appId: 'app', endpoint: 'http://hub:3800' });
+    client.connect({ live: true });
+    try {
+      await jest.advanceTimersByTimeAsync(2000);
+      expect(ids).toHaveLength(2);
+      expect(ids[1]).not.toBe(ids[0]);
+      expect(client.getStatus()).toMatchObject({ state: 'connected', session: { sessionId: ids[1] } });
+    } finally { client.disconnect(); }
+  });
+
   it('does not retransmit paused unacknowledged logs to make room for a copy', async () => {
     jest.useFakeTimers();
     const fetch = jest.fn(async (url: string) => url.endsWith('/events')

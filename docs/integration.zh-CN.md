@@ -18,7 +18,7 @@
 | Expo 58.0.17、RN 0.88.0、React 19.3.0、MMKV 4.3.2、Nitro 0.37.1 | 2026-10-22 已通过源码类型检查、隔离 App 的 iOS 27 模拟器 Release 构建与运行：ready、面板打开/关闭、track、原生日志/偏好设置、存储读写删除与进程重启持久化。Android 构建停留在构建工具下载阶段，不声明 Android 或真机验收通过。 |
 | Expo Router / 其他入口 / 旧架构                                 | 本次交付未验证，不提供猜测性的自动迁移步骤。                                                                                                                                                                                   |
 
-文档化的 RN 0.85.1 Demo 基线为 iOS 15.1 / Android minSdk 24。库的 Gradle fallback 是 minSdk 23（消费 App 未覆盖时生效）。遵循现有 App 更严格的平台与 Node 要求（RN 0.85.1 Demo 需要 Node >=22.11）；Toolkit CLI 本身需要 Node >=20。
+文档化的 RN 0.85.1 Demo 基线为 iOS 15.1 / Android minSdk 24。库的 Gradle fallback 是 minSdk 23（消费 App 未覆盖时生效）。遵循现有 App 更严格的平台与 Node 要求（RN 0.85.1 Demo 需要 Node >=22.11）；Toolkit CLI 和 Hub 需要 Node >=22.13。
 
 ## 2. 安装依赖并重新构建
 

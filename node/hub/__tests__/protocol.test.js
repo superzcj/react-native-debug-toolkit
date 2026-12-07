@@ -3,6 +3,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { DatabaseSync } = require('node:sqlite');
 const { validateWireEvent } = require('../src/protocol/validation');
 const { computePayloadHash } = require('../src/protocol/canonical');
 const { SessionStore } = require('../src/storage/sessionStore');
@@ -87,8 +88,10 @@ describe('Local Hub protocol', () => {
       severity: 'error',
       data: { message: 'crash' },
     })]);
-    store._events[0].receivedAt = receivedAt;
-    fs.writeFileSync(store._eventsPath, `${JSON.stringify(store._events[0])}\n`);
+    const db = new DatabaseSync(path.join(dir, 'session.db'));
+    db.prepare("UPDATE events SET received_at = ?, data_json = json_set(data_json, '$.receivedAt', ?) WHERE session_id = ? AND sequence = ?")
+      .run(receivedAt, receivedAt, sessionId, 1);
+    db.close();
 
     const summary = store.getEventWindowSummary({
       sinceMs: occurredAt - 60_000,

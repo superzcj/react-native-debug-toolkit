@@ -168,6 +168,15 @@ function writeDiagnoseResult(finalized) {
   return { exitCode: finalized.exitCode };
 }
 
+function ensureSqliteSupport() {
+  try {
+    const { StatementSync } = require('node:sqlite');
+    if (typeof StatementSync?.prototype.iterate === 'function') return true;
+  } catch { /* unavailable on older Node versions */ }
+  process.stderr.write('Hub 需要 Node.js 22.13+（22.x）、23.4+（23.x）或 24+。\n');
+  return false;
+}
+
 function normalizeLocalHubOverride(raw) {
   if (raw == null || String(raw).trim() === '') {
     return { ok: true, value: undefined };
@@ -224,6 +233,7 @@ async function main(argv) {
   parsed.localHubEndpoint = localOverride.ok ? localOverride.value : parsed.localHubEndpoint;
 
   if (parsed.command === 'hub') {
+    if (!ensureSqliteSupport()) return { exitCode: 1 };
     if (parsed.subcommand === 'dev') {
       const { hubStartCommand, resolveDevOptions } = require('./commands/hubStart');
       const localeError = validateHubLocale(parsed);

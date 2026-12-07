@@ -102,7 +102,7 @@
     "url": "https://github.com/superzcj/react-native-debug-toolkit/issues"
   },
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=22.13.0"
   },
   "peerDependencies": {
     "@react-native-clipboard/clipboard": ">=1.0.0",

@@ -102,6 +102,8 @@ Expo 使用 `expo/metro-config` 的 `getDefaultConfig`；已有自定义配置�
 npx --no-install debug-toolkit hub dev
 ```
 
+Hub 使用内置的 `node:sqlite` 数据库，要求 Node.js 22.x 至少为 22.13，23.x 至少为 23.4，也可使用 24 或更高版本。从 JSONL 存储升级后，请重载 App 创建新会话。旧的 `events.jsonl` 会话仍保留在磁盘上，Hub 不再显示。
+
 打开 [localhost:3800](http://127.0.0.1:3800/)。接入 Metro 包装器后，Debug 构建在 Hub 运行时连接，Hub 退出后停止。若关闭 Fast Refresh，启停 Hub 后需手动重载 App。真机需使用电脑可达的局域网地址。
 
 需要让 AI 帮忙排查时，可安装一次诊断 Skill：

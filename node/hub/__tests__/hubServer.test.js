@@ -4,6 +4,7 @@ const fs = require('fs');
 const http = require('http');
 const os = require('os');
 const path = require('path');
+const { DatabaseSync } = require('node:sqlite');
 const { createHubServer } = require('../src/server/hubServer');
 const packageVersion = require('../../../package.json').version;
 
@@ -135,6 +136,69 @@ describe('Local Hub HTTP flow', () => {
     await server.stop();
     fs.rmSync(dataDir, { recursive: true, force: true });
   });
+
+  it('keeps healthy sessions available when another session database is damaged', async () => {
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'debug-toolkit-damaged-session-'));
+    const goodSessionId = '123e4567-e89b-42d3-a456-426614174001';
+    const badSessionId = '123e4567-e89b-42d3-a456-426614174002';
+    const server = createHubServer({ dataDir, bindAddress: '127.0.0.1', port: 0 });
+    const started = await server.start();
+    const device = { platform: 'ios', osVersion: '18', nativeApplicationId: appId };
+    await request(started.address.port, 'POST', `/api/v1/apps/${appId}/sessions`, {
+      protocolVersion: 1, canonicalVersion: 1, sessionId: goodSessionId, startedAt: Date.now(), clientAckThrough: 0, device,
+    });
+    await server.stop();
+
+    const badDir = path.join(dataDir, appId, badSessionId);
+    fs.mkdirSync(badDir, { recursive: true });
+    fs.writeFileSync(path.join(badDir, 'manifest.json'), JSON.stringify({
+      sessionId: badSessionId, appId, ackThrough: 0,
+    }));
+    fs.writeFileSync(path.join(badDir, 'session.db'), 'not a sqlite database');
+
+    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+    const restarted = createHubServer({ dataDir, bindAddress: '127.0.0.1', port: 0 });
+    try {
+      const again = await restarted.start();
+      const sessions = await request(again.address.port, 'GET', `/api/v1/apps/${appId}/sessions`);
+      expect(sessions.status).toBe(200);
+      expect(sessions.body.sessions.map(session => session.sessionId)).toEqual([goodSessionId]);
+      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining(path.join(badDir, 'session.db')));
+    } finally {
+      errorSpy.mockRestore();
+      await restarted.stop();
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  it('rejects reopening a JSONL session without changing its history or ACK', async () => {
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'debug-toolkit-old-jsonl-'));
+    const sessionDir = path.join(dataDir, appId, sessionId);
+    const device = { platform: 'ios', nativeApplicationId: appId };
+    const manifest = JSON.stringify({ sessionId, appId, device, ackThrough: 4 });
+    const events = '{"sequence":1}\n';
+    fs.mkdirSync(sessionDir, { recursive: true });
+    fs.writeFileSync(path.join(sessionDir, 'manifest.json'), manifest);
+    fs.writeFileSync(path.join(sessionDir, 'events.jsonl'), events);
+    const server = createHubServer({ dataDir, bindAddress: '127.0.0.1', port: 0 });
+    try {
+      const { address } = await server.start();
+      const opened = await request(address.port, 'POST', `/api/v1/apps/${appId}/sessions`, {
+        protocolVersion: 1, canonicalVersion: 1, sessionId, startedAt: Date.now(), clientAckThrough: 4, device,
+      });
+      expect(opened.status).toBe(409);
+      expect(opened.body.error).toMatchObject({
+        code: 'SESSION_ID_CONFLICT',
+        message: expect.stringContaining('Reload the app'),
+      });
+      expect(fs.existsSync(path.join(sessionDir, 'session.db'))).toBe(false);
+      expect(fs.readFileSync(path.join(sessionDir, 'manifest.json'), 'utf8')).toBe(manifest);
+      expect(fs.readFileSync(path.join(sessionDir, 'events.jsonl'), 'utf8')).toBe(events);
+    } finally {
+      await server.stop();
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('diagnostic Hub HTTP context and pagination', () => {
@@ -158,12 +222,13 @@ describe('diagnostic Hub HTTP context and pagination', () => {
       }],
     });
 
-    const eventsPath = path.join(dataDir, appId, sessionId, 'events.jsonl');
-    const stored = JSON.parse(fs.readFileSync(eventsPath, 'utf8').trim().split('\n')[0]);
-    stored.receivedAt = '2026-08-17T02:40:00.000Z';
-    fs.writeFileSync(eventsPath, `${JSON.stringify(stored)}\n`);
-
     await server.stop();
+    const db = new DatabaseSync(path.join(dataDir, appId, sessionId, 'session.db'));
+    const receivedAt = '2026-08-17T02:40:00.000Z';
+    db.prepare("UPDATE events SET received_at = ?, data_json = json_set(data_json, '$.receivedAt', ?) WHERE session_id = ? AND sequence = ?")
+      .run(receivedAt, receivedAt, sessionId, 1);
+    db.close();
+
     const restarted = createHubServer({ dataDir, bindAddress: '127.0.0.1', port: 0 });
     const again = await restarted.start();
     const p2 = again.address.port;

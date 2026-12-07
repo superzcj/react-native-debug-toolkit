@@ -194,6 +194,7 @@ export class HubClient {
 
   // Send buffer
   private _pending: PendingEvent[] = [];
+  private _replay: Array<Omit<PendingEvent, 'estimatedBytes'>> = [];
   private _inFlight: InFlightEvent[] = [];
   private _nextSequence = 1;
   private _ackThrough = 0;
@@ -382,6 +383,7 @@ export class HubClient {
     this._nextSequence = 1;
     this._ackThrough = 0;
     this._pending = [];
+    this._replay = [];
     this._inFlight = [];
     this._pendingBytes = 0;
     this._inFlightBytes = 0;
@@ -418,6 +420,7 @@ export class HubClient {
     this._session = null;
     this._sessionId = null;
     this._pending = [];
+    this._replay = [];
     this._inFlight = [];
     this._pendingBytes = 0;
     this._inFlightBytes = 0;
@@ -504,7 +507,7 @@ export class HubClient {
     const generation = this._generation;
     await this._ensureSession();
     if (!this._current(generation) || !this._session) { return; }
-    this._snapshotFeatures();
+    if (!this._replay.length) { this._snapshotFeatures(); }
     // A one-shot flush never changes the persistent live/paused mode. Session
     // failure and its background retry therefore cannot promote it to live.
     await this._doFlush('once');
@@ -592,6 +595,12 @@ export class HubClient {
         return;
       }
 
+      if (response.status === 409) {
+        this._rotateSession(true);
+        this._scheduleRetry();
+        return;
+      }
+
       if (!response.ok) {
         this._state = 'hub_unreachable';
         this._emitStatus();
@@ -625,7 +634,9 @@ export class HubClient {
 
       this._startHeartbeat();
       if (!this._syncPaused) {
-        this._snapshotFeatures();
+        if (!this._replay.length) { this._snapshotFeatures(); }
+        this._scheduleFlush();
+      } else if (this._hasPendingDelivery()) {
         this._scheduleFlush();
       }
     } catch {
@@ -701,7 +712,7 @@ export class HubClient {
     }
   }
 
-  private _snapshotFeatures(): void {
+  private _snapshotFeatures(enqueue: (event: Omit<PendingEvent, 'estimatedBytes'>) => void = event => { this._enqueueEvent(event); }): void {
     for (const feature of this._featureProvider.features) {
       if (!feature.getSnapshot) continue;
       try {
@@ -718,7 +729,7 @@ export class HubClient {
 
         for (const entry of newEntries) {
           const e = entry as Record<string, unknown>;
-          this._enqueueEvent({
+          enqueue({
             timestamp: normalizeEventTimestamp(e.timestamp),
             type: feature.name === 'state' ? 'zustand' : feature.name,
             severity: normalizeSeverity(String(e.level || e.severity || 'info')),
@@ -772,7 +783,13 @@ export class HubClient {
     }
 
     // Snapshot dirty features first
-    if (!copyOnly && this._dirtyFeatures.size > 0) {
+    if (!copyOnly && this._replay.length) {
+      // Drain snapshots in batches so a full channel doesn't overflow the send buffer.
+      while (this._replay.length && this._pending.length + this._inFlight.length < MAX_BATCH_EVENTS &&
+          this._pendingBytes + this._inFlightBytes + MAX_EVENT_WIRE_BYTES <= MAX_BUFFER_BYTES) {
+        this._enqueueEvent(this._replay.pop()!);
+      }
+    } else if (!copyOnly && this._dirtyFeatures.size > 0) {
       this._snapshotFeatures();
     }
 
@@ -863,18 +880,26 @@ export class HubClient {
       if (!this._current(generation)) { return; }
 
       if (!response || !response.ok) {
-        batch.forEach(event => event.deliveries?.forEach(delivery => delivery.fail('Copy was not acknowledged because the Hub event request failed.')));
         const status = response?.status;
+        const error = (status === 400 || status === 409)
+          ? await response?.json?.() as { error?: { code?: string; details?: { expectedSequence?: number } } } | undefined
+          : undefined;
+        if (!this._current(generation)) { return; }
+        if (status === 404 || status === 410 || error?.error?.code === 'SEQUENCE_CONFLICT'
+          || (status === 400 && Number.isSafeInteger(error?.error?.details?.expectedSequence))) {
+          this._rotateSession(true);
+          await this._openSession();
+          return;
+        }
+        batch.forEach(event => event.deliveries?.forEach(delivery => delivery.fail('Copy was not acknowledged because the Hub event request failed.')));
         if (status === 409) {
-          // May need to re-open session
           await this._openSession();
           if (!this._current(generation)) { return; }
         } else if (status === 507) {
           this._state = 'storage_full';
           this._emitStatus();
         }
-        this._scheduleRetry();
-        this._sending = false;
+        if (this._current(generation)) { this._scheduleRetry(); }
         return;
       }
 
@@ -900,7 +925,7 @@ export class HubClient {
       if (this._current(generation)) { this._scheduleRetry(); }
     } finally {
       if (this._current(generation)) { this._sending = false; }
-      if (this._current(generation) && (this._pending.length > 0 || this._inFlight.length > 0 || Object.keys(this._overflowByType).some(type => type.startsWith('channel.'))) &&
+      if (this._current(generation) && (this._pending.length > 0 || this._inFlight.length > 0 || this._replay.length > 0 || this._dirtyFeatures.size > 0 || Object.keys(this._overflowByType).some(type => type.startsWith('channel.'))) &&
           (!this._syncPaused || this._hasPendingDelivery()) && !this._retryTimer) {
         this._scheduleFlush();
       }
@@ -941,7 +966,11 @@ export class HubClient {
         },
       );
 
-      if (this._current(generation) && response?.status === 409) {
+      if (!this._current(generation)) { return; }
+      if (response?.status === 404 || response?.status === 410) {
+        this._rotateSession(true);
+        await this._openSession();
+      } else if (response?.status === 409) {
         await this._openSession();
       }
     } catch {
@@ -978,28 +1007,49 @@ export class HubClient {
   // ---- Private: Endpoint Switch ----
 
   private _flushAndSwitchEndpoint(): void {
-    // Invalidate old traffic before opening a session at the selected endpoint.
-    this._invalidateRequests();
-    this._clearTimers();
-    this._pending = [];
-    this._pendingBytes = 0;
-    this._lastFeatureIds.clear();
-    this._dirtyFeatures.clear();
+    this._rotateSession(false);
+    this._openSession();
+  }
 
-    // Discard in-flight for old hub
+  private _rotateSession(keepPending: boolean): void {
+    this._invalidateRequests(keepPending);
+    this._clearTimers();
+    if (keepPending) {
+      this._pending.unshift(...this._inFlight.map(event => ({
+        ...event, estimatedBytes: event.wireBytes,
+      })));
+      this._pendingBytes += this._inFlightBytes;
+    } else {
+      this._pending = [];
+      this._pendingBytes = 0;
+      this._overflowCount = 0;
+      this._overflowByType = {};
+      this._retryAttempt = 0;
+    }
     this._inFlight = [];
     this._inFlightBytes = 0;
-
-    // New session for new hub
     this._session = null;
     this._sessionId = generateUUIDv4();
     this._nextSequence = 1;
     this._ackThrough = 0;
-    this._retryAttempt = 0;
 
-    this._state = 'connecting';
+    const queuedIds = new Map<string, Set<unknown>>();
+    const remember = (event: Omit<PendingEvent, 'estimatedBytes'>) => {
+      if (event.data === null || typeof event.data !== 'object' || !('id' in event.data)) { return false; }
+      const ids = queuedIds.get(event.type) ?? new Set();
+      if (ids.has(event.data.id)) { return true; }
+      ids.add(event.data.id);
+      queuedIds.set(event.type, ids);
+      return false;
+    };
+    this._pending.forEach(remember);
+    const snapshot: typeof this._replay = [];
+    this._lastFeatureIds.clear();
+    this._snapshotFeatures(event => { if (!remember(event)) { snapshot.push(event); } });
+    // Treat the replay array as a stack to avoid shifting the retained snapshot per event.
+    this._replay = snapshot.reverse();
+    this._state = this._syncPaused ? 'paused' : 'connecting';
     this._emitStatus();
-    this._openSession();
   }
 
   // ---- Private: App State ----
@@ -1013,7 +1063,7 @@ export class HubClient {
       this._sendHeartbeat();
       this._startHeartbeat();
       if (!this._syncPaused) {
-        this._snapshotFeatures();
+        if (!this._replay.length) { this._snapshotFeatures(); }
         this._scheduleFlush();
       }
     }
@@ -1053,7 +1103,11 @@ export class HubClient {
           body: safeStringify(body) || '{}',
           signal: controller?.signal,
         });
-        const data = await response.json?.();
+        const data = await response.json?.().catch(error => {
+          if (response.ok) { throw error; }
+          // A proxy can return an empty or non-JSON error while the Hub is down.
+          return undefined;
+        });
         return { ok: response.ok, status: response.status, json: async () => data };
       })()]);
     } catch {
@@ -1095,9 +1149,11 @@ export class HubClient {
 
   private _current(generation: number): boolean { return this._active && generation === this._generation; }
 
-  private _invalidateRequests(): void {
+  private _invalidateRequests(keepDeliveries = false): void {
     this._generation++;
-    [...this._deliveries].forEach(delivery => delivery.complete('unavailable'));
+    if (!keepDeliveries) {
+      [...this._deliveries].forEach(delivery => delivery.complete('unavailable'));
+    }
     this._requests.forEach(cancel => cancel());
     this._requests.clear();
     this._openSessionPromise = null;
