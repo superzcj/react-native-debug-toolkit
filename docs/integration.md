@@ -18,7 +18,7 @@ Current validation scope:
 | Expo 58.0.17, RN 0.88.0, React 19.3.0, MMKV 4.3.2, Nitro 0.37.1 | Source typecheck and an isolated iOS 27 simulator Release build/runtime verified on 2026-10-22: ready, panel open/close, track events, native logs/preferences, storage read/write/delete and persistence across process restart. Android build stopped during build-tool downloads; no Android or physical-device pass is claimed. |
 | Expo Router / other entries / legacy architecture               | Not verified by this delivery; no automatic migration recipe is provided.                                                                                                                                                                                                                                                           |
 
-The documented RN 0.85.1 Demo baseline is iOS 15.1 / Android minSdk 24. The library Gradle fallback is minSdk 23 when the consuming app does not override it. Keep your existing app's stricter platform and Node requirements (the RN 0.85.1 Demo requires Node >=22.11); the Toolkit CLI itself requires Node >=20.
+The documented RN 0.85.1 Demo baseline is iOS 15.1 / Android minSdk 24. The library Gradle fallback is minSdk 23 when the consuming app does not override it. Keep your existing app's stricter platform and Node requirements (the RN 0.85.1 Demo requires Node >=22.11); the Toolkit CLI and Hub require Node >=22.13.
 
 ## 2. Install packages and rebuild native code
 

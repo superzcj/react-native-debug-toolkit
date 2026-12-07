@@ -89,15 +89,21 @@ class HubStore {
       for (const sessionId of sessionDirs) {
         const sessionPath = path.join(appPath, sessionId);
         const manifestPath = path.join(sessionPath, 'manifest.json');
-        if (!fs.existsSync(manifestPath)) continue;
+        const dbPath = path.join(sessionPath, 'session.db');
+        if (!fs.existsSync(dbPath)) continue;
+        let data;
         try {
           const raw = fs.readFileSync(manifestPath, 'utf8');
-          const data = JSON.parse(raw);
+          data = JSON.parse(raw);
+        } catch {
+          continue;
+        }
+        try {
           const store = new SessionStore(sessionPath, data.appId || appDir, sessionId);
           store.initialize();
           this._sessions.set(sessionId, store);
-        } catch {
-          // skip broken session
+        } catch (error) {
+          console.error(error.message);
         }
       }
     }
@@ -119,6 +125,14 @@ class HubStore {
     let store = this._sessions.get(sessionId);
     if (!store) {
       const sessionDir = path.join(this._dataDir, safeAppDir(appId), sessionId);
+      if (!fs.existsSync(path.join(sessionDir, 'session.db'))
+          && fs.existsSync(path.join(sessionDir, 'manifest.json'))) {
+        return {
+          ok: false,
+          code: 'SESSION_ID_CONFLICT',
+          message: 'Session has no SQLite history. Reload the app to start a new session.',
+        };
+      }
       store = new SessionStore(sessionDir, appId, sessionId);
       store.initialize();
       this._sessions.set(sessionId, store);
