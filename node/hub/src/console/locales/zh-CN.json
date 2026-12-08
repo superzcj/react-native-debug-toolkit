@@ -92,8 +92,8 @@
   "web.type.zustand": "状态",
   "web.type.native": "原生",
   "web.channelTruncated": "已截断 · 原 {bytes} 字节",
-  "web.channelHideProcess": "隐藏过程日志",
-  "web.channelIncludeProcess": "包含过程日志",
-  "web.channelExport": "导出保留的原始通道日志",
-  "web.channelRetainedHint": "展示最近 1,000 条；导出包含 Hub 保留的过程日志。手机清空不删除 Hub 历史。"
+  "web.channelMessage": "报文正文",
+  "web.channelTextExport": "导出日志文本（按当前筛选）",
+  "web.channelRawExport": "导出原始 JSON",
+  "web.channelRetainedHint": "列表最多显示最近 1,000 条事件。原始 JSON 包含 Hub 保留的完整通道记录。"
 }

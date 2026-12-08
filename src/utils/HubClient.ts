@@ -800,7 +800,7 @@ export class HubClient {
         const recorded = this._enqueueEvent({type, timestamp:Date.now(), severity:'warn', data:{
           message:'Hub buffer overflow', summary:`Hub delivery gap: ${dropped} events dropped`,
           channelTitle:this._featureProvider.features.find(feature => feature.name === type)?.label ?? type,
-          category:'sys', gap:{dropped,stage:'hub-buffer'},
+          category:'sys', level:'debug', gap:{dropped,stage:'hub-buffer'},
         }});
         if (recorded) { delete this._overflowByType[type]; this._overflowCount -= dropped; }
       }

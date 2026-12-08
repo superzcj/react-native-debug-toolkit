@@ -158,8 +158,10 @@ debug.log("ble", {
 debug.open("channel.ble");
 ```
 
-`debug.log` returns `recorded`, `duplicate`, `disabled`, `not_ready`, or `invalid`. It does not wait for disk or Hub delivery. `detail: true` hides process noise from the default list; search, “Include process,” and raw export retain it. Source sequences must increase within each source ID. Clearing preserves bounded replay watermarks, so old SDK cache entries do not reappear.
+`debug.log` returns `recorded`, `duplicate`, `disabled`, `not_ready`, or `invalid` without waiting for disk or Hub delivery. Source sequences must increase within each source ID. Clearing preserves bounded replay watermarks, so old SDK cache entries do not reappear.
 
-The channel keeps the newest records within both configured limits (defaults: 1000 entries / 2 MiB). Oversized records are marked truncated at 16 KiB. Phone export includes all retained process records. Hub shows a recent 1000-event window; channel export pages through retained server records, including live arrivals through the export boundary. Buffer loss produces a visible gap. Phone clear does not delete Hub history.
+Channels open at **Info+**. Choose **Debug+**, **Warn+**, or **Error** to change the minimum level. Without an explicit `level`, legacy entries with `detail: true` count as debug and other entries count as info. Search respects the selected level.
+
+**Export filtered log text** joins the original message bodies in time order. **Export raw JSON** includes all retained channel records. The phone defaults to 1000 entries / 2 MiB per channel and marks records truncated at 16 KiB. Hub shows a recent 1000-event window and reads its retained server history for JSON export. Buffer loss produces a visible gap. Phone clear does not delete Hub history.
 
 Channel IDs accept 1–40 ASCII letters, digits, underscores, or hyphens. Configure at most 16 channels. No Bluetooth protocol code is part of Toolkit.

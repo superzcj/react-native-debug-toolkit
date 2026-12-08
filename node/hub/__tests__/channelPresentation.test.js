@@ -12,7 +12,7 @@ function fn(name, end, context = {}) {
   if (start < 0) {throw Error(`missing ${name}`);}
   return vm.runInNewContext(
     '(' +
-      html.slice(start, html.indexOf(`function ${end}(`, start)).trim() +
+      html.slice(start, html.indexOf(`function ${end}(`, start)).replace(/\s*async\s*$/, '').trim() +
       ')',
     context,
   );
@@ -37,7 +37,18 @@ test('metadata admits channel labels for empty tabs but rejects malformed or unb
     }),
   ).not.toBeNull();
 });
-test('Hub compact filtering keeps process entries available to search without mutating storage', () => {
+const filterEvents = (context) => vm.runInNewContext(
+  html.slice(html.indexOf('function channelLevel('), html.indexOf('function renderLogEntry(')) + 'filteredEvents',
+  {
+    isFailed: () => false,
+    isChannelType: (type) => type.startsWith('channel.'),
+    summary: (event) => event.data?.summary || event.data?.message || '',
+    stringify: JSON.stringify,
+    ...context,
+  },
+);
+
+test('Hub severity thresholds apply during search and explicit level beats legacy detail', () => {
   const events = [
     {
       sequence: 1,
@@ -59,23 +70,31 @@ test('Hub compact filtering keeps process entries available to search without mu
   const state = {
     events,
     selectedType: 'channel.ble',
-    includeDetail: false,
+    channelMinLevel: 'info',
     failedOnly: false,
     search: '',
   };
-  const filter = fn('filteredEvents', 'renderLogEntry', {
-    state,
-    isFailed: () => false,
-    isChannelType: (t) => t.startsWith('channel.'),
-    summary: (e) => e.data.summary || e.data.message,
-    stringify: JSON.stringify,
-  });
+  const filter = filterEvents({ state });
   expect(filter().map((e) => e.sequence)).toEqual([2]);
   state.search = 'queued';
+  expect(filter()).toEqual([]);
+  state.channelMinLevel = 'debug';
   expect(filter().map((e) => e.sequence)).toEqual([1]);
-  expect(events).toHaveLength(2);
+  events.push(
+    { ...events[0], sequence: 3, data: { level: 'trace' } },
+    { ...events[0], sequence: 4, data: { level: 'warn', detail: true } },
+    { ...events[0], sequence: 5, data: { level: 'fatal' } },
+  );
+  state.search = '';
+  state.channelMinLevel = 'warn';
+  expect(filter().map((e) => e.sequence)).toEqual([5, 4]);
+  state.channelMinLevel = 'error';
+  expect(filter().map((e) => e.sequence)).toEqual([5]);
+  state.channelMinLevel = 'info';
+  expect(filter().map((e) => e.sequence)).toEqual([2, 5, 4]);
+  expect(events).toHaveLength(5);
 });
-test('Hub category selection combines with channel, process, and search filters', () => {
+test('Hub category selection combines with channel, level, and search filters', () => {
   const state = {
     events: [
       { sequence: 1, type: 'channel.ble', data: { category: ' tx ', message: 'sent' } },
@@ -87,22 +106,20 @@ test('Hub category selection combines with channel, process, and search filters'
     ],
     selectedType: 'channel.ble',
     selectedCategory: 'TX',
-    includeDetail: false,
+    channelMinLevel: 'info',
     failedOnly: false,
     search: '',
   };
-  const filter = fn('filteredEvents', 'renderLogEntry', {
-    state,
-    isChannelType: (type) => type.startsWith('channel.'),
-    summary: (event) => event.data?.message || '',
-    stringify: JSON.stringify,
-  });
+  const filter = filterEvents({ state });
   expect(filter().map(event => event.sequence)).toEqual([1]);
-  state.includeDetail = true;
+  state.channelMinLevel = 'debug';
   expect(filter().map(event => event.sequence)).toEqual([2, 1]);
-  state.includeDetail = false;
+  state.channelMinLevel = 'info';
   state.search = 'queued';
+  expect(filter()).toEqual([]);
+  state.channelMinLevel = 'debug';
   expect(filter().map(event => event.sequence)).toEqual([2]);
+  state.channelMinLevel = 'info';
   state.selectedType = '';
   state.search = '';
   expect(filter().map(event => event.sequence)).toEqual([6, 4, 1]);
@@ -179,8 +196,25 @@ function liveChannel(events) {
   );
   actions.updateChannelCategories();
   categories.children.find(button => button.dataset.category === 'TX').click();
-  return { state, categories, get rows() { return rows; }, refreshLogList: actions.refreshLogList, appendLiveEvent: actions.appendLiveEvent };
+  return { state, categories, updateChannelCategories: actions.updateChannelCategories, get rows() { return rows; }, refreshLogList: actions.refreshLogList, appendLiveEvent: actions.appendLiveEvent };
 }
+
+test('level switches admit diagnostic capsules and reset a capsule that becomes invisible', () => {
+  const debug = channelEvent(3, 'CMD');
+  debug.data.level = 'debug';
+  const view = liveChannel([channelEvent(1, 'RX'), channelEvent(2, 'TX'), debug]);
+  const options = () => view.categories.children.map(button => button.dataset.category);
+  expect(options()).toEqual(['', 'RX', 'TX']);
+  view.state.channelMinLevel = 'debug';
+  view.updateChannelCategories();
+  expect(options()).toEqual(['', 'RX', 'TX', 'CMD']);
+  view.categories.children.at(-1).click();
+  view.state.channelMinLevel = 'info';
+  view.updateChannelCategories();
+  view.refreshLogList();
+  expect(view.state.selectedCategory).toBe('');
+  expect(view.rows.map(row => row.id)).toEqual(['entry-2', 'entry-1']);
+});
 
 test('an incoming RX removes an evicted TX row without closing details in the retained TX row', () => {
   const view = liveChannel(Array.from({ length: 1000 }, (_, i) =>
@@ -219,7 +253,8 @@ test('evicting the only RX clears the category bar and keeps the reader on page 
 
 test('channel payload renderer preserves raw message and full hex and escapes untrusted content', () => {
   const render = fn('renderChannelData', 'renderEventData', {
-    renderSection: (title, body) => title + body,
+    renderSection: (title, body, copy) => title + body + copy,
+    copyButton: (kind, sequence) => kind + ':' + sequence,
     renderValue: JSON.stringify,
     renderCollapsedSection: (title, body) => title + body,
     esc: (x) => String(x).replace(/</g, '&lt;'),
@@ -230,7 +265,8 @@ test('channel payload renderer preserves raw message and full hex and escapes un
     summary: '发送确认',
     attachments: [{ label: '明文', value: '00 01 ff' }],
     data: { requestId: 2 },
-  });
+  }, { sequence: 7 });
+  expect(output).toContain('channel-message:7');
   expect(output).toContain('&lt;raw>');
   expect(output).toContain('00 01 ff');
   expect(output).toContain('requestId');
@@ -239,13 +275,14 @@ test('channel payload renderer preserves raw message and full hex and escapes un
 test('channel attachment titles are escaped exactly once', () => {
   const escape = (value) => String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const render = fn('renderChannelData', 'renderEventData', {
-    renderSection: (title, body) => title + body,
+    renderSection: (title, body, copy) => title + body + copy,
+    copyButton: (kind, sequence) => kind + ':' + sequence,
     renderValue: JSON.stringify,
     renderCollapsedSection: (title, body) => '<summary>' + escape(title) + '</summary>' + body,
     esc: escape,
     t: (key) => key,
   });
-  const output = render({ message: 'raw', attachments: [{ label: 'A&B <x>', value: 'payload' }] });
+  const output = render({ message: 'raw', attachments: [{ label: 'A&B <x>', value: 'payload' }] }, { sequence: 7 });
   expect(output).toContain('A&amp;B &lt;x&gt;');
   expect(output).not.toContain('A&amp;amp;B');
 });
@@ -452,16 +489,10 @@ test('same-millisecond channel events use transport sequence as recency tie-brea
     ],
     search: '',
     selectedType: 'channel.ble',
-    includeDetail: true,
+    channelMinLevel: 'debug',
     failedOnly: false,
   };
-  const filter = fn('filteredEvents', 'renderLogEntry', {
-    state,
-    isFailed: () => false,
-    isChannelType: (t) => t.startsWith('channel.'),
-    summary: () => '',
-    stringify: JSON.stringify,
-  });
+  const filter = filterEvents({ state });
   expect(filter().map((e) => e.sequence)).toEqual([34, 21]);
 });
 test('export includes live arrivals beyond the stale session-list acknowledgement', async () => {
@@ -489,19 +520,38 @@ test('export includes live arrivals beyond the stale session-list acknowledgemen
       hasMore: false,
       nextSequence: 20,
     }),
-    Blob: class {
-      constructor(parts) {
-        exported = JSON.parse(parts[0]);
-      }
-    },
-    URL: { createObjectURL: () => '/export', revokeObjectURL() {} },
-    document: {
-      body: { appendChild() {} },
-      createElement: () => ({ click() {}, remove() {} }),
+    downloadChannelLogs(content, extension) {
+      expect(extension).toBe('json');
+      exported = JSON.parse(content);
     },
     t: (key) => key,
   });
   await run();
   expect(exported.throughSequence).toBe(20);
   expect(exported.events).toHaveLength(20);
+});
+
+test('filtered text exports original channel bodies across pages, oldest first', () => {
+  const events = [
+    { sequence: 3, timestamp: 1, type: 'channel.ble', data: { message: 'second' } },
+    { sequence: 1, timestamp: 2, type: 'channel.ble', data: { message: 'last', summary: 'different' } },
+    { sequence: 2, timestamp: 1, type: 'channel.ble', data: { message: 'first\nline two' } },
+    { sequence: 4, timestamp: 3, type: 'channel.ble', data: { message: 'diagnostic', level: 'debug' } },
+    { sequence: 5, timestamp: 4, type: 'console', data: { message: 'console' } },
+  ];
+  const state = { events, sessionId: 'session', selectedType: '', search: '  ', page: 2 };
+  const downloadChannelLogs = jest.fn();
+  const run = fn('exportChannelText', 'exportChannelLogs', {
+    state,
+    filteredEvents: filterEvents({ state }),
+    isChannelType: (type) => type.startsWith('channel.'),
+    downloadChannelLogs,
+  });
+  run();
+  expect(downloadChannelLogs).toHaveBeenCalledWith('first\nline two\nsecond\nlast', 'log', '', 'session');
+});
+
+test('copying the channel message preserves its exact contents when structured data is present', () => {
+  const copy = fn('copyPayload', 'copyButton', { isRecord: (value) => value && typeof value === 'object' });
+  expect(copy({ data: { message: 'first\nlast', data: { error: 1 } } }, 'channel-message')).toBe('first\nlast');
 });

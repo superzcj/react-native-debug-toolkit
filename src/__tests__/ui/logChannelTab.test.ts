@@ -4,6 +4,7 @@ import { configureLocale, getLocale } from '../../i18n';
 import type { DebugFeature } from '../../types/feature';
 import {
   selectChannelLogs,
+  channelPlainText,
   channelRawText,
   listChannelCategories,
   normalizeChannelCategory,
@@ -34,20 +35,22 @@ const categorized = [
   { ...entries[1]!, category: 'tx' },
   { ...entries[1]!, id: '3', category: 'rx', message: 'reply' },
   { ...entries[1]!, id: '4', category: ' ' },
-  { ...entries[0]!, id: '5' },
+  { ...entries[0]!, id: '5', category: 'cmd' },
 ];
 
 test('category pills use the first occurrence of each normalized non-empty category', () => {
   expect(normalizeChannelCategory(' tX ')).toBe('TX');
   expect(normalizeChannelCategory(' ')).toBeNull();
   expect(listChannelCategories(categorized)).toEqual(['TX', 'RX']);
+  expect(listChannelCategories(categorized, 'debug')).toEqual(['TX', 'RX', 'CMD']);
 });
 
-test('category filters combine with process and search filters while export uses all retained logs', () => {
-  expect(selectChannelLogs(categorized, false, '', 'tx').map(entry => entry.id)).toEqual(['2']);
-  expect(selectChannelLogs(categorized, true, '', 'TX').map(entry => entry.id)).toEqual(['1', '2']);
-  expect(selectChannelLogs(categorized, false, 'queued', 'TX').map(entry => entry.id)).toEqual(['1']);
-  expect(selectChannelLogs(categorized, false, 'queued', 'RX')).toEqual([]);
+test('category filters combine with level and search filters while export uses all retained logs', () => {
+  expect(selectChannelLogs(categorized, 'info', '', 'tx').map(entry => entry.id)).toEqual(['2']);
+  expect(selectChannelLogs(categorized, 'debug', '', 'TX').map(entry => entry.id)).toEqual(['1', '2']);
+  expect(selectChannelLogs(categorized, 'info', 'queued', 'TX')).toEqual([]);
+  expect(selectChannelLogs(categorized, 'debug', 'queued', 'TX').map(entry => entry.id)).toEqual(['1']);
+  expect(selectChannelLogs(categorized, 'info', 'queued', 'RX')).toEqual([]);
   expect(JSON.parse(channelRawText(categorized))).toEqual(categorized);
 });
 
@@ -65,22 +68,37 @@ test.each([
   }
 });
 
-test('compact list hides process noise without deleting raw records and search can reveal it', () => {
-  expect(selectChannelLogs(entries, false, '').map((e) => e.id)).toEqual(['2']);
-  expect(selectChannelLogs(entries, false, 'queued').map((e) => e.id)).toEqual([
-    '1',
-  ]);
-  expect(selectChannelLogs(entries, true, '').map((e) => e.id)).toEqual([
-    '1',
-    '2',
-  ]);
-  expect(entries).toHaveLength(2);
+test('the default level applies during search and explicit levels take precedence over detail', () => {
+  const levels = [
+    ...entries,
+    { ...entries[0]!, id: 'trace', level: 'trace' },
+    { ...entries[0]!, id: 'info', level: 'info' },
+    { ...entries[0]!, id: 'warn', level: 'warn' },
+    { ...entries[0]!, id: 'fatal', level: 'fatal' },
+  ] satisfies LogChannelEntry[];
+  expect(selectChannelLogs(levels).map((e) => e.id)).toEqual(['2', 'info', 'warn', 'fatal']);
+  expect(selectChannelLogs(entries, 'info', 'queued')).toEqual([]);
+  expect(selectChannelLogs(levels, 'debug')).toEqual(levels);
+  expect(selectChannelLogs(levels, 'warn').map((e) => e.id)).toEqual(['warn', 'fatal']);
+  expect(selectChannelLogs(levels, 'error').map((e) => e.id)).toEqual(['fatal']);
 });
+
+test('plain text exports filtered message bodies in ascending time without mutating rows', () => {
+  const entriesNewestFirst = [
+    { ...entries[1]!, timestamp: 15, message: 'latest\nsecond line' },
+    entries[0]!,
+    entries[1]!,
+  ];
+  const visible = selectChannelLogs(entriesNewestFirst, 'info', '', 'TX');
+  expect(channelPlainText(visible)).toBe('raw evidence\nlatest\nsecond line');
+  expect(visible.map(e => e.timestamp)).toEqual([15, 3]);
+});
+
 test('raw export includes process records, original message and byte-exact hex, not just summaries', () => {
   expect(JSON.parse(channelRawText(entries))).toEqual(entries);
   expect(channelRawText(entries)).toContain('00 01 ff');
   expect(
-    selectChannelLogs(entries, false, 'aa bb cc').map((e) => e.id),
+    selectChannelLogs(entries, 'info', 'aa bb cc').map((e) => e.id),
   ).toEqual(['2']);
 });
 
@@ -92,14 +110,14 @@ const channel: DebugFeature<LogChannelEntry[]> = {
 test('panel search preserves the retained count and complete raw export for a channel', () => {
   const snapshot = filterFeatureSnapshot(channel, entries, 'raw evidence', 'all') as LogChannelEntry[];
   expect(snapshot).toHaveLength(2);
-  expect(selectChannelLogs(snapshot, false, 'raw evidence').map(entry => entry.id)).toEqual(['2']);
+  expect(selectChannelLogs(snapshot, 'info', 'raw evidence').map(entry => entry.id)).toEqual(['2']);
   expect(JSON.parse(channelRawText(snapshot))).toHaveLength(2);
 });
 
 test('channel search owns whitespace normalization and raw JSON field matching', () => {
   for (const query of ['  queued  ', 'detail']) {
     const snapshot = filterFeatureSnapshot(channel, entries, query, 'all') as LogChannelEntry[];
-    expect(selectChannelLogs(snapshot, false, query).map(entry => entry.id)).toEqual(['1']);
+    expect(selectChannelLogs(snapshot, 'debug', query).map(entry => entry.id)).toEqual(['1']);
   }
 });
 
