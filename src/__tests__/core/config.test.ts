@@ -19,6 +19,34 @@ const validOptions = {
 };
 
 describe('normalizeConfig', () => {
+  test('tab order is optional and captures a frozen copy of feature keys', () => {
+    expect(normalizeConfig().tabOrder).toEqual([]);
+    expect(normalizeConfig({ tabOrder: undefined })).toMatchObject({ tabOrder: [], issues: [] });
+
+    const input = ['channel.vehicle', 'console', 'viewInspector'];
+    const result = normalizeConfig({ tabOrder: input });
+    expect(result.issues).toEqual([]);
+    expect(result.tabOrder).toEqual(input);
+    expect(result.tabOrder).not.toBe(input);
+    expect(Object.isFrozen(result.tabOrder)).toBe(true);
+  });
+
+  test('tab order reports when it is not an array', () => {
+    const result = normalizeConfig({ tabOrder: 'console' });
+    expect(result.tabOrder).toEqual([]);
+    expect(result.issues.map(issue => issue.path)).toEqual(['tabOrder']);
+  });
+
+  test('tab order retains valid keys and reports each invalid or repeated key', () => {
+    const result = normalizeConfig({
+      tabOrder: ['channel.vehicle', 'unknown', 'channel.bad/key', 'console', 'console', 4, 'channel.vehicle', 'native'],
+    });
+    expect(result.tabOrder).toEqual(['channel.vehicle', 'console', 'native']);
+    expect(result.issues.map(issue => issue.path)).toEqual([
+      'tabOrder[1]', 'tabOrder[2]', 'tabOrder[4]', 'tabOrder[5]', 'tabOrder[6]',
+    ]);
+  });
+
   test('view inspector is enabled by default and accepts boolean and feature configuration', () => {
     expect(normalizeConfig().features.viewInspector.enabled).toBe(true);
     expect(normalizeConfig({ viewInspector: false }).features.viewInspector.enabled).toBe(false);

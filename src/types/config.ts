@@ -1,4 +1,5 @@
 import type { ComponentType, ReactNode } from 'react';
+import type { FeatureKey } from '../core/featureCatalog';
 import type { LogChannelConfig } from './logChannel';
 import type { EnvironmentOptions } from './environment';
 import type { FeatureConfig } from './feature';
@@ -66,6 +67,7 @@ export interface DebugToolkitConfig<
 > {
   enabled?: boolean;
   logChannels?: readonly LogChannelConfig[];
+  tabOrder?: readonly FeatureKey[];
   /** The panel includes the native inspector in Debug builds by default. Set false to hide it. */
   viewInspector?: boolean | FeatureConfig<{}>;
   locale?: 'en' | 'zh-CN';

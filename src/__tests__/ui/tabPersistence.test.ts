@@ -23,6 +23,13 @@ describe('resolveStoredTabIndex', () => {
     expect(resolveStoredTabIndex(features, '1')).toBe(1);
   });
 
+  it('restores a legacy numeric preference by its default feature key after reordering', () => {
+    const reordered = [feature('channel.vehicle'), feature('network'), feature('console')];
+
+    expect(resolveStoredTabIndex(reordered, '1')).toBe(2);
+    expect(resolveStoredTabIndex(reordered.slice(0, 2), '1')).toBe(0);
+  });
+
   it('falls back to first tab when stored tab is missing', () => {
     expect(resolveStoredTabIndex(features, 'missing')).toBe(0);
     expect(resolveStoredTabIndex(features, null)).toBe(0);

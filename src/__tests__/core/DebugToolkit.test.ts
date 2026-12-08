@@ -206,6 +206,29 @@ test('configured channel is a first-level page and raw report/clear/open address
  value.actions.clear('channel.ble');expect(value.actions.getReport().logs['channel.ble']).toEqual([]);
 });
 
+test('tab order prioritizes registered channels and preserves the default order of remaining pages', async () => {
+  const config = {
+    enabled: true,
+    logChannels: [{ id: 'vehicle', title: 'Vehicle' }, { id: 'ble', title: 'Bluetooth' }],
+    console: { enabled: false },
+  };
+  const defaultHost = host(config);
+  defaultHost.start();
+  await defaultHost.ready;
+  const defaultOrder = [...FEATURE_KEYS.filter(key => key !== 'console' && key !== 'viewInspector'), 'channel.vehicle', 'channel.ble', 'viewInspector'];
+  expect(defaultHost.features.map(feature => feature.name)).toEqual(defaultOrder);
+  defaultHost.dispose();
+
+  const ordered = host({ ...config, tabOrder: ['channel.missing', 'channel.ble', 'console', 'network'] });
+  ordered.start();
+  const ready = await ordered.ready;
+  expect(ready.issues).toEqual([]);
+  expect(ready.features.state?.phase).toBe('empty');
+  expect(ordered.features.map(feature => feature.name)).toEqual([
+    'channel.ble', 'network', ...defaultOrder.filter(key => key !== 'channel.ble' && key !== 'network'),
+  ]);
+});
+
 test('an inspector-only host respects global disable and non-debuggable defaults', async () => {
   const disabledPages = Object.fromEntries(
     FEATURE_KEYS.filter(key => key !== 'viewInspector').map(key => [key, { enabled: false }]),

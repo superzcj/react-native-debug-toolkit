@@ -1,3 +1,4 @@
+import { FEATURE_KEYS } from '../../core/featureCatalog';
 import type { AnyDebugFeature } from '../../types';
 
 export function resolveStoredTabIndex(
@@ -9,14 +10,6 @@ export function resolveStoredTabIndex(
   const nameIndex = features.findIndex((feature) => feature.name === storedTab);
   if (nameIndex >= 0) return nameIndex;
 
-  const legacyIndex = Number(storedTab);
-  if (
-    Number.isInteger(legacyIndex) &&
-    legacyIndex >= 0 &&
-    legacyIndex < features.length
-  ) {
-    return legacyIndex;
-  }
-
-  return 0;
+  const legacyName = FEATURE_KEYS[Number(storedTab)];
+  return Math.max(0, features.findIndex((feature) => feature.name === legacyName));
 }

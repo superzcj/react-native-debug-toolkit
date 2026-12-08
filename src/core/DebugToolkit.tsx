@@ -34,6 +34,8 @@ export interface ToolkitHost extends ToolkitRuntime, FeatureDataProvider {
 /** Internal assembly entry. It allocates no storage, collectors or native work until start. */
 export function createToolkitHost(input?: unknown): ToolkitHost {
   const config = normalizeConfig(input);
+  const featureKeys = new Set(Object.keys(config.features) as FeatureKey[]);
+  const panelOrder = [...new Set([...config.tabOrder.filter(key => featureKeys.has(key)), ...featureKeys])];
   const lifetime = new AbortController();
   const listeners = new Set<() => void>();
   const pages = new Map<FeatureKey, AnyDebugFeature>();
@@ -117,7 +119,7 @@ export function createToolkitHost(input?: unknown): ToolkitHost {
       if (disposed) { return; }
       configureLocale(config.locale);
       states = next;
-      snapshot = { ...snapshot, features: (Object.keys(config.features) as FeatureKey[]).filter(key => !!states[key]).map(key => {
+      snapshot = { ...snapshot, features: panelOrder.filter(key => !!states[key]).map(key => {
         let page = pages.get(key);
         if (!page) {
           page = {

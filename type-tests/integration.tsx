@@ -10,6 +10,10 @@ const inspectorFeature = { viewInspector: { enabled: false } } satisfies DebugTo
 // @ts-expect-error The inspector accepts only a boolean or feature configuration.
 const badInspector = { viewInspector: 'yes' } satisfies DebugToolkitConfig;
 void [inspectorBoolean, inspectorFeature, badInspector];
+const orderedTabs = { tabOrder: ['channel.vehicle', 'network'] as const } satisfies DebugToolkitConfig;
+// @ts-expect-error Sidebar order accepts only built-in and channel feature keys.
+const badTabOrder = { tabOrder: ['arbitrary'] } satisfies DebugToolkitConfig;
+void [orderedTabs, badTabOrder];
 const disabled = { accounts: { enabled: false } } satisfies DebugToolkitConfig;
 declare const someBoolean: boolean;
 const toggled = { accounts: { enabled: someBoolean } } satisfies DebugToolkitConfig;

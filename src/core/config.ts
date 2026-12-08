@@ -1,4 +1,4 @@
-import { FEATURE_KEYS } from './featureCatalog';
+import { FEATURE_KEYS, isChannelKey } from './featureCatalog';
 import { normalizeEnvironment } from '../features/environment/environmentConfig';
 import type { FeatureKey, BuiltinFeatureKey } from './featureCatalog';
 import type { DebugQuickAction } from '../types/config';
@@ -25,6 +25,7 @@ export interface NormalizedConfig {
   locale: 'en' | 'zh-CN' | undefined;
   issues: readonly ConfigIssue[];
   features: Readonly<Record<FeatureKey, NormalizedFeature>>;
+  tabOrder: readonly FeatureKey[];
   quickActions: {
     enabled: boolean;
     items: readonly DebugQuickAction[];
@@ -151,6 +152,26 @@ function validField(key: BuiltinFeatureKey, field: string, value: unknown): bool
 
 function snapshotValue(value: unknown): unknown {
   return Array.isArray(value) ? Object.freeze([...value]) : value;
+}
+
+function normalizeTabOrder(input: unknown, issues: ConfigIssue[]): readonly FeatureKey[] {
+  const keys = new Set<FeatureKey>();
+  if (Array.isArray(input)) {
+    Array.from(input).forEach((key: unknown, index) => {
+      const path = `tabOrder[${index}]`;
+      const feature = typeof key === 'string' && isChannelKey(key) ? key : FEATURE_KEYS.find(builtin => builtin === key);
+      if (!feature) {
+        issues.push({ path, message: 'Expected a built-in feature or channel key.' });
+      } else if (keys.has(feature)) {
+        issues.push({ path, message: 'Tab order keys must be unique.' });
+      } else {
+        keys.add(feature);
+      }
+    });
+  } else if (input !== undefined) {
+    issues.push({ path: 'tabOrder', message: 'Expected an array of feature keys.' });
+  }
+  return Object.freeze([...keys]);
 }
 
 function normalizeQuickActions(input: unknown, issues: ConfigIssue[]): {
@@ -355,8 +376,8 @@ export function normalizeConfig(input?: unknown): NormalizedConfig {
         } else if (field === 'locale') {
           if (value === undefined || value === 'en' || value === 'zh-CN') {locale = value;}
           else {issues.push({ path: field, message: 'Expected en or zh-CN.' });}
-        } else if (field === 'logChannels') {
-          // Validated with IDs below.
+        } else if (field === 'logChannels' || field === 'tabOrder') {
+          // Validated below.
         } else if (field === 'quickActions') {
           quickActions = value;
         } else if (!FEATURE_KEYS.some((key) => key === field)) {
@@ -394,5 +415,9 @@ export function normalizeConfig(input?: unknown): NormalizedConfig {
     }
   }
   features.viewInspector = normalizeFeature('viewInspector', config.viewInspector);
-  return { enabled, locale, issues, features, quickActions: normalizeQuickActions(quickActions, issues) };
+  return {
+    enabled, locale, issues, features,
+    tabOrder: normalizeTabOrder(config.tabOrder, issues),
+    quickActions: normalizeQuickActions(quickActions, issues),
+  };
 }

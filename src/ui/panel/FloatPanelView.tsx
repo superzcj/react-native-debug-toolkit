@@ -116,9 +116,12 @@ interface FloatPanelViewProps {
 }
 
 export function FloatPanelView({ features, panelOpen, panelTarget, panelRequest, onClearPanelTarget, quickActions = [], onOpenPanel, onClosePanel, onClearAll }: FloatPanelViewProps) {
-  const [activeTab, setActiveTab] = useState(0);
   const tabs = useMemo(() => features.filter((feature) => !feature.action
     || feature.status.phase === 'error' || feature.status.phase === 'unavailable'), [features]);
+  const [activeTabName, setActiveTabName] = useState(() => tabs[0]?.name);
+  const activeTabIndex = tabs.findIndex((tab) => tab.name === activeTabName);
+  const activeTab = Math.max(0, activeTabIndex);
+  const activeFeature = tabs[activeTab];
   const [filters, dispatchFilters] = useReducer(
     panelFilterReducer,
     INITIAL_PANEL_FILTER_STATE,
@@ -150,32 +153,41 @@ export function FloatPanelView({ features, panelOpen, panelTarget, panelRequest,
     onClosePanel();
   }, [onClosePanel]);
 
+  useEffect(() => {
+    if (activeTabIndex >= 0 || !activeFeature) {
+      return;
+    }
+    changeTabWithFilterReset(dispatchFilters, setActiveTabName, activeFeature.name);
+    if (tabLoaded.current) {
+      void persistPreference(KEYS.lastTab, activeFeature.name);
+    }
+  }, [activeTabIndex, activeFeature]);
+
   // Restore last tab on mount
   useEffect(() => {
-    if (tabLoaded.current || tabs.length === 0) return;
+    if (tabLoaded.current || !activeFeature) return;
     let mounted = true;
     getPreference(KEYS.lastTab).then((val) => {
       if (!mounted || tabLoaded.current) return;
-      const idx = resolveStoredTabIndex(tabs, val);
-      setActiveTab(idx);
-      const featureName = tabs[idx]?.name;
+      const featureName = val ? tabs[resolveStoredTabIndex(tabs, val)]?.name : activeFeature.name;
+      setActiveTabName(featureName);
       if (featureName && featureName !== val) {
         void persistPreference(KEYS.lastTab, featureName);
       }
       tabLoaded.current = true;
     });
     return () => { mounted = false; };
-  }, [tabs]);
+  }, [tabs, activeFeature]);
 
   const { contentOpacity, contentTranslateX, panHandlers, switchTab } = useTabAnimation({
     activeTab,
     tabCount: tabs.length,
     onTabSelect: onClearPanelTarget,
     onTabChange: useCallback((index: number) => {
-      tabLoaded.current = true;
-      changeTabWithFilterReset(dispatchFilters, setActiveTab, index);
       const featureName = tabs[index]?.name;
       if (featureName) {
+        tabLoaded.current = true;
+        changeTabWithFilterReset(dispatchFilters, setActiveTabName, featureName);
         void persistPreference(KEYS.lastTab, featureName);
       }
     }, [tabs]),
@@ -190,8 +202,11 @@ export function FloatPanelView({ features, panelOpen, panelTarget, panelRequest,
       runAction(feature.onSelect);
       return;
     }
-    const index = tabs.findIndex(item => item.name === panelTarget);
-    if (index >= 0) { handledPanelRequest.current = panelRequest; tabLoaded.current = true; changeTabWithFilterReset(dispatchFilters, setActiveTab, index); }
+    if (feature) {
+      handledPanelRequest.current = panelRequest;
+      tabLoaded.current = true;
+      changeTabWithFilterReset(dispatchFilters, setActiveTabName, feature.name);
+    }
   }, [panelTarget, panelRequest, panelOpen, features, tabs, runAction]);
 
   // Feature subscription → re-render on data changes
@@ -213,18 +228,6 @@ export function FloatPanelView({ features, panelOpen, panelTarget, panelRequest,
       if (frame !== null) cancelAnimationFrame(frame);
     };
   }, [features]);
-
-  // Clamp activeTab if features shrink
-  useEffect(() => {
-    if (tabs.length > 0 && activeTab >= tabs.length) {
-      tabLoaded.current = true;
-      setActiveTab(0);
-      const featureName = tabs[0]?.name;
-      if (featureName) {
-        void persistPreference(KEYS.lastTab, featureName);
-      }
-    }
-  }, [tabs, activeTab]);
 
   // Badge (first feature that returns one)
   const envBadge = features.map((f) => f.badge?.()).find((b) => b != null) ?? null;
@@ -250,7 +253,6 @@ export function FloatPanelView({ features, panelOpen, panelTarget, panelRequest,
   }, [onClearAll]);
 
   // Active feature + summary
-  const activeFeature = tabs[activeTab];
   let activeSnapshot: unknown;
   let snapshotIssue: { path: string; message: string } | undefined;
   try { activeSnapshot = activeFeature?.getSnapshot(); }
@@ -269,7 +271,7 @@ export function FloatPanelView({ features, panelOpen, panelTarget, panelRequest,
     if (tabs.length === 0) {
       return <Text style={styles.emptyText}>{t(features.length ? 'panel.selectAction' : 'panel.noFeatures')}</Text>;
     }
-    const feature = tabs[activeTab];
+    const feature = activeFeature;
     if (!feature) return <Text style={styles.emptyText}>{t('panel.featureNotFound')}</Text>;
     if (feature.action) { return null; }
     const snapshot = filteredSnapshot;
