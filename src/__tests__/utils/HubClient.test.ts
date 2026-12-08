@@ -604,6 +604,7 @@ it('channel buffer overflow is delivered as a visible gap rather than silent los
   await jest.advanceTimersByTimeAsync(11000);
   const gaps=events.filter(event=>event.type==='channel.ble'&&event.data.gap);
   expect(gaps.length).toBeGreaterThan(0);
+  expect(gaps.every(event => event.data.level === 'debug')).toBe(true);
   const dropped=gaps.reduce((n,event)=>n+(event.data.gap as {dropped:number}).dropped,0);
   expect(events.filter(event=>event.data.message==='frame').length+dropped).toBe(1000);
  }finally{client.disconnect();jest.useRealTimers();}

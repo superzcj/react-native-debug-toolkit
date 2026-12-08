@@ -25,6 +25,9 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
 @media(max-width:700px){header{height:auto;min-height:56px;padding:10px 16px;align-items:flex-start;gap:10px}.header-right{flex-wrap:wrap;justify-content:flex-end}.header-select{width:150px;max-width:46vw}.container{padding:16px}.device-card{grid-template-columns:1fr;gap:8px}.log-row{grid-template-columns:52px 1fr auto auto 28px}.log-duration{display:none}.log-copy{display:none}.toolbar{gap:8px}.search-wrap{min-width:120px;flex-basis:100%}.detail-header{padding:14px 16px}}
 #channelCategories{display:flex;flex:0 0 100%;flex-wrap:wrap;gap:6px}#channelCategories:empty{display:none}
 #channelCategories .btn{border-radius:999px}
+.channel-levels{display:flex;flex-wrap:wrap;gap:6px}
+.channel-body{margin:0;max-height:480px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.6 var(--font-mono);color:var(--text)}
+.badge-debug{background:var(--surface3);color:var(--text2)}
 </style>
 </head>
 <body>
@@ -77,7 +80,7 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
   const BASE = window.location.origin;
   const PAGE_SIZE = 200;
   const LIST_POLL_MS = 3000;
-  const state = { appId: '', sessions: [], sessionId: null, session: null, events: [], selectedType: '', selectedCategory: '', failedOnly: false, includeDetail: false, search: '', page: 1, stream: null, maxSequence: 0, pendingLiveUpdates: 0, didAutoOpen: false, listPollTimer: null, sessionsLoaded: false, loadedAppId: null };
+  const state = { appId: '', sessions: [], sessionId: null, session: null, events: [], selectedType: '', selectedCategory: '', failedOnly: false, channelMinLevel: 'info', search: '', page: 1, stream: null, maxSequence: 0, pendingLiveUpdates: 0, didAutoOpen: false, listPollTimer: null, sessionsLoaded: false, loadedAppId: null };
   const $ = selector => document.querySelector(selector);
   const app = $('#app');
   $('#appSelect').setAttribute('aria-label', t('web.app'));
@@ -104,7 +107,7 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
   function formatUrlParts(url) { try { const parsed = new URL(url); return { host: parsed.host, path: parsed.pathname + parsed.search }; } catch { return { host: '', path: url || '—' }; } }
   function quoteCurl(value) { return String(value).replace(/'/g, "'\\''"); }
   function buildCurl(request) { let command = "curl -X " + (request.method || 'GET') + " '" + quoteCurl(request.url || '') + "'"; if (request.headers) Object.entries(request.headers).forEach(([key, value]) => { command += " \\\n  -H '" + quoteCurl(key) + ': ' + quoteCurl(value) + "'"; }); if (request.body != null && request.body !== '') { command += " \\\n  -d '" + quoteCurl(typeof request.body === 'string' ? request.body : stringify(request.body)) + "'"; } return command; }
-  function copyPayload(event, kind) { if (!event) return ''; const data = isRecord(event.data) ? event.data : { value: event.data }; const request = isRecord(data.request) ? data.request : data; const response = isRecord(data.response) ? data.response : null; if (kind === 'url') return request.url || ''; if (kind === 'request') return request.body == null ? '' : formatJson(request.body); if (kind === 'response') return response && response.data != null ? formatJson(response.data) : data.error ? String(data.error) : ''; if (kind === 'curl') return buildCurl(request); if (kind === 'message') { const messages = Array.isArray(data.data) ? data.data : data.data !== undefined ? [data.data] : [data.message]; return messages.filter(value => value !== undefined).map(value => typeof value === 'string' ? value : formatJson(value)).join('\n'); } return stringify(event); }
+  function copyPayload(event, kind) { if (!event) return ''; const data = isRecord(event.data) ? event.data : { value: event.data }; const request = isRecord(data.request) ? data.request : data; const response = isRecord(data.response) ? data.response : null; if (kind === 'url') return request.url || ''; if (kind === 'request') return request.body == null ? '' : formatJson(request.body); if (kind === 'response') return response && response.data != null ? formatJson(response.data) : data.error ? String(data.error) : ''; if (kind === 'curl') return buildCurl(request); if (kind === 'channel-message') return data.message ?? ''; if (kind === 'message') { const messages = Array.isArray(data.data) ? data.data : data.data !== undefined ? [data.data] : [data.message]; return messages.filter(value => value !== undefined).map(value => typeof value === 'string' ? value : formatJson(value)).join('\n'); } return stringify(event); }
   function copyButton(kind, sequence, label) { return '<button type="button" class="copy-btn" data-copy-kind="' + esc(kind) + '" data-copy-sequence="' + sequence + '" title="' + esc(t('common.copy')) + ' ' + esc(label) + '">⧉</button>'; }
   function summary(event) { const data = event.data || {}; if (isChannelType(event.type)) return data.summary || data.message || '';  if (event.type === 'network') { const request = data.request || data; if (request.method || request.url) return formatUrlParts(request.url || '').path; } if (event.type === 'console') { const values = Array.isArray(data.data) ? data.data : data.data !== undefined ? [data.data] : [data.message]; return values.filter(value => value !== undefined).map(value => typeof value === 'string' ? value : stringify(value)).join(' ').slice(0, 240); } if (event.type === 'navigation') return [data.from || data.path, data.to].filter(Boolean).join(' → '); if (event.type === 'track') return data.eventName || data.event || data.name || t('web.event'); if (event.type === 'zustand') return data.action || data.storeName || t('web.stateChange'); if (event.type === 'native') return [data.tag, data.message].filter(Boolean).join(': ') || t('web.nativeLog'); return data.message || data.text || stringify(data).slice(0, 240); }
   function isFailed(event) { const data = event.data || {}; if (event.type === 'network') { const response = isRecord(data.response) ? data.response : data; const status = Number(response && response.status); if (Number.isFinite(status) && status > 0) return status >= 400; return Boolean(data.error); } return event.severity === 'error' || event.severity === 'fatal' || Boolean(data.error) || (isChannelType(event.type) && Boolean(data.data?.error)) || Number((data.response || {}).status) >= 400; }
@@ -179,8 +182,9 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
       [t('common.store'), data.storeName], [t('common.action'), data.action], [t('web.duration'), data.actionCompleteTime !== undefined ? data.actionCompleteTime + 'ms' : undefined],
     ])) + renderCollapsedSection(t('web.previousState'), renderValue(data.prevState)) + renderSection(t('web.nextState'), renderValue(data.nextState));
   }
-  function renderChannelData(data) {
-    let html = renderSection(t('web.message'), '<pre>' + esc(data.message || '') + '</pre>');
+  function renderChannelData(data, event) {
+    const label = t('web.channelMessage');
+    let html = renderSection(label, '<pre class="channel-body">' + esc(data.message || '') + '</pre>', copyButton('channel-message', event.sequence, label));
     if (data.truncated) html += '<div class="network-meta">' + esc(t('web.channelTruncated', {bytes:data.originalBytes})) + '</div>';
     if (Array.isArray(data.attachments)) for (const part of data.attachments) {
       html += renderCollapsedSection(part.label, '<pre>' + esc(part.value) + '</pre>');
@@ -189,7 +193,7 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
   }
   function renderEventData(event) {
     const data = isRecord(event.data) ? event.data : { value: event.data };
-    if (isChannelType(event.type)) return renderChannelData(data);
+    if (isChannelType(event.type)) return renderChannelData(data, event);
     if (event.type === 'console') return renderConsoleData(data, event);
     if (event.type === 'native') return renderNativeData(data);
     if (event.type === 'network') return renderNetworkData(data, event);
@@ -233,13 +237,28 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
   }
 
   function countsByType() { return state.events.reduce((counts, event) => { counts[event.type] = (counts[event.type] || 0) + 1; return counts; }, {}); }
+  function channelLevel(data) {
+    switch (data?.level) {
+      case 'trace':
+      case 'debug': return 'debug';
+      case 'warn': return 'warn';
+      case 'error':
+      case 'fatal': return 'error';
+      default: return data?.level === undefined && data?.detail === true ? 'debug' : 'info';
+    }
+  }
+  function channelMeetsLevel(data) {
+    const levels = ['debug', 'info', 'warn', 'error'];
+    return levels.indexOf(channelLevel(data)) >= levels.indexOf(state.channelMinLevel || 'info');
+  }
+  function channelCategory(data) { return String(data?.category || '').trim().toUpperCase(); }
   function filteredEvents() {
-    const term = state.search.toLowerCase();
+    const term = state.search.trim().toLowerCase();
     return state.events.filter(event => {
       if (state.selectedType && event.type !== state.selectedType) return false;
       if (isChannelType(event.type)) {
-        if (state.selectedCategory && String(event.data?.category || '').trim().toUpperCase() !== state.selectedCategory) return false;
-        if (!state.includeDetail && !term && event.data?.detail) return false;
+        if (!channelMeetsLevel(event.data)) return false;
+        if (state.selectedCategory && channelCategory(event.data) !== state.selectedCategory) return false;
       }
       return (!state.failedOnly || isFailed(event)) &&
         (!term || (summary(event) + ' ' + stringify(event.data)).toLowerCase().includes(term));
@@ -250,7 +269,9 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
     const failed = isFailed(event);
     let typeHtml = '<div class="log-type log-type-' + typeClass(event.type) + '">' + esc(typeLabel(event.type)) + '</div>';
     let meta = formatTimeShort(isChannelType(event.type) ? event.timestamp : event.receivedAt || event.timestamp);
-    if (isChannelType(event.type)) typeHtml = '<div class="log-type">' + esc(data.category?.toUpperCase() || 'LOG') + '</div>';
+    const level = isChannelType(event.type) ? channelLevel(data) : null;
+    if (level) typeHtml = '<div class="log-type">' + esc(channelCategory(data) || 'LOG') + '</div>';
+    const badge = level ? '<span class="badge badge-' + level + '">' + level.toUpperCase() + '</span>' : statusBadge(event);
     let durationHtml = '<div class="log-duration"></div>';
     let copyKind = event.type === 'console' ? 'message' : 'event';
     if (event.type === 'network') {
@@ -262,7 +283,7 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
       if (data.duration != null) durationHtml = '<div class="log-duration' + (Number(data.duration) >= 1000 ? ' slow' : '') + '">' + esc(data.duration) + 'ms</div>';
       copyKind = (data.response && data.response.data != null) || data.error ? 'response' : 'url';
     }
-    return '<article class="log-entry' + (failed ? ' is-failed' : '') + '" id="entry-' + event.sequence + '"><div class="log-row">' + typeHtml + '<div class="log-summary-col"><div class="log-summary">' + esc(summary(event)) + (isChannelType(event.type) && data.truncated ? ' · ' + esc(t('web.channelTruncated', {bytes:data.originalBytes})) : '') + '</div><div class="log-timestamp">' + esc(meta) + '</div></div><div class="log-status">' + statusBadge(event) + '</div>' + durationHtml + '<div class="log-copy"><button type="button" class="copy-btn" data-copy-kind="' + copyKind + '" data-copy-sequence="' + event.sequence + '" title="' + esc(t('common.copy')) + '">⧉</button></div><div class="log-expand" data-collapse title="' + esc(t('web.toggleDetails')) + '">›</div></div><div class="log-detail"><div class="log-detail-inner">' + renderEventDetails(event) + '</div></div></article>';
+    return '<article class="log-entry' + (failed ? ' is-failed' : '') + '" id="entry-' + event.sequence + '"><div class="log-row">' + typeHtml + '<div class="log-summary-col"><div class="log-summary">' + esc(summary(event)) + (isChannelType(event.type) && data.truncated ? ' · ' + esc(t('web.channelTruncated', {bytes:data.originalBytes})) : '') + '</div><div class="log-timestamp">' + esc(meta) + '</div></div><div class="log-status">' + badge + '</div>' + durationHtml + '<div class="log-copy"><button type="button" class="copy-btn" data-copy-kind="' + copyKind + '" data-copy-sequence="' + event.sequence + '" title="' + esc(t('common.copy')) + '">⧉</button></div><div class="log-expand" data-collapse title="' + esc(t('web.toggleDetails')) + '">›</div></div><div class="log-detail"><div class="log-detail-inner">' + renderEventDetails(event) + '</div></div></article>';
   }
   function bindLogEntry(entry) {
     entry.querySelector('.log-row').addEventListener('click', event => { if (event.target.closest('[data-copy-kind]')) return; entry.classList.toggle('expanded'); });
@@ -325,8 +346,8 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
     const categories = new Set();
     if (isChannelType(state.selectedType)) {
       for (const event of state.events) {
-        if (event.type !== state.selectedType) continue;
-        const category = String(event.data?.category || '').trim().toUpperCase();
+        if (event.type !== state.selectedType || !channelMeetsLevel(event.data)) continue;
+        const category = channelCategory(event.data);
         if (category) categories.add(category);
       }
     }
@@ -367,7 +388,14 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
     html += '<nav class="tabs"><button class="tab ' + (!state.selectedType ? 'active' : '') + '" data-type="">' + esc(t('common.all')) + '<span class="count">' + state.events.length + '</span></button>';
     types.forEach(type => { html += '<button class="tab ' + (state.selectedType === type ? 'active' : '') + '" data-type="' + esc(type) + '">' + esc(typeLabel(type)) + '<span class="count">' + (counts[type] || 0) + '</span></button>'; });
     html += '</nav><div class="toolbar"><div class="search-wrap"><span class="search-icon">⌕</span><input class="search-input" id="searchInput" type="text" value="' + esc(state.search) + '" placeholder="' + esc(t('panel.searchLogs')) + '" aria-label="' + esc(t('panel.searchLogs')) + '" autocomplete="off"></div><button type="button" class="toggle-label" id="failedToggle" aria-pressed="' + (state.failedOnly ? 'true' : 'false') + '">' + esc(t('web.failedOnly')) + ' <span class="toggle ' + (state.failedOnly ? 'on' : '') + '"></span></button><button type="button" class="btn ' + (state.stream ? 'on' : '') + '" id="liveButton" aria-pressed="' + (state.stream ? 'true' : 'false') + '" title="' + esc(state.stream ? t('web.pauseLive') : t('web.resumeLive')) + '">' + (state.stream ? '● ' + esc(t('web.live')) : '○ ' + esc(t('web.paused'))) + '</button><button type="button" class="btn" id="liveUpdateButton" hidden></button></div></div>';
-    if (types.some(isChannelType)) html += '<div class="toolbar"><button class="btn" id="processButton" aria-pressed="' + state.includeDetail + '">' + esc(t(state.includeDetail ? 'web.channelHideProcess' : 'web.channelIncludeProcess')) + '</button><button class="btn" id="channelExport">' + esc(t('web.channelExport')) + '</button><span class="network-meta">' + esc(t('web.channelRetainedHint')) + '</span><div id="channelCategories"></div></div>';
+    if (types.some(isChannelType)) {
+      const levels = [['info', 'Info+'], ['debug', 'Debug+'], ['warn', 'Warn+'], ['error', 'Error']];
+      const controls = levels.map(([value, label]) => {
+        const selected = state.channelMinLevel === value;
+        return '<button class="btn' + (selected ? ' on' : '') + '" data-channel-level="' + value + '" aria-pressed="' + selected + '">' + label + '</button>';
+      }).join('');
+      html += '<div class="toolbar"><div class="channel-levels" role="group" aria-label="' + esc(t('web.level')) + '">' + controls + '</div><button class="btn" id="channelTextExport">' + esc(t('web.channelTextExport')) + '</button><button class="btn" id="channelRawExport">' + esc(t('web.channelRawExport')) + '</button><div id="channelCategories"></div><span class="network-meta">' + esc(t('web.channelRetainedHint')) + '</span></div>';
+    }
     html += '<div id="logMount">';
     if (!visible.length) html += '<div class="empty" style="padding:40px"><div class="empty-icon" style="font-size:24px">0</div><p>' + esc(t('web.noLogsMatch')) + '</p></div>';
     else html += '<div class="log-list">' + visible.map(renderLogEntry).join('') + '</div>';
@@ -375,8 +403,19 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
     html += '<div class="pager"><span id="pagerRange">' + esc(t('web.pageRange', { start: filtered.length ? start + 1 : 0, end: Math.min(start + PAGE_SIZE, filtered.length), total: filtered.length })) + '</span><button class="page-btn" id="previousPage" data-page="' + (state.page - 1) + '" ' + (state.page <= 1 ? 'disabled' : '') + '>' + esc(t('web.prev')) + '</button><span id="pagerPage">' + esc(t('web.page', { current: state.page, total: pages })) + '</span><button class="page-btn" id="nextPage" data-page="' + (state.page + 1) + '" ' + (state.page >= pages ? 'disabled' : '') + '>' + esc(t('web.next')) + '</button></div>';
     app.innerHTML = html;
     updateChannelCategories();
-    $('#processButton')?.addEventListener('click', () => { state.includeDetail = !state.includeDetail; state.page = 1; renderDetail(); });
-    $('#channelExport')?.addEventListener('click', exportChannelLogs);
+    const levelButtons = app.querySelectorAll('[data-channel-level]');
+    levelButtons.forEach(button => button.addEventListener('click', () => {
+      state.channelMinLevel = button.dataset.channelLevel;
+      state.page = 1;
+      for (const node of levelButtons) {
+        node.classList.toggle('on', node === button);
+        node.setAttribute('aria-pressed', String(node === button));
+      }
+      updateChannelCategories();
+      refreshLogList();
+    }));
+    $('#channelTextExport')?.addEventListener('click', exportChannelText);
+    $('#channelRawExport')?.addEventListener('click', exportChannelLogs);
     $('#backButton').addEventListener('click', renderList);
     app.querySelectorAll('.tab').forEach(tab => tab.addEventListener('click', () => {
       state.selectedType = tab.dataset.type || '';
@@ -394,10 +433,28 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
     app.querySelectorAll('[data-page]').forEach(button => button.addEventListener('click', () => { state.page = Number(button.dataset.page); refreshLogList(); }));
   }
 
+  function downloadChannelLogs(content, extension, type, sessionId) {
+    const blob = new Blob([content], {type: extension === 'json' ? 'application/json' : 'text/plain;charset=utf-8'});
+    const url = URL.createObjectURL(blob), link = document.createElement('a');
+    link.href = url;
+    link.download = (type || 'channels') + '-' + sessionId + '.' + extension;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  function exportChannelText() {
+    const messages = filteredEvents().reverse()
+      .filter(event => isChannelType(event.type))
+      .map(event => event.data?.message ?? '');
+    downloadChannelLogs(messages.join('\n'), 'log', state.selectedType, state.sessionId);
+  }
+
   async function exportChannelLogs() {
     const appId = state.appId, sessionId = state.sessionId, type = state.selectedType;
     const through = Math.max(Number(state.session?.ackThrough) || 0, state.maxSequence);
-    const button = $('#channelExport'); if (button) button.disabled = true;
+    const button = $('#channelRawExport'); if (button) button.disabled = true;
     try {
       const events = []; let cursor = 0;
       while (cursor < through) {
@@ -406,15 +463,13 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
         if (!result.hasMore || !result.nextSequence || result.nextSequence <= cursor) break;
         cursor = result.nextSequence;
       }
-      const blob = new Blob([JSON.stringify({sessionId, throughSequence:through, retainedOnly:true, events}, null, 2)], {type:'application/json'});
-      const url = URL.createObjectURL(blob), link = document.createElement('a'); link.href = url; link.download = (type || 'channels') + '-' + sessionId + '.json';
-      document.body.appendChild(link); link.click(); link.remove(); URL.revokeObjectURL(url);
-    } catch (error) { if (button) button.textContent = t('web.failedLoadLogs', {error:error.message}); }
+      downloadChannelLogs(JSON.stringify({sessionId, throughSequence:through, retainedOnly:true, events}, null, 2), 'json', type, sessionId);
+    } catch (error) { showToast(t('web.failedLoadLogs', {error:error.message})); }
     finally { if (button) button.disabled = false; }
   }
 
   async function openSession(sessionId) {
-    const session = state.sessions.find(value => value.sessionId === sessionId); if (!session) return; closeStream(); stopListPolling(); state.sessionId = sessionId; state.session = session; state.events = []; state.selectedType = ''; state.selectedCategory = ''; state.failedOnly = false; state.search = ''; state.page = 1; state.pendingLiveUpdates = 0; writeHash(state.appId, sessionId); app.innerHTML = '<div class="empty"><div class="empty-icon">…</div><p>' + esc(t('web.loadingLogs')) + '</p></div>';
+    const session = state.sessions.find(value => value.sessionId === sessionId); if (!session) return; closeStream(); stopListPolling(); state.sessionId = sessionId; state.session = session; state.events = []; state.selectedType = ''; state.selectedCategory = ''; state.failedOnly = false; state.channelMinLevel = 'info'; state.search = ''; state.page = 1; state.pendingLiveUpdates = 0; writeHash(state.appId, sessionId); app.innerHTML = '<div class="empty"><div class="empty-icon">…</div><p>' + esc(t('web.loadingLogs')) + '</p></div>';
     const appId = state.appId, through = Number(session.ackThrough) || 0;
     let cursor = Math.max(0, through - 1000);
     try {

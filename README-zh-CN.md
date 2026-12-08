@@ -157,8 +157,10 @@ debug.log("ble", {
 debug.open("channel.ble");
 ```
 
-`debug.log` 同步返回 recorded / duplicate / disabled / not_ready / invalid，不等待磁盘或 Hub。`detail: true` 的过程记录默认不展示，但搜索、“包含过程日志”和原始导出仍保留它。每个 source.id 内按递增 sequence 投递；清空保留有界去重水位，避免旧缓存补回来。
+`debug.log` 同步返回 recorded / duplicate / disabled / not_ready / invalid，无需等待磁盘或 Hub。每个 source.id 内按递增 sequence 投递。清空保留有界去重水位，避免旧缓存补回来。
 
-默认最多保留最近 1000 条 / 2 MiB，先触及哪个就按哪个裁剪；单条超过 16 KiB 会明确标记截断。手机导出包含仍保留的全部过程记录。Hub 展示最近 1000 个事件，导出会分页读取服务器仍保留的日志，并包含导出开始前已接收的实时事件。传输缓冲丢失会产生缺口记录，手机清空不删除 Hub 历史。
+通道默认显示 **Info+**，可切换到 **Debug+**、**Warn+** 或 **Error**。未指定 `level` 时，旧记录中带 `detail: true` 的按 debug 处理，其余按 info 处理。搜索遵循当前级别。
+
+**导出日志文本（按当前筛选）**按时间正序拼接报文正文。**导出原始 JSON**包含仍保留的全部通道记录。手机每个通道默认保留最近 1000 条 / 2 MiB，超过 16 KiB 的单条记录会标记截断。Hub 列表展示最近 1000 个事件，原始 JSON 导出读取服务器保留的历史。传输缓冲丢失会产生缺口记录，手机清空后 Hub 历史仍保留。
 
 通道 ID 支持 1–40 位英文字母、数字、下划线和短横线，最多配置 16 个通道。Toolkit 不解析蓝牙业务协议。
