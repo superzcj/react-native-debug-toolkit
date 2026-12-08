@@ -203,6 +203,7 @@
   "status.hint.state": "Provide state.adapters or call debug.state() to record state changes.",
   "status.hint.navigation": "Provide navigation.ref or call debug.navigation() to record routes.",
   "status.hint.track": "Call debug.track() to record app events.",
+  "status.hint.channel": "Channel logs appear here after they are recorded.",
   "status.hint.connect": "Connect looks for a local Hub.",
   "status.hint.clipboard": "Enter text and choose Copy.",
   "status.hint.history": "New debug sessions appear here.",

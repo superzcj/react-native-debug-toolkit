@@ -62,9 +62,15 @@
 | `tabs.items` | `[]` | readonly 类型化 DebugTab 元组；每项必填 id/title/component。 |
 | `viewInspector.enabled` | `true` | Debug 面板默认显示原生视图检查入口。传入 `viewInspector: false` 或 `viewInspector: { enabled: false }` 可隐藏。 |
 
+## 侧栏页签顺序
+
+要把整车日志放在第一位、Network 放在第二位，在 `logChannels` 旁设置 `tabOrder: ['channel.vehicle', 'network']`。侧栏优先显示列出的项，其余项按默认顺序排列。省略该字段或传空数组时，所有项均保持默认顺序。
+
+`tabOrder` 接受只读的 `FeatureKey` 数组，支持 `network`、`tabs`、`viewInspector` 等内置项和 `channel.vehicle` 等自定义日志通道。通道 key 使用配置中的通道 ID。侧栏会跳过未注册的通道和已禁用的项。无效或重复的 key 会在对应的数组下标报告配置错误。
+
 ## 视图检查
 
-在 Debug 构建中，打开工具箱，在侧栏的日志通道下方点击「视图检查」。工具箱会在检查器原生模块注册后自动显示入口。Release 构建始终隐藏入口，即使显式开启了工具箱。检查器展示原生视图，React Native 可能会合并仅用于布局的节点。
+在 Debug 构建中，打开工具箱，在侧栏点击「视图检查」。工具箱会在检查器原生模块注册后自动显示入口。Release 构建始终隐藏入口，即使显式开启了工具箱。检查器展示原生视图，React Native 可能会合并仅用于布局的节点。
 
 Android 端在工具包仅 Debug 编译的源码集（`android/src/debug`）中内置了纯 AndroidX 视图检查器，随 React Native autolinking 自动可用，**无需额外 Gradle 依赖、无需 JitPack、无需 `android.enableJetifier`，也不需要悬浮窗权限**。Release 构建在编译期排除检查器代码，且运行时同时校验宿主应用可调试标志（`ApplicationInfo.FLAG_DEBUGGABLE`）。支持点选高亮与盒模型标注、双视图测距、可搜索的视图树、Visibility/Alpha 实时调试以及交互式 3D 分层视角。
 

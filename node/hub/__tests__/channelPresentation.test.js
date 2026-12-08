@@ -75,6 +75,42 @@ test('Hub compact filtering keeps process entries available to search without mu
   expect(filter().map((e) => e.sequence)).toEqual([1]);
   expect(events).toHaveLength(2);
 });
+test('Hub category selection combines with channel, process, and search filters', () => {
+  const state = {
+    events: [
+      { sequence: 1, type: 'channel.ble', data: { category: ' tx ', message: 'sent' } },
+      { sequence: 2, type: 'channel.ble', data: { category: 'Tx', message: 'queued', detail: true } },
+      { sequence: 3, type: 'channel.ble', data: { category: 'RX', message: 'queued' } },
+      { sequence: 4, type: 'channel.vehicle', data: { category: 'TX' } },
+      { sequence: 5, type: 'channel.ble' },
+      { sequence: 6, type: 'console', data: { category: 'RX' } },
+    ],
+    selectedType: 'channel.ble',
+    selectedCategory: 'TX',
+    includeDetail: false,
+    failedOnly: false,
+    search: '',
+  };
+  const filter = fn('filteredEvents', 'renderLogEntry', {
+    state,
+    isChannelType: (type) => type.startsWith('channel.'),
+    summary: (event) => event.data?.message || '',
+    stringify: JSON.stringify,
+  });
+  expect(filter().map(event => event.sequence)).toEqual([1]);
+  state.includeDetail = true;
+  expect(filter().map(event => event.sequence)).toEqual([2, 1]);
+  state.includeDetail = false;
+  state.search = 'queued';
+  expect(filter().map(event => event.sequence)).toEqual([2]);
+  state.selectedType = '';
+  state.search = '';
+  expect(filter().map(event => event.sequence)).toEqual([6, 4, 1]);
+  delete state.selectedCategory;
+  state.selectedType = 'channel.ble';
+  expect(filter().map(event => event.sequence)).toEqual([5, 3, 1]);
+});
+
 test('channel payload renderer preserves raw message and full hex and escapes untrusted content', () => {
   const render = fn('renderChannelData', 'renderEventData', {
     renderSection: (title, body) => title + body,
@@ -237,6 +273,7 @@ test('opening a channel session reads every server page and resumes streaming af
     sessions: [{ sessionId: 'session', ackThrough: 450 }],
     events: [],
     maxSequence: 0,
+    selectedCategory: 'TX',
   };
   const events = Array.from({ length: 450 }, (_, i) => ({
     sequence: i + 1,
@@ -271,6 +308,7 @@ test('opening a channel session reads every server page and resumes streaming af
     startStream: stream,
   });
   await open('session');
+  expect(state.selectedCategory).toBe('');
   expect(state.events).toHaveLength(450);
   expect(state.maxSequence).toBe(450);
   expect(api).toHaveBeenCalledTimes(3);
@@ -325,6 +363,7 @@ test('export includes live arrivals beyond the stale session-list acknowledgemen
     appId: 'app',
     sessionId: 'session',
     selectedType: 'channel.ble',
+    selectedCategory: 'TX',
     session: { ackThrough: 10 },
     maxSequence: 20,
   };
@@ -339,7 +378,7 @@ test('export includes live arrivals beyond the stale session-list acknowledgemen
       events: Array.from({ length: 20 }, (_, i) => ({
         sequence: i + 1,
         type: 'channel.ble',
-        data: { message: 'raw' },
+        data: { message: 'raw', category: i % 2 ? 'RX' : 'TX' },
       })),
       hasMore: false,
       nextSequence: 20,

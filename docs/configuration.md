@@ -62,9 +62,15 @@ The following parser-default column uses JSON, with `undefined` for an absent va
 | `tabs.items` | `[]` | readonly typed DebugTab tuple; id/title/component required per item. |
 | `viewInspector.enabled` | `true` | The Debug panel includes the native inspector by default. Set `viewInspector: false` or `viewInspector: { enabled: false }` to hide it. |
 
+## Sidebar tab order
+
+To put Vehicle logs first and Network second, set `tabOrder: ['channel.vehicle', 'network']` alongside `logChannels`. The sidebar lists the specified entries first and keeps the default order for the rest. An omitted field or empty array keeps the default order for all entries.
+
+`tabOrder` accepts a readonly array of `FeatureKey` values: built-in keys such as `network`, `tabs`, and `viewInspector`, or custom log channel keys such as `channel.vehicle`. A channel key uses the configured channel ID. The sidebar skips unregistered channels and disabled entries. Invalid and repeated keys produce a configuration issue at the corresponding array index.
+
 ## View inspector
 
-In a Debug build, open the toolkit and select **View inspector** after the log channels in the sidebar. The panel adds this action automatically when the native inspector module is registered. Release builds omit it even when the toolkit is enabled explicitly. The inspector shows native views, so React Native may merge layout-only nodes.
+In a Debug build, open the toolkit and select **View inspector** in the sidebar. The panel adds this action automatically when the native inspector module is registered. Release builds omit it even when the toolkit is enabled explicitly. The inspector shows native views, so React Native may merge layout-only nodes.
 
 On Android, the toolkit bundles a built-in AndroidX view inspector inside its debug-only source set (`android/src/debug`)—no extra Gradle dependencies, JitPack repository, `android.enableJetifier`, or overlay permission is required. Release builds exclude the inspector classes at compile time, and the module is additionally gated at runtime by `ApplicationInfo.FLAG_DEBUGGABLE`. It supports tap selection with box-model highlights, distance measurement between two views, a searchable view hierarchy tree, live visibility/alpha editing, and an interactive 3D layer view.
 

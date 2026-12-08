@@ -1,5 +1,6 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
+import { isChannelKey } from '../../core/featureCatalog';
 import type { FeatureStatus } from '../../types/debug';
 import { t, type TranslationKey } from '../../i18n';
 import { Colors } from '../theme/colors';
@@ -7,7 +8,7 @@ import { FontSize, Spacing } from '../theme/layout';
 
 export function FeatureStatusView({ name, status }: { name: string; status: FeatureStatus }) {
   if (status.phase === 'ready') { return null; }
-  const hint = `status.hint.${name}` as TranslationKey;
+  const hint = isChannelKey(name) ? 'status.hint.channel' : `status.hint.${name}` as TranslationKey;
   return (
     <View style={styles.container} accessibilityRole="summary">
       <Text style={styles.title}>{t(`status.${status.phase}` as TranslationKey)}</Text>

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   FlatList,
+  ScrollView,
   Share,
   StyleSheet,
   Text,
@@ -12,9 +13,9 @@ import type { LogChannelEntry } from '../../types/logChannel';
 import { Colors } from '../../ui/theme/colors';
 import { CollapsibleSection } from '../../ui/shared/CollapsibleSection';
 import { CopyButton } from '../../ui/shared/CopyButton';
-import { channelRawText, selectChannelLogs } from './presentation';
+import { channelRawText, listChannelCategories, normalizeChannelCategory, selectChannelLogs } from './presentation';
 import type { LogChannelFeature } from './index';
-import { getLocale } from '../../i18n';
+import { getLocale, t } from '../../i18n';
 
 export function LogChannelTab({
   snapshot,
@@ -23,14 +24,16 @@ export function LogChannelTab({
 }: DebugFeatureRenderProps<LogChannelEntry[]>) {
   const [includeDetail, setIncludeDetail] = useState(false);
   const [paused, setPaused] = useState<LogChannelEntry[] | null>(null);
+  const [category, setCategory] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const zh = getLocale() === 'zh-CN';
   const limits = (feature as Partial<LogChannelFeature>).limits;
-  const rows = selectChannelLogs(
-    paused ?? snapshot,
-    includeDetail,
-    searchQuery,
-  );
+  const entries = paused ?? snapshot;
+  const categories = listChannelCategories(entries);
+  const showCategories = categories.length >= 2;
+  const selectedCategory = showCategories && category !== null && categories.includes(category) ? category : null;
+  if (category !== selectedCategory) setCategory(selectedCategory);
+  const rows = selectChannelLogs(entries, includeDetail, searchQuery, selectedCategory);
   return (
     <View style={styles.container}>
       <View style={styles.toolbar}>
@@ -77,6 +80,7 @@ export function LogChannelTab({
           onPress={() => {
             feature.clear?.();
             setPaused(null);
+            setCategory(null);
           }}
         >
           <Text style={styles.action}>
@@ -84,6 +88,31 @@ export function LogChannelTab({
           </Text>
         </TouchableOpacity>
       </View>
+      {showCategories && (
+        <ScrollView
+          horizontal
+          style={styles.categoryBar}
+          contentContainerStyle={styles.categoryPills}
+          showsHorizontalScrollIndicator={false}
+        >
+          {[null, ...categories].map((value) => {
+            const selected = selectedCategory === value;
+            return (
+              <TouchableOpacity
+                key={value ?? ''}
+                accessibilityRole="button"
+                accessibilityState={{ selected }}
+                onPress={() => setCategory(value)}
+                style={[styles.pill, selected && styles.pillSelected]}
+              >
+                <Text style={[styles.pillLabel, selected && styles.pillLabelSelected]}>
+                  {value ?? t('common.all')}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+      )}
       <Text style={styles.note}>
         {zh
           ? `显示 ${rows.length} 条 · 保留 ${snapshot.length} 条`
@@ -118,7 +147,7 @@ export function LogChannelTab({
                 {new Date(item.timestamp).toLocaleTimeString()}
               </Text>
               <Text style={styles.time}>
-                {item.category?.toUpperCase() ?? item.level ?? 'LOG'}
+                {normalizeChannelCategory(item.category) ?? item.level ?? 'LOG'}
               </Text>
             </View>
             <Text selectable style={styles.summary}>
@@ -166,6 +195,20 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Colors.background },
   toolbar: { flexDirection: 'row', flexWrap: 'wrap', gap: 14, padding: 12 },
   action: { color: Colors.primary, fontSize: 12, paddingVertical: 6 },
+  categoryBar: { flexGrow: 0 },
+  categoryPills: { flexDirection: 'row', gap: 6, paddingHorizontal: 12, paddingBottom: 4 },
+  pill: {
+    justifyContent: 'center',
+    minHeight: 32,
+    paddingHorizontal: 10,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    backgroundColor: Colors.surface,
+  },
+  pillSelected: { borderColor: Colors.primary, backgroundColor: Colors.primaryDim },
+  pillLabel: { fontSize: 12, color: Colors.textSecondary },
+  pillLabelSelected: { color: Colors.primaryLight },
   note: {
     color: Colors.textSecondary,
     fontSize: 12,

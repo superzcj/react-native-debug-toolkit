@@ -1,8 +1,12 @@
 import { filterFeatureSnapshot } from '../../ui/panel/filterFeatureSnapshot';
+import { FeatureStatusView } from '../../ui/panel/FeatureStatusView';
+import { configureLocale, getLocale } from '../../i18n';
 import type { DebugFeature } from '../../types/feature';
 import {
   selectChannelLogs,
   channelRawText,
+  listChannelCategories,
+  normalizeChannelCategory,
 } from '../../features/logChannels/presentation';
 import type { LogChannelEntry } from '../../types/logChannel';
 const entries: LogChannelEntry[] = [
@@ -25,6 +29,42 @@ const entries: LogChannelEntry[] = [
     data: { frame: { plaintextPdu: '00 01 ff', ciphertext: 'aa bb cc' } },
   },
 ];
+const categorized = [
+  { ...entries[0]!, category: ' Tx ' },
+  { ...entries[1]!, category: 'tx' },
+  { ...entries[1]!, id: '3', category: 'rx', message: 'reply' },
+  { ...entries[1]!, id: '4', category: ' ' },
+  { ...entries[0]!, id: '5' },
+];
+
+test('category pills use the first occurrence of each normalized non-empty category', () => {
+  expect(normalizeChannelCategory(' tX ')).toBe('TX');
+  expect(normalizeChannelCategory(' ')).toBeNull();
+  expect(listChannelCategories(categorized)).toEqual(['TX', 'RX']);
+});
+
+test('category filters combine with process and search filters while export uses all retained logs', () => {
+  expect(selectChannelLogs(categorized, false, '', 'tx').map(entry => entry.id)).toEqual(['2']);
+  expect(selectChannelLogs(categorized, true, '', 'TX').map(entry => entry.id)).toEqual(['1', '2']);
+  expect(selectChannelLogs(categorized, false, 'queued', 'TX').map(entry => entry.id)).toEqual(['1']);
+  expect(selectChannelLogs(categorized, false, 'queued', 'RX')).toEqual([]);
+  expect(JSON.parse(channelRawText(categorized))).toEqual(categorized);
+});
+
+test.each([
+  ['en', 'Channel logs appear here after they are recorded.'],
+  ['zh-CN', '记录通道日志后会显示在此处。'],
+] as const)('the empty channel hint is translated for %s', (locale, hint) => {
+  const previous = getLocale();
+  configureLocale(locale);
+  try {
+    const output = FeatureStatusView({ name: 'channel.vehicle', status: { phase: 'empty', issues: [] } });
+    expect(output?.props.children[1].props.children).toBe(hint);
+  } finally {
+    configureLocale(previous);
+  }
+});
+
 test('compact list hides process noise without deleting raw records and search can reveal it', () => {
   expect(selectChannelLogs(entries, false, '').map((e) => e.id)).toEqual(['2']);
   expect(selectChannelLogs(entries, false, 'queued').map((e) => e.id)).toEqual([

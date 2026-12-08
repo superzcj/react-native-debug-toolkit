@@ -203,6 +203,7 @@
   "status.hint.state": "配置 state.adapters 或调用 debug.state() 提供状态变化。",
   "status.hint.navigation": "配置 navigation.ref 或调用 debug.navigation() 提供路由事件。",
   "status.hint.track": "调用 debug.track() 记录业务事件。",
+  "status.hint.channel": "记录通道日志后会显示在此处。",
   "status.hint.connect": "Connect 会尝试找到本机 Hub。",
   "status.hint.clipboard": "输入文本后选择复制。",
   "status.hint.history": "新的调试会话会显示在此处。",
