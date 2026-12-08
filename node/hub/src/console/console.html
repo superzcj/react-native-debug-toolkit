@@ -278,7 +278,10 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
   function refreshLogList() {
     const mount = $('#logMount');
     if (!mount) return;
-    const expanded = new Set([...app.querySelectorAll('.log-entry.expanded')].map(entry => entry.id));
+    const expanded = new Map();
+    mount.querySelectorAll('.log-entry.expanded').forEach(entry => {
+      expanded.set(entry.id, Array.from(entry.querySelectorAll('details'), detail => detail.open));
+    });
     const filtered = filteredEvents();
     const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
     state.page = Math.min(Math.max(1, state.page), pages);
@@ -290,7 +293,10 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
       mount.innerHTML = '<div class="log-list">' + visible.map(renderLogEntry).join('') + '</div>';
       mount.querySelectorAll('.log-entry').forEach(entry => {
         bindLogEntry(entry);
-        if (expanded.has(entry.id)) entry.classList.add('expanded');
+        const openDetails = expanded.get(entry.id);
+        if (!openDetails) return;
+        entry.classList.add('expanded');
+        entry.querySelectorAll('details').forEach((detail, index) => { detail.open = openDetails[index] === true; });
       });
     }
     updateLiveCounters();
@@ -302,10 +308,7 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
     state.maxSequence = event.sequence;
     const previousCategory = state.selectedCategory;
     updateChannelCategories();
-    if (state.selectedCategory !== previousCategory) {
-      state.page = 1;
-      refreshLogList();
-    } else if (evicted.some(entry => $('#entry-' + entry.sequence)) ||
+    if (state.selectedCategory !== previousCategory || evicted.some(entry => $('#entry-' + entry.sequence)) ||
       (evicted.length > 0 && state.page > 1 && filteredEvents().length <= (state.page - 1) * PAGE_SIZE)) {
       refreshLogList();
       if (state.page !== 1 || !$('#entry-' + event.sequence)) state.pendingLiveUpdates += 1;

@@ -111,55 +111,110 @@ test('Hub category selection combines with channel, process, and search filters'
   expect(filter().map(event => event.sequence)).toEqual([5, 3, 1]);
 });
 
-test('an incoming RX removes an evicted TX row from the live TX list', () => {
-  const channelEvent = (sequence, category) => ({
-    sequence, timestamp: sequence, type: 'channel.ble', data: { category },
-  });
+function channelEvent(sequence, category) {
+  return {
+    sequence, timestamp: sequence, type: 'channel.ble',
+    data: { category, attachments: [{ label: 'Frame', value: '00 ff' }] },
+  };
+}
+
+function liveChannel(events) {
   const state = {
-    events: Array.from({ length: 1000 }, (_, i) =>
-      channelEvent(i + 1, i === 0 || i === 10 ? 'TX' : 'RX')),
+    events,
     selectedType: 'channel.ble',
-    selectedCategory: 'TX',
+    selectedCategory: '',
     search: '',
     page: 1,
     pendingLiveUpdates: 0,
   };
+  function element() {
+    const classes = new Set();
+    return {
+      dataset: {},
+      classList: {
+        add: value => classes.add(value),
+        contains: value => classes.has(value),
+        toggle: (value, force = !classes.has(value)) => force ? classes.add(value) : classes.delete(value),
+      },
+      addEventListener(type, handler) { this[type] = handler; },
+      setAttribute() {},
+    };
+  }
+  const categories = {
+    children: [],
+    replaceChildren(...children) { this.children = children; },
+  };
   let rows = [];
   const mount = {
     set innerHTML(markup) {
-      rows = [...markup.matchAll(/id="(entry-\d+)"/g)].map(([, id]) => ({
-        id, classList: new Set(),
-      }));
+      rows = [...markup.matchAll(/<article\b[^>]*id="(entry-\d+)"[^>]*>([\s\S]*?)<\/article>/g)].map(([, id, content]) => {
+        const details = [...content.matchAll(/<details\b/g)].map(() => ({ open: false }));
+        return {
+          ...element(), id,
+          querySelector: selector => selector === '.log-row' ? element() : null,
+          querySelectorAll: selector => selector === 'details' ? details : [],
+        };
+      });
     },
-    querySelectorAll: () => rows,
+    querySelectorAll: selector => selector === '.log-entry.expanded'
+      ? rows.filter(row => row.classList.contains('expanded'))
+      : rows,
   };
-  const context = {
-    state,
-    PAGE_SIZE: 200,
-    $: (selector) => selector === '#logMount' ? mount : rows.find(row => '#' + row.id === selector),
-    app: { querySelectorAll: () => rows.filter(row => row.classList.has('expanded')) },
-    isChannelType: (type) => type.startsWith('channel.'),
-    renderLogEntry: (event) => '<article id="entry-' + event.sequence + '"></article>',
-    bindLogEntry: jest.fn(),
-    updateLiveCounters: jest.fn(),
-    updateLiveUpdateButton: jest.fn(),
-    updateChannelCategories: jest.fn(),
-  };
-  context.filteredEvents = fn('filteredEvents', 'renderLogEntry', context);
-  context.refreshLogList = fn('refreshLogList', 'insertVisibleLiveRow', context);
-  context.insertVisibleLiveRow = fn('insertVisibleLiveRow', 'appendLiveEvent', context);
-  const append = fn('appendLiveEvent', 'updateChannelCategories', context);
+  const elements = { '#logMount': mount, '#channelCategories': categories, '#liveUpdateButton': {} };
+  const renderers = html.slice(html.indexOf('function stringify('), html.indexOf('function showToast('));
+  const liveList = html.slice(html.indexOf('function countsByType('), html.indexOf('function renderDetail('));
+  const actions = vm.runInNewContext(
+    renderers + liveList + '({ updateChannelCategories, refreshLogList, appendLiveEvent })',
+    {
+      state,
+      PAGE_SIZE: 200,
+      LOCALE: 'en',
+      DICTIONARIES: { en: {} },
+      esc: String,
+      t: key => key,
+      $: selector => elements[selector] || rows.find(row => '#' + row.id === selector),
+      app: { querySelectorAll: () => [] },
+      document: { createElement: element },
+    },
+  );
+  actions.updateChannelCategories();
+  categories.children.find(button => button.dataset.category === 'TX').click();
+  return { state, categories, get rows() { return rows; }, refreshLogList: actions.refreshLogList, appendLiveEvent: actions.appendLiveEvent };
+}
 
-  context.refreshLogList();
-  expect(rows.map(row => row.id)).toEqual(['entry-11', 'entry-1']);
-  rows[0].classList.add('expanded');
-  append(channelEvent(1001, 'RX'));
+test('an incoming RX removes an evicted TX row without closing details in the retained TX row', () => {
+  const view = liveChannel(Array.from({ length: 1000 }, (_, i) =>
+    channelEvent(i + 1, i === 0 || i === 10 ? 'TX' : 'RX')));
+  expect(view.rows.map(row => row.id)).toEqual(['entry-11', 'entry-1']);
+  const retained = view.rows[0];
+  retained.classList.add('expanded');
+  retained.querySelectorAll('details')[0].open = true;
+  retained.querySelectorAll('details')[3].open = true;
+  view.appendLiveEvent(channelEvent(1001, 'RX'));
 
-  expect(rows.map(row => row.id)).toEqual(context.filteredEvents().map(event => 'entry-' + event.sequence));
-  expect(rows.map(row => row.id)).toEqual(['entry-11']);
-  expect(rows[0].classList.has('expanded')).toBe(true);
-  expect(state.events).toHaveLength(1000);
-  expect(state.pendingLiveUpdates).toBe(1);
+  expect(view.rows.map(row => row.id)).toEqual(['entry-11']);
+  expect(view.rows[0].classList.contains('expanded')).toBe(true);
+  expect(view.rows[0].querySelectorAll('details').map(detail => detail.open)).toEqual([true, false, false, true]);
+  expect(view.state.events).toHaveLength(1000);
+  expect(view.state.pendingLiveUpdates).toBe(1);
+});
+
+test('evicting the only RX clears the category bar and keeps the reader on page two', () => {
+  const view = liveChannel(Array.from({ length: 1000 }, (_, i) =>
+    channelEvent(i + 1, i === 0 ? 'RX' : 'TX')));
+  expect(view.categories.children.map(button => button.dataset.category)).toEqual(['', 'RX', 'TX']);
+  expect(view.state.selectedCategory).toBe('TX');
+  view.state.page = 2;
+  view.refreshLogList();
+  expect(view.rows[0].id).toBe('entry-800');
+
+  view.appendLiveEvent(channelEvent(1001, 'TX'));
+
+  expect(view.state.selectedCategory).toBe('');
+  expect(view.categories.children).toHaveLength(0);
+  expect(view.state.page).toBe(2);
+  expect(view.rows[0].id).toBe('entry-801');
+  expect(view.state.pendingLiveUpdates).toBe(1);
 });
 
 test('channel payload renderer preserves raw message and full hex and escapes untrusted content', () => {
