@@ -36,6 +36,7 @@ module.exports = {
     hairlineWidth: 0.5,
   },
   Animated: {
+    View: 'AnimatedView',
     Value: class Value {},
     ValueXY: class ValueXY {},
     spring: jest.fn(() => ({ start: jest.fn() })),

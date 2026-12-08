@@ -298,13 +298,17 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
   function insertVisibleLiveRow(event) { if (state.page !== 1) return false; const visible = filteredEvents().slice(0, PAGE_SIZE); const position = visible.findIndex(value => value.sequence === event.sequence); if (position < 0) return false; const mount = $('#logMount'); if (!mount) return false; let list = mount.querySelector('.log-list'); if (!list) { mount.innerHTML = '<div class="log-list"></div>'; list = mount.querySelector('.log-list'); } list.insertAdjacentHTML('beforeend', renderLogEntry(event)); const entry = $('#entry-' + event.sequence); const next = visible[position + 1]; list.insertBefore(entry, next ? $('#entry-' + next.sequence) : null); bindLogEntry(entry); if (entry.getBoundingClientRect().top < 0) window.scrollBy(0, entry.offsetHeight); while (list.children.length > visible.length) list.lastElementChild.remove(); return true; }
   function appendLiveEvent(event) {
     state.events.push(event);
-    if (state.events.length > 1000) state.events = state.events.slice(-1000);
+    const evicted = state.events.splice(0, Math.max(0, state.events.length - 1000));
     state.maxSequence = event.sequence;
     const previousCategory = state.selectedCategory;
     updateChannelCategories();
     if (state.selectedCategory !== previousCategory) {
       state.page = 1;
       refreshLogList();
+    } else if (evicted.some(entry => $('#entry-' + entry.sequence)) ||
+      (evicted.length > 0 && state.page > 1 && filteredEvents().length <= (state.page - 1) * PAGE_SIZE)) {
+      refreshLogList();
+      if (state.page !== 1 || !$('#entry-' + event.sequence)) state.pendingLiveUpdates += 1;
     } else {
       if (!insertVisibleLiveRow(event)) state.pendingLiveUpdates += 1;
       updateLiveCounters();

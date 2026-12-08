@@ -61,12 +61,12 @@ describe('FloatPanelView filter reset wiring', () => {
 
   it('tab switch resets query, Bad filter, and searchExpanded together', () => {
     const harness = dispatchHarness(active);
-    const setActiveTab = jest.fn();
+    const setActiveTabName = jest.fn();
 
-    changeTabWithFilterReset(harness.dispatch, setActiveTab, 2);
+    changeTabWithFilterReset(harness.dispatch, setActiveTabName, 'network');
 
     expect(harness.state).toEqual(INITIAL_PANEL_FILTER_STATE);
-    expect(setActiveTab).toHaveBeenCalledWith(2);
+    expect(setActiveTabName).toHaveBeenCalledWith('network');
   });
 
   it('Clear All resets query, Bad filter, and searchExpanded together', () => {

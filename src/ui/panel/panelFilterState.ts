@@ -37,11 +37,11 @@ type PanelFilterDispatch = (action: PanelFilterAction) => void;
 /** FloatPanelView tab-switch call site: reset filters (incl. searchExpanded) then change tab. */
 export function changeTabWithFilterReset(
   dispatch: PanelFilterDispatch,
-  setActiveTab: (index: number) => void,
-  index: number,
+  setActiveTabName: (name: string) => void,
+  name: string,
 ): void {
   dispatch({ type: 'reset' });
-  setActiveTab(index);
+  setActiveTabName(name);
 }
 
 /** FloatPanelView Clear All call site: reset filters (incl. searchExpanded) then clear features. */

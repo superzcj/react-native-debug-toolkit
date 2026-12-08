@@ -111,6 +111,57 @@ test('Hub category selection combines with channel, process, and search filters'
   expect(filter().map(event => event.sequence)).toEqual([5, 3, 1]);
 });
 
+test('an incoming RX removes an evicted TX row from the live TX list', () => {
+  const channelEvent = (sequence, category) => ({
+    sequence, timestamp: sequence, type: 'channel.ble', data: { category },
+  });
+  const state = {
+    events: Array.from({ length: 1000 }, (_, i) =>
+      channelEvent(i + 1, i === 0 || i === 10 ? 'TX' : 'RX')),
+    selectedType: 'channel.ble',
+    selectedCategory: 'TX',
+    search: '',
+    page: 1,
+    pendingLiveUpdates: 0,
+  };
+  let rows = [];
+  const mount = {
+    set innerHTML(markup) {
+      rows = [...markup.matchAll(/id="(entry-\d+)"/g)].map(([, id]) => ({
+        id, classList: new Set(),
+      }));
+    },
+    querySelectorAll: () => rows,
+  };
+  const context = {
+    state,
+    PAGE_SIZE: 200,
+    $: (selector) => selector === '#logMount' ? mount : rows.find(row => '#' + row.id === selector),
+    app: { querySelectorAll: () => rows.filter(row => row.classList.has('expanded')) },
+    isChannelType: (type) => type.startsWith('channel.'),
+    renderLogEntry: (event) => '<article id="entry-' + event.sequence + '"></article>',
+    bindLogEntry: jest.fn(),
+    updateLiveCounters: jest.fn(),
+    updateLiveUpdateButton: jest.fn(),
+    updateChannelCategories: jest.fn(),
+  };
+  context.filteredEvents = fn('filteredEvents', 'renderLogEntry', context);
+  context.refreshLogList = fn('refreshLogList', 'insertVisibleLiveRow', context);
+  context.insertVisibleLiveRow = fn('insertVisibleLiveRow', 'appendLiveEvent', context);
+  const append = fn('appendLiveEvent', 'updateChannelCategories', context);
+
+  context.refreshLogList();
+  expect(rows.map(row => row.id)).toEqual(['entry-11', 'entry-1']);
+  rows[0].classList.add('expanded');
+  append(channelEvent(1001, 'RX'));
+
+  expect(rows.map(row => row.id)).toEqual(context.filteredEvents().map(event => 'entry-' + event.sequence));
+  expect(rows.map(row => row.id)).toEqual(['entry-11']);
+  expect(rows[0].classList.has('expanded')).toBe(true);
+  expect(state.events).toHaveLength(1000);
+  expect(state.pendingLiveUpdates).toBe(1);
+});
+
 test('channel payload renderer preserves raw message and full hex and escapes untrusted content', () => {
   const render = fn('renderChannelData', 'renderEventData', {
     renderSection: (title, body) => title + body,
