@@ -1,4 +1,5 @@
 import { Children, isValidElement, useState, type ReactNode } from 'react';
+import { StyleSheet, Text } from 'react-native';
 import { CopyButton } from '../../ui/shared/CopyButton';
 import { Colors } from '../../ui/theme/colors';
 import { LogChannelTab } from '../../features/logChannels/LogChannelTab';
@@ -13,6 +14,7 @@ import {
   channelRows,
   channelTime,
   normalizeChannelCategory,
+  vehiclePreviewLines,
 } from '../../features/logChannels/presentation';
 import type { LogChannelEntry } from '../../types/logChannel';
 const entries: LogChannelEntry[] = [
@@ -107,10 +109,17 @@ jest.mock('react-native', () => ({
 }));
 
 function descendants(node: ReactNode): { type: unknown; props: Record<string, unknown> }[] {
+  if (Array.isArray(node)) {return Children.toArray(node).flatMap(descendants);}
   if (!isValidElement<{ children?: ReactNode }>(node)) {
     return [];
   }
   return [node, ...Children.toArray(node.props.children).flatMap(descendants)];
+}
+
+function textContent(node: ReactNode): string {
+  if (typeof node === 'string' || typeof node === 'number') {return String(node);}
+  if (isValidElement<{ children?: ReactNode }>(node)) {return textContent(node.props.children);}
+  return Array.isArray(node) ? node.map(textContent).join('') : '';
 }
 
 test('vehicle Info only shows wire records, Error is exact, and Debug folds adjacent repeats only', () => {
@@ -141,6 +150,7 @@ test('vehicle toolbar contains only level and module filters, plus Fold in Debug
     jest.mocked(useState).mockImplementation((initial?: unknown) => [slot++ === 0 ? level : initial, jest.fn()]);
     const controls = descendants(LogChannelTab({ snapshot: [error], feature }));
     expect(controls.some(node => node.type === CopyButton || node.type === 'TextInput')).toBe(false);
+    expect(controls.some(node => node.type === 'ScrollView')).toBe(false);
     return controls.filter(node => node.type === 'TouchableOpacity')
       .flatMap(node => descendants(node.props.children as ReactNode).map(child => child.props.children));
   };
@@ -175,7 +185,11 @@ test('BLE preview keeps the direction and command type while details format JSON
   const header = '[Info] AppBleLog: App->BT data_fields=0x85 type=Command opcode=0x21 uuid=4';
   const prefix = '12-09 12:00:00.003 ';
   const record = prefix + header + '\n' + prefix + '[Info] AppBleLog: {"command_id":"ABC","sync_time":0}';
-  expect(channelPreview({ ...entries[1]!, message: record })).toBe('App->BT Command');
+  const entry = { ...entries[1]!, message: record };
+  expect(channelPreview(entry)).toBe('App->BT Command');
+  expect(vehiclePreviewLines(entry, channelPreview(entry))).toEqual([
+    { direction: 'App->BT ', primary: 'Command op=0x21', secondary: '' },
+  ]);
   expect(formatChannelDetail(record)).toBe('App->BT data_fields=0x85 type=Command opcode=0x21 uuid=4\n\n{\n  "command_id": "ABC",\n  "sync_time": 0\n}');
   const malformed = httpMessage.replace('{"items":[1,2]}', '{"items":[');
   expect(formatChannelDetail(malformed)).toContain('Response Body {"items":[');
@@ -186,7 +200,10 @@ test('BLE preview keeps the direction and command type while details format JSON
 test('long previews and expanded details can wrap, Copy gets the original text, and tapping closes the detail', () => {
   const path = '/commands/lock?requestId=' + 'a'.repeat(80);
   const message = httpMessage.replace('/commands/lock', path);
-  const entry = { ...entries[1]!, message, category: '4G', attachments: [{ label: 'Raw details', value: 'secret attachment' }] };
+  const entry = {
+    ...entries[1]!, message, category: '4G', data: { status: 200, durationMs: 6 },
+    attachments: [{ label: 'Raw details', value: 'secret attachment' }],
+  };
   const feature = { ...channel, name: 'channel.vehicle' };
   const state: unknown[] = [];
   let index = 0;
@@ -205,16 +222,27 @@ test('long previews and expanded details can wrap, Copy gets the original text, 
   const closed = render();
   const toggle = closed.find(node => node.type === 'TouchableOpacity')!;
   expect(toggle.props.accessibilityState).toEqual({ expanded: false });
-  const preview = closed.find(node => node.props.children === `App->Cloud POST ${path}\nCloud->App 200 (6ms)`)!;
+  expect(textContent(toggle.props.children as ReactNode)).toContain('4G200 · 6ms');
+  const preview = closed.find(node => node.type === Text && textContent(node.props.children as ReactNode)
+    === `App->Cloud POST ${path}\nCloud->App 200 (6ms)`)!;
   expect(preview.props.numberOfLines).toBeUndefined();
+  expect(descendants(preview.props.children as ReactNode).find(node => node.props.children === 'POST ' + path)?.props.style)
+    .toEqual(expect.objectContaining({ color: Colors.text, fontWeight: '600' }));
   (toggle.props.onPress as () => void)();
 
   const opened = render();
+  expect(StyleSheet.flatten(opened[0]?.props.style)).toEqual(expect.objectContaining({
+    backgroundColor: Colors.surface, borderLeftColor: Colors.primary,
+  }));
   expect(opened.some(node => node.type === 'ScrollView')).toBe(false);
   const detail = opened.find(node => node.type === 'TouchableOpacity' && node.props.activeOpacity === 1)!;
   expect(detail.props.style).toEqual(expect.objectContaining({ width: '100%', flexShrink: 1, backgroundColor: Colors.codeBackground }));
-  const body = descendants(detail.props.children as ReactNode).find(node => node.props.children === formatChannelDetail(message))!;
-  expect(body.props.numberOfLines).toBeUndefined();
+  const [body, ...sections] = descendants(detail.props.children as ReactNode);
+  expect(textContent(body!.props.children as ReactNode)).toBe(formatChannelDetail(message));
+  expect(StyleSheet.flatten(body!.props.style)).toEqual(expect.objectContaining({ lineHeight: 18.6 }));
+  expect(sections.find(node => node.props.children === 'Response Body')?.props.style)
+    .toEqual(expect.objectContaining({ color: Colors.textMuted }));
+  expect(body!.props.numberOfLines).toBeUndefined();
   expect(opened.filter(node => node.type === CopyButton).map(node => node.props.text)).toEqual([message]);
   expect(opened.map(node => node.props.children)).not.toContain('Raw details');
   expect(opened.find(node => node.type === 'TouchableOpacity')!.props.accessibilityState).toEqual({ expanded: true });

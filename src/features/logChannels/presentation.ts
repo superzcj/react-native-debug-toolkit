@@ -50,6 +50,11 @@ export function selectChannelLogs(
 }
 
 const PREFIX = /^\d\d-\d\d \d\d:\d\d:\d\d\.\d\d\d \[\w+\][ \t]+(?:AppLog|AppBleLog|TFTLog|App4GLog|AppDiagLog)[:：][ \t]?/;
+const VEHICLE_DIRECTION = 'App->Cloud|Cloud->App|App->BT|BT->App|BT->VCU|VCU->BT|App';
+const DIRECTION_AT_START = new RegExp('^(?:' + VEHICLE_DIRECTION + ')[ \\t]+');
+const DETAIL_MARKER = new RegExp(
+  '^((?:' + VEHICLE_DIRECTION + ')(?=[ \\t])|(?:Response )?(?:Headers|Body)\\b)', 'm',
+);
 
 export function channelPreview(entry: LogChannelEntry): string {
   const [headline = '', ...lines] = entry.message.split(/\r?\n/).map(line => line.replace(PREFIX, '').trimStart());
@@ -62,6 +67,22 @@ export function channelPreview(entry: LogChannelEntry): string {
     request?.startsWith('App->Cloud ') ? request : shortRequest,
     response?.startsWith('Cloud->App ') ? response : lines.find(line => line.startsWith('Cloud->App ')),
   ].filter(Boolean).join('\n');
+}
+
+export function vehiclePreviewLines(entry: LogChannelEntry, preview: string) {
+  const headline = entry.message.split(/\r?\n/, 1)[0]?.replace(PREFIX, '').trimStart() ?? '';
+  const opcode = /^(?:App->BT|BT->App)\b.*\btype=\S+.*\bopcode=(0x[\da-f]+)(?=\s|$)/i.exec(headline)?.[1];
+  return preview.split('\n').map((line, index) => {
+    const direction = DIRECTION_AT_START.exec(line)?.[0] ?? '';
+    const rest = line.slice(direction.length);
+    const action = /^(?:[A-Z]+ \/\S+|\d{3}(?: [A-Z][\w-]*)*|\S+)/.exec(rest)?.[0] ?? '';
+    const primary = index === 0 && opcode && action ? action + ' op=' + opcode : action;
+    return { direction, primary, secondary: rest.slice(action.length) };
+  });
+}
+
+export function vehicleDetailParts(detail: string) {
+  return detail.split(DETAIL_MARKER);
 }
 
 function prettyJson(text: string): string | undefined {
