@@ -164,7 +164,7 @@ test('opening the action by name waits for its feature to initialize', async () 
   }
 });
 
-test.each(['close', 'press the close button', 'open without a target', 'tap a tab', 'swipe to a tab'])(
+test.each(['close', 'press the close button', 'open without a target', 'tap a tab'])(
   '%s cancels an inspector request made during initialization', async (interaction) => {
     jest.useFakeTimers();
     let finishDetection!: (debugBuild: boolean) => void;
@@ -188,10 +188,6 @@ test.each(['close', 'press the close button', 'open without a target', 'tap a ta
         }
         if (interaction === 'open without a target') debug.open();
         if (interaction === 'tap a tab') tree.root.findByProps({ testID: 'debug-tab-track' }).props.onPress();
-        if (interaction === 'swipe to a tab') {
-          const page = tree.root.findByProps({ testID: 'debug-page-state' });
-          page.parent!.props.onPanResponderRelease({}, { dx: -70, dy: 0 });
-        }
       });
       await act(async () => { finishDetection(true); await debug.ready(); });
       if (interaction === 'press the close button') {
@@ -202,7 +198,7 @@ test.each(['close', 'press the close button', 'open without a target', 'tap a ta
       }
       await act(async () => { jest.advanceTimersByTime(32); });
       expect(show).not.toHaveBeenCalled();
-      const tab = interaction === 'tap a tab' || interaction === 'swipe to a tab' ? 'track' : 'state';
+      const tab = interaction === 'tap a tab' ? 'track' : 'state';
       expect(tree.root.findAllByProps({ testID: `debug-page-${tab}` }).length).toBeGreaterThan(0);
     } finally {
       await act(async () => { tree?.unmount(); });

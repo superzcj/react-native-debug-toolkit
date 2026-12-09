@@ -3,7 +3,6 @@ import {
   View,
   Text,
   StyleSheet,
-  Animated,
 } from 'react-native';
 import type { AnyDebugFeature } from '../../types';
 import type { DebugQuickAction } from '../../types/config';
@@ -25,7 +24,6 @@ import {
   panelFilterReducer,
 } from './panelFilterState';
 import { resolveStoredTabIndex } from './tabPersistence';
-import { useTabAnimation } from './useTabAnimation';
 import { t } from '../../i18n';
 import { FEATURE_LABELS, FEATURE_LABEL_KEYS, type BuiltinFeatureKey } from '../../core/featureCatalog';
 
@@ -120,8 +118,7 @@ export function FloatPanelView({ features, panelOpen, panelTarget, panelRequest,
     || feature.status.phase === 'error' || feature.status.phase === 'unavailable'), [features]);
   const [activeTabName, setActiveTabName] = useState(() => tabs[0]?.name);
   const activeTabIndex = tabs.findIndex((tab) => tab.name === activeTabName);
-  const activeTab = Math.max(0, activeTabIndex);
-  const activeFeature = tabs[activeTab];
+  const activeFeature = tabs[Math.max(0, activeTabIndex)];
   const [filters, dispatchFilters] = useReducer(
     panelFilterReducer,
     INITIAL_PANEL_FILTER_STATE,
@@ -178,20 +175,6 @@ export function FloatPanelView({ features, panelOpen, panelTarget, panelRequest,
     });
     return () => { mounted = false; };
   }, [tabs, activeFeature]);
-
-  const { contentOpacity, contentTranslateX, panHandlers, switchTab } = useTabAnimation({
-    activeTab,
-    tabCount: tabs.length,
-    onTabSelect: onClearPanelTarget,
-    onTabChange: useCallback((index: number) => {
-      const featureName = tabs[index]?.name;
-      if (featureName) {
-        tabLoaded.current = true;
-        changeTabWithFilterReset(dispatchFilters, setActiveTabName, featureName);
-        void persistPreference(KEYS.lastTab, featureName);
-      }
-    }, [tabs]),
-  });
 
   useEffect(() => {
     if (!panelTarget || !panelOpen || panelRequest === handledPanelRequest.current) return;
@@ -306,7 +289,13 @@ export function FloatPanelView({ features, panelOpen, panelTarget, panelRequest,
                   if (!feature.onSelect || feature.status.phase === 'initializing') return;
                   runAction(feature.onSelect);
                 } else {
-                  switchTab(tabs.indexOf(feature));
+                  onClearPanelTarget?.();
+                  if (feature === activeFeature) {
+                    return;
+                  }
+                  tabLoaded.current = true;
+                  changeTabWithFilterReset(dispatchFilters, setActiveTabName, feature.name);
+                  void persistPreference(KEYS.lastTab, feature.name);
                 }
               }} />
               <View style={styles.contentColumn}>
@@ -325,21 +314,15 @@ export function FloatPanelView({ features, panelOpen, panelTarget, panelRequest,
                     )}
                   />
                 )}
-                <Animated.View
-                  style={[
-                    styles.contentContainer,
-                    { opacity: contentOpacity, transform: [{ translateX: contentTranslateX }] },
-                  ]}
-                  {...panHandlers}
-                >
-                  {activeFeature ? <View testID={`debug-page-${activeFeature.name}`} style={styles.contentContainer}>
+                <View testID={activeFeature ? `debug-page-${activeFeature.name}` : undefined} style={styles.contentContainer}>
+                  {activeFeature ? (
                     <DebugErrorBoundary key={activeFeature.name} name={activeFeature.name}>
                       <FeatureStatusView name={activeFeature.name} status={snapshotIssue
                         ? { phase: 'error', issues: [snapshotIssue] } : activeFeature.status} />
                       {!snapshotIssue && renderFeatureContent()}
                     </DebugErrorBoundary>
-                  </View> : renderFeatureContent()}
-                </Animated.View>
+                  ) : renderFeatureContent()}
+                </View>
               </View>
             </View>
           </DebugPanel>

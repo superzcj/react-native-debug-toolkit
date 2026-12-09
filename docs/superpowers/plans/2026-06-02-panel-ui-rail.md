@@ -4,7 +4,7 @@
 
 **Goal:** Replace top horizontal tab bar with narrow left feature rail and status-first panel header.
 
-**Architecture:** Keep `DebugFeature` contract unchanged. `FloatPanelView` still owns active tab, persistence, swipe, subscriptions. New rail is visual/nav layer only.
+**Architecture:** Keep `DebugFeature` contract unchanged. `FloatPanelView` still owns active tab, persistence, and subscriptions. New rail is visual/nav layer only.
 
 **Tech Stack:** React Native, TypeScript, Jest, existing `Animated`/`PanResponder`.
 
@@ -26,7 +26,6 @@
 - Create: `src/ui/panel/FeatureRail.tsx`
 - Modify: `src/ui/panel/FloatPanelView.tsx`
 - Modify: `src/ui/panel/DebugPanel.tsx`
-- Modify: `src/ui/panel/useTabAnimation.ts`
 - Add tests: `src/__tests__/ui/featureRail.test.tsx`
 - Keep: `src/ui/panel/FeatureTabBar.tsx` for compatibility until cleanup.
 
@@ -54,7 +53,6 @@
   - left: `FeatureRail`
   - right: active feature content
 - [ ] Keep existing `activeTab`, last-tab persistence, subscriptions.
-- [ ] Keep swipe tab switching, but only on right content pane.
 - [ ] Add active feature title row above content: full label + optional count.
 
 ### Task 4: Header Signals
@@ -73,7 +71,6 @@
 - [ ] Active rail item calls `onSelectTab(index)`.
 - [ ] Custom tab uses fallback short label and full accessibility label.
 - [ ] `FloatPanelView` restores last tab by feature name.
-- [ ] Swipe still switches active feature.
 
 ### Task 6: Verify
 

@@ -183,8 +183,10 @@ test('BLE preview keeps the direction and command type while details format JSON
     .toContain('\n {"command_id":');
 });
 
-test('tapping the row opens one horizontal detail, Copy receives original wire text, and tapping the details closes it', () => {
-  const entry = { ...entries[1]!, message: httpMessage, category: '4G', attachments: [{ label: 'Raw details', value: 'secret attachment' }] };
+test('long previews and expanded details can wrap, Copy gets the original text, and tapping closes the detail', () => {
+  const path = '/commands/lock?requestId=' + 'a'.repeat(80);
+  const message = httpMessage.replace('/commands/lock', path);
+  const entry = { ...entries[1]!, message, category: '4G', attachments: [{ label: 'Raw details', value: 'secret attachment' }] };
   const feature = { ...channel, name: 'channel.vehicle' };
   const state: unknown[] = [];
   let index = 0;
@@ -203,22 +205,24 @@ test('tapping the row opens one horizontal detail, Copy receives original wire t
   const closed = render();
   const toggle = closed.find(node => node.type === 'TouchableOpacity')!;
   expect(toggle.props.accessibilityState).toEqual({ expanded: false });
-  expect(closed.filter(node => node.props.children === 'App->Cloud POST /commands/lock' || node.props.children === 'Cloud->App 200 (6ms)')
-    .map(node => node.props.numberOfLines)).toEqual([1, 1]);
+  const preview = closed.find(node => node.props.children === `App->Cloud POST ${path}\nCloud->App 200 (6ms)`)!;
+  expect(preview.props.numberOfLines).toBeUndefined();
   (toggle.props.onPress as () => void)();
 
   const opened = render();
-  const detail = opened.filter(node => node.type === 'ScrollView' && node.props.horizontal);
-  expect(detail).toHaveLength(1);
-  expect(detail[0]!.props.style).toEqual(expect.objectContaining({ backgroundColor: Colors.codeBackground }));
-  expect(opened.filter(node => node.type === CopyButton).map(node => node.props.text)).toEqual([httpMessage]);
-  expect(opened.some(node => node.props.children === formatChannelDetail(httpMessage))).toBe(true);
+  expect(opened.some(node => node.type === 'ScrollView')).toBe(false);
+  const detail = opened.find(node => node.type === 'TouchableOpacity' && node.props.activeOpacity === 1)!;
+  expect(detail.props.style).toEqual(expect.objectContaining({ width: '100%', flexShrink: 1, backgroundColor: Colors.codeBackground }));
+  const body = descendants(detail.props.children as ReactNode).find(node => node.props.children === formatChannelDetail(message))!;
+  expect(body.props.numberOfLines).toBeUndefined();
+  expect(opened.filter(node => node.type === CopyButton).map(node => node.props.text)).toEqual([message]);
   expect(opened.map(node => node.props.children)).not.toContain('Raw details');
   expect(opened.find(node => node.type === 'TouchableOpacity')!.props.accessibilityState).toEqual({ expanded: true });
 
-  const contentToggle = descendants(detail[0]!.props.children as ReactNode).find(node => node.type === 'TouchableOpacity')!;
-  (contentToggle.props.onPress as () => void)();
-  expect(render().some(node => node.type === 'ScrollView' || node.type === CopyButton)).toBe(false);
+  (detail.props.onPress as () => void)();
+  const collapsed = render();
+  expect(collapsed.find(node => node.type === 'TouchableOpacity')!.props.accessibilityState).toEqual({ expanded: false });
+  expect(collapsed.some(node => node.type === CopyButton)).toBe(false);
 });
 
 test('mobile list is newest first with numeric ID tie-breaks', () => {

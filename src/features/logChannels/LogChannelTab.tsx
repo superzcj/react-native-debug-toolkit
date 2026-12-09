@@ -89,7 +89,7 @@ export function LogChannelTab({ snapshot, feature }: DebugFeatureRenderProps<Log
             <View style={styles.row}>
               <View style={styles.rowHeader}>
                 <TouchableOpacity accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={toggle} style={styles.rowToggle}>
-                  <Text numberOfLines={1} style={[styles.mono, styles.dim, styles.meta]}>
+                  <Text style={[styles.mono, styles.dim, styles.meta]}>
                     {channelTime(entry.timestamp)} · {module} · <Text style={severity === 'error' ? styles.error : undefined}>{label}</Text>
                   </Text>
                   <Text style={[styles.mono, styles.dim]}>{open ? '−' : '+'}</Text>
@@ -97,16 +97,12 @@ export function LogChannelTab({ snapshot, feature }: DebugFeatureRenderProps<Log
                 {open && <CopyButton compact text={entry.message} />}
               </View>
               {open ? (
-                <ScrollView horizontal nestedScrollEnabled directionalLockEnabled style={styles.codeBlock}>
-                  <TouchableOpacity onPress={toggle} activeOpacity={1} style={styles.codeContent}>
-                    <Text style={[styles.mono, styles.codeText]}>{formatChannelDetail(entry.message)}</Text>
-                  </TouchableOpacity>
-                </ScrollView>
+                <TouchableOpacity onPress={toggle} activeOpacity={1} style={styles.codeBlock}>
+                  <Text style={[styles.mono, styles.codeText]}>{formatChannelDetail(entry.message)}</Text>
+                </TouchableOpacity>
               ) : (
                 <TouchableOpacity onPress={toggle} accessible={false}>
-                  {preview.split('\n').map((line, index) => (
-                    <Text key={index} numberOfLines={1} style={[styles.mono, severity === 'error' && styles.error]}>{line}</Text>
-                  ))}
+                  <Text style={[styles.mono, severity === 'error' && styles.error]}>{preview}</Text>
                   {count > 1 && <Text style={[styles.mono, styles.dim]}>×{count} · {channelTime(entry.timestamp)}–{channelTime(last)}</Text>}
                 </TouchableOpacity>
               )}
@@ -138,7 +134,6 @@ const styles = StyleSheet.create({
   dim: { color: Colors.textSecondary },
   meta: { flexShrink: 1 },
   error: { color: Colors.error },
-  codeBlock: { backgroundColor: Colors.codeBackground, borderRadius: Radius.SM, marginTop: Spacing.XS },
-  codeContent: { flexShrink: 0, padding: Spacing.SM },
+  codeBlock: { width: '100%', flexShrink: 1, backgroundColor: Colors.codeBackground, borderRadius: Radius.SM, marginTop: Spacing.XS, padding: Spacing.SM },
   codeText: { color: Colors.codeText },
 });
