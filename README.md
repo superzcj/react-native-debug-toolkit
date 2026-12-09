@@ -160,8 +160,10 @@ debug.open("channel.ble");
 
 `debug.log` returns `recorded`, `duplicate`, `disabled`, `not_ready`, or `invalid` without waiting for disk or Hub delivery. Source sequences must increase within each source ID. Clearing preserves bounded replay watermarks, so old SDK cache entries do not reappear.
 
-Channels open at **Info+**. Choose **Debug+**, **Warn+**, or **Error** to change the minimum level. Without an explicit `level`, legacy entries with `detail: true` count as debug and other entries count as info. Search respects the selected level.
+Channels open at **Info**, which shows only info records. **Error** shows errors with a count. **Debug** includes all levels and folds consecutive repeated steps by default. Without an explicit level, legacy entries with `detail: true` count as debug.
 
-**Export filtered log text** joins the original message bodies in time order. **Export raw JSON** includes all retained channel records. The phone defaults to 1000 entries / 2 MiB per channel and marks records truncated at 16 KiB. Hub shows a recent 1000-event window and reads its retained server history for JSON export. Buffer loss produces a visible gap. Phone clear does not delete Hub history.
+On the phone, the toolbar contains level and module filters, with **Fold ×N** available in Debug. Tap a row to open one detail panel with readable JSON and HTTP sections. **Copy** preserves the complete original message, including timestamps and prefixes.
+
+Hub provides search, **Export .txt**, and **Export raw JSON**. The vehicle channel has an aligned 4G, BLE, and ECU timeline, independent module controls, and module-specific daily text files. The phone defaults to 1,000 entries / 2 MiB per channel and marks records truncated at 16 KiB. Hub shows the latest 1,000 events per channel. Buffer loss produces a gap record. Clearing phone history leaves Hub history available.
 
 Channel IDs accept 1–40 ASCII letters, digits, underscores, or hyphens. Configure at most 16 channels. No Bluetooth protocol code is part of Toolkit.

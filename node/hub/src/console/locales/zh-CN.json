@@ -1,4 +1,11 @@
 {
+  "web.channelEnable": "启用 {module}",
+  "web.channelExportModule": "导出模块",
+  "web.channelExportDay": "导出日期",
+  "web.channelNoLogs": "暂未收到日志",
+  "web.channelHiddenLogs": "共 {count} 条日志被当前筛选隐藏",
+  "web.channelShowAll": "显示全部",
+  "web.reconnecting": "重连中…",
   "web.title": "DT Hub 控制台",
   "web.app": "应用",
   "web.loading": "加载中……",
@@ -92,8 +99,6 @@
   "web.type.zustand": "状态",
   "web.type.native": "原生",
   "web.channelTruncated": "已截断 · 原 {bytes} 字节",
-  "web.channelMessage": "报文正文",
-  "web.channelTextExport": "导出日志文本（按当前筛选）",
-  "web.channelRawExport": "导出原始 JSON",
-  "web.channelRetainedHint": "列表最多显示最近 1,000 条事件。原始 JSON 包含 Hub 保留的完整通道记录。"
+  "web.channelTextExport": "导出 .txt",
+  "web.channelRawExport": "导出原始 JSON"
 }

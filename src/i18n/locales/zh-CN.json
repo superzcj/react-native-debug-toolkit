@@ -1,4 +1,7 @@
 {
+  "panel.channelTruncated": "已截断 · 原 {{bytes}} 字节",
+  "panel.channelNoLogs": "暂未收到日志",
+  "panel.channelHiddenLogs": "共 {{count}} 条日志被当前筛选隐藏",
   "common.copy": "复制",
   "common.send": "发送",
   "common.copied": "已复制",

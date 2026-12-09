@@ -1,4 +1,7 @@
 {
+  "panel.channelTruncated": "Truncated · originally {{bytes}} bytes",
+  "panel.channelNoLogs": "No logs received yet",
+  "panel.channelHiddenLogs": "Logs hidden by the current filters ({{count}})",
   "common.copy": "Copy",
   "common.send": "Send",
   "common.copied": "Copied",

@@ -1,12 +1,17 @@
+import { Children, isValidElement, useState, type ReactNode } from 'react';
+import { CopyButton } from '../../ui/shared/CopyButton';
+import { Colors } from '../../ui/theme/colors';
+import { LogChannelTab } from '../../features/logChannels/LogChannelTab';
 import { filterFeatureSnapshot } from '../../ui/panel/filterFeatureSnapshot';
 import { FeatureStatusView } from '../../ui/panel/FeatureStatusView';
 import { configureLocale, getLocale } from '../../i18n';
 import type { DebugFeature } from '../../types/feature';
 import {
   selectChannelLogs,
-  channelPlainText,
-  channelRawText,
-  listChannelCategories,
+  channelPreview,
+  formatChannelDetail,
+  channelRows,
+  channelTime,
   normalizeChannelCategory,
 } from '../../features/logChannels/presentation';
 import type { LogChannelEntry } from '../../types/logChannel';
@@ -38,20 +43,15 @@ const categorized = [
   { ...entries[0]!, id: '5', category: 'cmd' },
 ];
 
-test('category pills use the first occurrence of each normalized non-empty category', () => {
+test('category filters normalize non-empty labels', () => {
   expect(normalizeChannelCategory(' tX ')).toBe('TX');
   expect(normalizeChannelCategory(' ')).toBeNull();
-  expect(listChannelCategories(categorized)).toEqual(['TX', 'RX']);
-  expect(listChannelCategories(categorized, 'debug')).toEqual(['TX', 'RX', 'CMD']);
 });
 
-test('category filters combine with level and search filters while export uses all retained logs', () => {
-  expect(selectChannelLogs(categorized, 'info', '', 'tx').map(entry => entry.id)).toEqual(['2']);
-  expect(selectChannelLogs(categorized, 'debug', '', 'TX').map(entry => entry.id)).toEqual(['1', '2']);
-  expect(selectChannelLogs(categorized, 'info', 'queued', 'TX')).toEqual([]);
-  expect(selectChannelLogs(categorized, 'debug', 'queued', 'TX').map(entry => entry.id)).toEqual(['1']);
-  expect(selectChannelLogs(categorized, 'info', 'queued', 'RX')).toEqual([]);
-  expect(JSON.parse(channelRawText(categorized))).toEqual(categorized);
+test('category filters combine with level filters', () => {
+  expect(selectChannelLogs(categorized, 'info', 'tx').map(entry => entry.id)).toEqual(['2']);
+  expect(selectChannelLogs(categorized, 'debug', 'TX').map(entry => entry.id)).toEqual(['1', '2']);
+  expect(selectChannelLogs(categorized, 'info', 'missing')).toEqual([]);
 });
 
 test.each([
@@ -68,7 +68,7 @@ test.each([
   }
 });
 
-test('the default level applies during search and explicit levels take precedence over detail', () => {
+test('explicit levels take precedence over detail', () => {
   const levels = [
     ...entries,
     { ...entries[0]!, id: 'trace', level: 'trace' },
@@ -76,30 +76,9 @@ test('the default level applies during search and explicit levels take precedenc
     { ...entries[0]!, id: 'warn', level: 'warn' },
     { ...entries[0]!, id: 'fatal', level: 'fatal' },
   ] satisfies LogChannelEntry[];
-  expect(selectChannelLogs(levels).map((e) => e.id)).toEqual(['2', 'info', 'warn', 'fatal']);
-  expect(selectChannelLogs(entries, 'info', 'queued')).toEqual([]);
+  expect(selectChannelLogs(levels).map((e) => e.id)).toEqual(['2', 'info']);
   expect(selectChannelLogs(levels, 'debug')).toEqual(levels);
-  expect(selectChannelLogs(levels, 'warn').map((e) => e.id)).toEqual(['warn', 'fatal']);
   expect(selectChannelLogs(levels, 'error').map((e) => e.id)).toEqual(['fatal']);
-});
-
-test('plain text exports filtered message bodies in ascending time without mutating rows', () => {
-  const entriesNewestFirst = [
-    { ...entries[1]!, timestamp: 15, message: 'latest\nsecond line' },
-    entries[0]!,
-    entries[1]!,
-  ];
-  const visible = selectChannelLogs(entriesNewestFirst, 'info', '', 'TX');
-  expect(channelPlainText(visible)).toBe('raw evidence\nlatest\nsecond line');
-  expect(visible.map(e => e.timestamp)).toEqual([15, 3]);
-});
-
-test('raw export includes process records, original message and byte-exact hex, not just summaries', () => {
-  expect(JSON.parse(channelRawText(entries))).toEqual(entries);
-  expect(channelRawText(entries)).toContain('00 01 ff');
-  expect(
-    selectChannelLogs(entries, 'info', 'aa bb cc').map((e) => e.id),
-  ).toEqual(['2']);
 });
 
 const channel: DebugFeature<LogChannelEntry[]> = {
@@ -107,22 +86,166 @@ const channel: DebugFeature<LogChannelEntry[]> = {
   setup() {}, cleanup() {}, getSnapshot: () => entries,
 };
 
-test('panel search preserves the retained count and complete raw export for a channel', () => {
+test('panel passes through the snapshot for independent channel filters', () => {
   const snapshot = filterFeatureSnapshot(channel, entries, 'raw evidence', 'all') as LogChannelEntry[];
-  expect(snapshot).toHaveLength(2);
-  expect(selectChannelLogs(snapshot, 'info', 'raw evidence').map(entry => entry.id)).toEqual(['2']);
-  expect(JSON.parse(channelRawText(snapshot))).toHaveLength(2);
-});
-
-test('channel search owns whitespace normalization and raw JSON field matching', () => {
-  for (const query of ['  queued  ', 'detail']) {
-    const snapshot = filterFeatureSnapshot(channel, entries, query, 'all') as LogChannelEntry[];
-    expect(selectChannelLogs(snapshot, 'debug', query).map(entry => entry.id)).toEqual(['1']);
-  }
+  expect(snapshot).toEqual(entries);
 });
 
 test('built-in console search and bad filtering continue to run in the panel', () => {
   const consoleFeature = { ...channel, name: 'console' };
   const logs = [{ level: 'info', message: 'good' }, { level: 'error', message: 'bad' }];
   expect(filterFeatureSnapshot(consoleFeature, logs, 'bad', 'bad')).toEqual([logs[1]]);
+});
+
+jest.mock('react', () => ({ ...jest.requireActual('react'), useState: jest.fn() }));
+jest.mock('react-native', () => ({
+  ...jest.requireActual('react-native'),
+  FlatList: 'FlatList',
+  TextInput: 'TextInput',
+  ScrollView: 'ScrollView',
+  TouchableOpacity: 'TouchableOpacity',
+}));
+
+function descendants(node: ReactNode): { type: unknown; props: Record<string, unknown> }[] {
+  if (!isValidElement<{ children?: ReactNode }>(node)) {
+    return [];
+  }
+  return [node, ...Children.toArray(node.props.children).flatMap(descendants)];
+}
+
+test('vehicle Info only shows wire records, Error is exact, and Debug folds adjacent repeats only', () => {
+  const timestamp = new Date(2026, 11, 9, 12, 0, 0, 3).getTime();
+  const item = (id: string, message: string, level: LogChannelEntry['level'] = 'info'): LogChannelEntry =>
+    ({ ...entries[1]!, id, message, level, timestamp, category: '4G' });
+  const http = item('http', '12-09 12:00:00.003 [Info] AppLog: App->Cloud POST /commands/lock\n12-09 12:00:00.074 [Info] AppLog: Cloud->App 200 (71 ms)');
+  const legacy = item('legacy', 'session.ready');
+  const failure = item('failure', '12-09 12:00:00.003 [Error] AppLog: App->Cloud push.disconnected', 'error');
+  const repeat = (id: string, time: number, vin: string) => ({
+    ...item(id, '12-09 12:00:00.003 [Debug] AppLog: App->Cloud push.renew vin=' + vin, 'debug'), timestamp: time,
+  });
+  const logs = [http, legacy, repeat('one', timestamp + 1, 'ONE'), repeat('two', timestamp + 2, 'TWO'), failure, repeat('three', timestamp + 3, 'ONE')];
+  expect(selectChannelLogs(logs, 'info', null, true)).toEqual([http]);
+  expect(selectChannelLogs(logs, 'error', null, true)).toEqual([failure]);
+  const folded = channelRows(logs, true, true);
+  expect(folded.map(row => row.count)).toEqual([1, 1, 1, 1, 1, 1]);
+  expect(folded.find(row => row.entry.id === 'http')?.preview).toBe('App->Cloud POST /commands/lock\nCloud->App 200 (71 ms)');
+  expect(channelTime(timestamp)).toBe('12:00:00.003');
+  expect(channelRows(logs, false, true)).toHaveLength(6);
+});
+
+test('vehicle toolbar contains only level and module filters, plus Fold in Debug', () => {
+  const error = { ...entries[1]!, level: 'error' as const, category: 'BLE' };
+  const feature = { ...channel, name: 'channel.vehicle' };
+  const filterLabels = (level: string) => {
+    let slot = 0;
+    jest.mocked(useState).mockImplementation((initial?: unknown) => [slot++ === 0 ? level : initial, jest.fn()]);
+    const controls = descendants(LogChannelTab({ snapshot: [error], feature }));
+    expect(controls.some(node => node.type === CopyButton || node.type === 'TextInput')).toBe(false);
+    return controls.filter(node => node.type === 'TouchableOpacity')
+      .flatMap(node => descendants(node.props.children as ReactNode).map(child => child.props.children));
+  };
+  expect(filterLabels('info')).toEqual(['Info', 'Error (1)', 'Debug', 'ALL', '4G', 'BLE', 'ECU']);
+  expect(filterLabels('debug')).toEqual(['Info', 'Error (1)', 'Debug', 'Fold ×N', 'ALL', '4G', 'BLE', 'ECU']);
+});
+
+const httpMessage = [
+  '12-09 12:00:00.003 [Info] AppLog: App->Cloud POST https://example.test/app/vehicles/VIN/commands/lock',
+  '12-09 12:00:00.003 [Info] AppLog:  Headers',
+  '12-09 12:00:00.003 [Info] AppLog:   content-type: application/json',
+  '12-09 12:00:00.003 [Info] AppLog:  Body {"lock":true}',
+  '12-09 12:00:00.009 [Info] AppLog: Cloud->App 200 (6ms)',
+  '12-09 12:00:00.009 [Info] AppLog:  Response Headers',
+  '12-09 12:00:00.009 [Info] AppLog:   content-type: application/json',
+  '12-09 12:00:00.009 [Info] AppLog:  Response Body {"items":[1,2]}',
+].join('\n');
+
+test('HTTP detail strips repeated prefixes, separates sections and indents both JSON bodies', () => {
+  expect(formatChannelDetail(httpMessage)).toBe([
+    'App->Cloud POST https://example.test/app/vehicles/VIN/commands/lock',
+    'Headers\n  content-type: application/json',
+    'Body\n{\n  "lock": true\n}',
+    'Cloud->App 200 (6ms)',
+    'Response Headers\n  content-type: application/json',
+    'Response Body\n{\n  "items": [\n    1,\n    2\n  ]\n}',
+  ].join('\n\n'));
+  expect(channelPreview({ ...entries[1]!, message: httpMessage })).toBe('App->Cloud POST /commands/lock\nCloud->App 200 (6ms)');
+});
+
+test('BLE preview keeps the direction and command type while details format JSON or preserve malformed input', () => {
+  const header = '[Info] AppBleLog: App->BT data_fields=0x85 type=Command opcode=0x21 uuid=4';
+  const prefix = '12-09 12:00:00.003 ';
+  const record = prefix + header + '\n' + prefix + '[Info] AppBleLog: {"command_id":"ABC","sync_time":0}';
+  expect(channelPreview({ ...entries[1]!, message: record })).toBe('App->BT Command');
+  expect(formatChannelDetail(record)).toBe('App->BT data_fields=0x85 type=Command opcode=0x21 uuid=4\n\n{\n  "command_id": "ABC",\n  "sync_time": 0\n}');
+  const malformed = httpMessage.replace('{"items":[1,2]}', '{"items":[');
+  expect(formatChannelDetail(malformed)).toContain('Response Body {"items":[');
+  expect(formatChannelDetail(prefix + header + '\n' + prefix + '[Info] AppBleLog:  {"command_id":'))
+    .toContain('\n {"command_id":');
+});
+
+test('tapping the row opens one horizontal detail, Copy receives original wire text, and tapping the details closes it', () => {
+  const entry = { ...entries[1]!, message: httpMessage, category: '4G', attachments: [{ label: 'Raw details', value: 'secret attachment' }] };
+  const feature = { ...channel, name: 'channel.vehicle' };
+  const state: unknown[] = [];
+  let index = 0;
+  jest.mocked(useState).mockImplementation((initial?: unknown) => {
+    const slot = index++;
+    if (!(slot in state)) {state[slot] = initial;}
+    return [state[slot], (value: unknown) => {state[slot] = value;}];
+  });
+  const render = () => {
+    index = 0;
+    const tree = descendants(LogChannelTab({ snapshot: [entry], feature }));
+    const list = tree.find(node => node.type === 'FlatList')!;
+    const row = (list.props.renderItem as (input: { item: unknown }) => ReactNode)({ item: (list.props.data as unknown[])[0] });
+    return descendants(row);
+  };
+  const closed = render();
+  const toggle = closed.find(node => node.type === 'TouchableOpacity')!;
+  expect(toggle.props.accessibilityState).toEqual({ expanded: false });
+  expect(closed.filter(node => node.props.children === 'App->Cloud POST /commands/lock' || node.props.children === 'Cloud->App 200 (6ms)')
+    .map(node => node.props.numberOfLines)).toEqual([1, 1]);
+  (toggle.props.onPress as () => void)();
+
+  const opened = render();
+  const detail = opened.filter(node => node.type === 'ScrollView' && node.props.horizontal);
+  expect(detail).toHaveLength(1);
+  expect(detail[0]!.props.style).toEqual(expect.objectContaining({ backgroundColor: Colors.codeBackground }));
+  expect(opened.filter(node => node.type === CopyButton).map(node => node.props.text)).toEqual([httpMessage]);
+  expect(opened.some(node => node.props.children === formatChannelDetail(httpMessage))).toBe(true);
+  expect(opened.map(node => node.props.children)).not.toContain('Raw details');
+  expect(opened.find(node => node.type === 'TouchableOpacity')!.props.accessibilityState).toEqual({ expanded: true });
+
+  const contentToggle = descendants(detail[0]!.props.children as ReactNode).find(node => node.type === 'TouchableOpacity')!;
+  (contentToggle.props.onPress as () => void)();
+  expect(render().some(node => node.type === 'ScrollView' || node.type === CopyButton)).toBe(false);
+});
+
+test('mobile list is newest first with numeric ID tie-breaks', () => {
+  jest.mocked(useState).mockImplementation((initial?: unknown) => [initial, jest.fn()]);
+  const snapshot = [
+    { ...entries[1]!, id: '2', timestamp: 10 },
+    { ...entries[1]!, id: '99', timestamp: 9 },
+    { ...entries[1]!, id: '10', timestamp: 10 },
+  ];
+  const list = descendants(LogChannelTab({ snapshot, feature: channel })).find(node => node.type === 'FlatList')!;
+  expect((list.props.data as ReturnType<typeof channelRows>).map(row => row.entry.id)).toEqual(['10', '2', '99']);
+});
+
+test('mobile fold preserves each push subscription and VIN', () => {
+  const variants = [
+    'push.subscribed channel=/vehicles/VIN/state',
+    'push.subscribed channel=/locations/VIN',
+    'push.subscribed channel=/locations/VIN',
+    'push.renew vin=ONE',
+    'push.renew vin=TWO',
+    'push.renew vin=TWO',
+  ];
+  const snapshot: LogChannelEntry[] = variants.map((text, index) => ({
+    ...entries[1]!, id: String(index), timestamp: index, category: '4G', level: 'debug',
+    message: 'App->Cloud ' + text,
+  }));
+  expect(channelRows(snapshot, true, true).map(row => [row.entry.id, row.count, row.last])).toEqual([
+    ['4', 2, 5], ['3', 1, 3], ['1', 2, 2], ['0', 1, 0],
+  ]);
 });

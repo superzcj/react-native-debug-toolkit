@@ -336,13 +336,17 @@ class SessionStore {
       since,
       until,
       type,
+      order,
+      ordinaryWindow,
       severity,
       text,
       cursor: fromSequence,
       limit,
       timeBasis = 'received',
     } = options || {};
-    const maxLimit = Math.max(0, Math.min(Math.ceil(limit || 200), 200));
+    const typeTail = order === 'desc' && !!type && fromSequence == null;
+    const tail = typeTail || ordinaryWindow;
+    const maxLimit = Math.max(0, Math.min(Math.ceil(limit || 200), tail ? 1000 : 200));
     const where = [];
     const params = [];
     if (fromSequence !== undefined && fromSequence !== null) {
@@ -360,6 +364,9 @@ class SessionStore {
     if (type) {
       where.push('type = ?');
       params.push(type);
+    }
+    if (ordinaryWindow) {
+      where.push("type NOT GLOB 'channel.*'");
     }
     if (severity) {
       where.push('severity = ?');
@@ -390,8 +397,11 @@ class SessionStore {
       `SELECT COUNT(*) AS total FROM events WHERE session_id = ?${whereSql}`,
     ).get(this._sessionId, ...params).total;
     const events = this._db.prepare(
-      `SELECT data_json FROM events WHERE session_id = ?${whereSql} ORDER BY sequence LIMIT ?`,
+      `SELECT data_json FROM events${typeTail ? ' INDEXED BY idx_events_type' : ''} WHERE session_id = ?${whereSql} ORDER BY sequence ${tail ? 'DESC' : 'ASC'} LIMIT ?`,
     ).all(this._sessionId, ...params, maxLimit).map(rowToEvent);
+    if (tail) {
+      events.reverse();
+    }
 
     return {
       events,

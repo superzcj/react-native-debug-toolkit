@@ -58,8 +58,9 @@ describe('Local Hub HTTP flow', () => {
       expect(consolePage.body).toContain('function renderNetworkData(data, event)');
       expect(consolePage.body).toContain("t('web.rawEvent')");
       expect(consolePage.body).toContain("renderEventData(event) + renderCollapsedSection(t('web.eventMetadata')");
-      expect(consolePage.body).toContain("entry.classList.toggle('expanded')");
-      expect(consolePage.body).toMatch(/\.log-row'\)\.addEventListener\('click'[\s\S]*classList\.toggle\('expanded'\)/);
+      expect(consolePage.body).toContain("toggle.setAttribute('aria-expanded', String(entry.classList.toggle('expanded')))");
+      expect(consolePage.body).toContain('<button type="button" class="log-expand" aria-expanded="false"');
+      expect(consolePage.body).toMatch(/\.log-row'\)\?\.addEventListener\('click'[\s\S]*classList\.toggle\('expanded'\)/);
       expect(consolePage.body).toContain('function formatJson(');
       expect(consolePage.body).toMatch(/function statusBadge\(event\)[\s\S]*event\.type === 'network'[\s\S]*response\.status/);
       expect(consolePage.body).toContain('id="liveButton"');
@@ -82,7 +83,7 @@ describe('Local Hub HTTP flow', () => {
       expect(consolePage.body).toContain('ackThrough');
       expect(consolePage.body).toContain("label: t('web.online')");
       const liveHandler = consolePage.body.match(
-        /stream\.addEventListener\('event', message => \{([\s\S]*?)\}\); stream\.onerror/
+        /stream\.addEventListener\('event', message => \{([\s\S]*?)\}\);\s*stream\.onerror/
       );
       expect(consolePage.body).toContain('function appendLiveEvent(event)');
       expect(liveHandler?.[1]).toContain('appendLiveEvent(event)');
@@ -135,6 +136,47 @@ describe('Local Hub HTTP flow', () => {
 
     await server.stop();
     fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  it('queries the last 1000 events for one type and returns them in sequence order', async () => {
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'debug-toolkit-event-tail-'));
+    const server = createHubServer({ dataDir, bindAddress: '127.0.0.1', port: 0 });
+    const { address: { port } } = await server.start();
+    const pathPrefix = `/api/v1/apps/${appId}/sessions`;
+    const eventsPath = `${pathPrefix}/${sessionId}/events`;
+    try {
+      const timestamp = Date.now();
+      expect((await request(port, 'POST', pathPrefix, {
+        protocolVersion: 1, canonicalVersion: 1, sessionId, startedAt: timestamp, device: { platform: 'ios' },
+      })).status).toBe(201);
+      const events = Array.from({ length: 1050 }, (_, index) => ({
+        sequence: index + 1, timestamp, type: index % 50 === 0 ? 'console' : 'channel.ble',
+        severity: 'info', data: { message: 'fixture' },
+      }));
+      for (let i = 0; i < events.length; i += 50) {
+        expect((await request(port, 'POST', eventsPath, {
+          firstSequence: i + 1, events: events.slice(i, i + 50),
+        })).status).toBe(200);
+      }
+      const typed = events.filter(event => event.type === 'channel.ble');
+      const tail = await request(port, 'GET', eventsPath + '?type=channel.ble&order=desc&limit=2000');
+      expect(tail.body).toMatchObject({ total: typed.length, ackThrough: 1050, hasMore: true, nextSequence: 1050 });
+      expect(tail.body.events.map(event => event.sequence)).toEqual(typed.slice(-1000).map(event => event.sequence));
+      const normal = await request(port, 'GET', eventsPath + '?type=channel.ble&limit=1000&sinceSequence=0');
+      expect(normal.body.events.map(event => event.sequence)).toEqual(typed.slice(0, 200).map(event => event.sequence));
+      const ordinary = await request(port, 'GET', eventsPath + '?window=ordinary&limit=1000');
+      expect(ordinary.body.events.map(event => event.sequence)).toEqual(events.filter(event => event.type === 'console').map(event => event.sequence));
+      expect((await request(port, 'GET', eventsPath + '?window=')).status).toBe(200);
+      for (const query of ['order=desc', 'type=channel.ble&order=invalid', 'type=channel.ble&order=desc&sinceSequence=0',
+        'type=channel.ble&order=desc&cursor=bad', 'type=channel.ble,console&order=desc',
+        'type=channel.ble&type=console&order=desc', 'type=console&window=ordinary',
+        'window=invalid', 'window=ordinary&type=']) {
+        expect((await request(port, 'GET', eventsPath + '?' + query)).status).toBe(400);
+      }
+    } finally {
+      await server.stop();
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
   });
 
   it('keeps healthy sessions available when another session database is damaged', async () => {
