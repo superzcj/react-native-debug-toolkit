@@ -45,10 +45,11 @@ function eventMatchesWindow(event, options = {}) {
 }
 
 function isFailureAnchor(event) {
+  const status = event.data?.response?.status;
   return event.severity === 'error'
     || event.severity === 'fatal'
     || (event.type === 'network'
-      && Boolean(event.data?.error || Number(event.data?.response?.status) >= 400));
+      && Boolean(event.data?.error || ((typeof status === 'number' || typeof status === 'string') && Number(status) >= 400)));
 }
 
 function projectContextEvent(event) {
@@ -112,7 +113,7 @@ function selectContextFromEvents(eventsIterable, options = {}) {
   const anchorGroups = [];
   const totalByType = Object.create(null);
   let matched = 0;
-  let invalidTimestampCount = 0;
+  let invalidTimestampCount = options.invalidTimestampCount ?? 0;
   let minEvent = Infinity;
   let maxEvent = -Infinity;
   let minReceived = Infinity;
@@ -133,17 +134,18 @@ function selectContextFromEvents(eventsIterable, options = {}) {
       continue;
     }
 
-    matched += 1;
-    totalByType[event.type] = (totalByType[event.type] || 0) + 1;
-
-    if (isValidTimestampMs(event.timestamp)) {
-      minEvent = Math.min(minEvent, event.timestamp);
-      maxEvent = Math.max(maxEvent, event.timestamp);
-    }
-    const receivedMs = parseIsoInstant(event.receivedAt);
-    if (receivedMs != null) {
-      minReceived = Math.min(minReceived, receivedMs);
-      maxReceived = Math.max(maxReceived, receivedMs);
+    if (!options.totals) {
+      matched += 1;
+      totalByType[event.type] = (totalByType[event.type] || 0) + 1;
+      if (isValidTimestampMs(event.timestamp)) {
+        minEvent = Math.min(minEvent, event.timestamp);
+        maxEvent = Math.max(maxEvent, event.timestamp);
+      }
+      const receivedMs = parseIsoInstant(event.receivedAt);
+      if (receivedMs != null) {
+        minReceived = Math.min(minReceived, receivedMs);
+        maxReceived = Math.max(maxReceived, receivedMs);
+      }
     }
 
     if (isFailureAnchor(event)) {
@@ -165,6 +167,15 @@ function selectContextFromEvents(eventsIterable, options = {}) {
 
     remember(previousMatched, event, adjacent);
     remember(latestMatched, event, maxEvents);
+  }
+
+  for (const row of options.totals ?? []) {
+    matched += row.n;
+    totalByType[row.type] = row.n;
+    if (row.minEvent != null) minEvent = Math.min(minEvent, row.minEvent);
+    if (row.maxEvent != null) maxEvent = Math.max(maxEvent, row.maxEvent);
+    minReceived = Math.min(minReceived, parseIsoInstant(row.minReceived) ?? Infinity);
+    maxReceived = Math.max(maxReceived, parseIsoInstant(row.maxReceived) ?? -Infinity);
   }
 
   const selectedMap = new Map();

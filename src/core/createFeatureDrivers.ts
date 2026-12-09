@@ -33,11 +33,19 @@ export interface FeatureDriverBinding extends FeatureDriver {
 export function createFeatureDrivers(services: {
   logs: LogRuntimeContext;
   debugBuild: boolean;
+  connectEnabled?: boolean;
   panel: { open(): void; close(): void };
 }): RuntimeDependencies['createDriver'] {
   const features = new Map<FeatureKey, DebugFeature<any>>();
   let consoleFeature: ReturnType<typeof createConsoleLogFeature> | undefined;
-  let hubClient: HubClient | undefined;
+  const provider: FeatureDataProvider = {
+    get features() { return [...features.values()]; },
+    subscribe: () => () => {},
+  };
+  const hubClient = new HubClient({ featureProvider: provider });
+  const pushHub = (type: string) => (entry: Parameters<HubClient['capture']>[1]) => {
+    if (services.connectEnabled ?? features.has('connect')) hubClient.capture(type, entry);
+  };
   const copy: DebugActions['copyToComputer'] = (text, options) => {
     let entry: ConsoleLogEntry | undefined;
     return copyToComputer(text, {
@@ -48,36 +56,31 @@ export function createFeatureDrivers(services: {
           entry = consoleFeature!.record(content, label);
           if (entry && services.debugBuild) { logToComputer(content, label); }
         } : undefined,
-        sendHub: hubClient ? (content, label) => hubClient!.sendCopy(content, label, entry) : undefined,
+        sendHub: (content, label) => hubClient.sendCopy(content, label, entry),
       },
     });
-  };
-  const provider: FeatureDataProvider = {
-    get features() { return [...features.values()]; },
-    subscribe: () => () => {},
   };
   return config => {
     const options = config.options;
     let feature: DebugFeature<any> & Partial<FeatureDriver>;
     const actions: Partial<DebugActions> = {};
     switch (config.key) {
-      case 'network': feature = createNetworkFeature(options, services.logs); break;
+      case 'network': feature = createNetworkFeature(options, services.logs, pushHub('network')); break;
       case 'console':
-        consoleFeature = createConsoleLogFeature(options, services.logs);
+        consoleFeature = createConsoleLogFeature(options, services.logs, pushHub('console'));
         feature = consoleFeature; break;
-      case 'native': feature = createNativeLogsFeature(options, services.logs); break;
+      case 'native': feature = createNativeLogsFeature(options, services.logs, pushHub('native')); break;
       case 'state': {
-        const state = createStateFeature(options); feature = state; actions.state = state.record; break;
+        const state = createStateFeature(options, pushHub('state')); feature = state; actions.state = state.record; break;
       }
       case 'navigation': {
-        const navigation = createNavigationLogFeature(options); feature = navigation; actions.navigation = navigation.record; break;
+        const navigation = createNavigationLogFeature(options, pushHub('navigation')); feature = navigation; actions.navigation = navigation.record; break;
       }
       case 'track': {
-        const track = createTrackFeature(options, services.logs); feature = track;
+        const track = createTrackFeature(options, services.logs, pushHub('track')); feature = track;
         actions.track = (name, data) => track.record({ eventName: name, ...(data === undefined ? {} : { data }) }); break;
       }
       case 'connect':
-        hubClient = new HubClient({ featureProvider: provider });
         feature = createDevConnectFeature(options, { client: hubClient, isDebugBuild: services.debugBuild }); break;
       case 'clipboard': feature = createClipboardFeature({}, copy); actions.copyToComputer = copy; break;
       case 'history': feature = createSessionHistoryFeature(services.logs); break;
@@ -96,7 +99,7 @@ export function createFeatureDrivers(services: {
       case 'viewInspector': feature = createViewInspectorFeature(); break;
       default: {
         if (!isChannelKey(config.key)) throw new Error('Unknown feature');
-        const channel = createLogChannelFeature(options as unknown as LogChannelConfig, services.logs);
+        const channel = createLogChannelFeature(options as unknown as LogChannelConfig, services.logs, pushHub(config.key));
         feature = channel; feature.renderContent = LogChannelTab;
         actions.log = (_id, input) => channel.record(input);
       }
@@ -112,7 +115,8 @@ export function createFeatureDrivers(services: {
     Object.defineProperty(feature, 'status', { configurable: true, get: () => status });
     const current = () => live && services.logs.active && !!context?.isCurrent() && !context.signal.aborted;
     const publish = (next: FeatureStatus) => {
-      if (!current()) { return; }
+      if (!current() || (status.phase === next.phase && status.issues.length === next.issues.length
+        && status.issues.every((issue, i) => issue.path === next.issues[i]?.path && issue.message === next.issues[i]?.message))) return;
       status = next; context!.setStatus(next);
     };
     const updateLegacyStatus = () => {

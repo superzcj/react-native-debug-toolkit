@@ -1,6 +1,7 @@
+import { AppState } from 'react-native';
 import { DevConnectTabV4 } from './DevConnectTabV4';
 import { extractIpv4SubnetPrefix } from './hubAddressRecommendations';
-import { normalizeHubEndpoint, type HubClient } from '../../utils/HubClient';
+import { isHubForeground, normalizeHubEndpoint, type HubClient } from '../../utils/HubClient';
 import { getPreference, KEYS } from '../../utils/debugPreferences';
 import { getHubActivation } from '../../utils/hubActivation';
 import { getDeviceLocalIp, getNativeAppInfo, nativeIsDebugBuild, resolveAppId } from './nativeDevConnect';
@@ -47,7 +48,7 @@ export function createDevConnectFeature(
     if (retry !== undefined) { clearTimeout(retry); retry = undefined; }
   };
   const resolveEndpoint = async (): Promise<string | null> => {
-    if (!current() || !state.appId) { return null; }
+    if (!current() || !state.appId || !isHubForeground()) { return null; }
     cancelDiscovery();
     const request = new AbortController();
     probe = request;
@@ -62,11 +63,12 @@ export function createDevConnectFeature(
   };
   state.resolveEndpoint = resolveEndpoint;
   const discover = async () => {
+    if (!isHubForeground()) return;
     const signal = lifecycle?.signal;
     const pending = resolveEndpoint();
     const request = probe;
     const resolved = await pending;
-    if (!current() || lifecycle?.signal !== signal || probe !== request) { return; }
+    if (!current() || !isHubForeground() || lifecycle?.signal !== signal || probe !== request) { return; }
     if (resolved) {
       retryAttempt = 0;
       client.connect({ live: true });
@@ -97,11 +99,13 @@ export function createDevConnectFeature(
     state.appId = resolveAppId(config.appId, info?.nativeApplicationId);
     state.subnetPrefix = localIp ? extractIpv4SubnetPrefix(localIp) : null;
     if ((config.appId !== undefined && !state.appId) || (config.endpoint !== undefined && !normalizeHubEndpoint(config.endpoint))) {
+      client.disconnect();
       const path = config.appId !== undefined && !state.appId ? 'connect.appId' : 'connect.endpoint';
       state.reason = `Invalid ${path}.`;
       ctx.setStatus({ phase: 'error', issues: [{ path, message: state.reason }] }); notify(); return;
     }
     if (!state.appId) {
+      client.disconnect();
       state.reason = 'App identity unavailable. Set connect.appId.';
       ctx.setStatus({ phase: 'unavailable', issues: [{ path: 'connect.appId', message: state.reason }] }); notify(); return;
     }
@@ -121,6 +125,13 @@ export function createDevConnectFeature(
       notify();
       if (debugBuild && activation.enabled && current()) { void discover(); }
     }));
+    if (debugBuild && activation.enabled) {
+      const subscription = AppState.addEventListener('change', appState => {
+        if (appState !== 'active') cancelDiscovery();
+        else if (current() && !client.isActive()) void discover();
+      });
+      releases.push(() => subscription.remove());
+    }
     ctx.setStatus({ phase: 'ready', issues: [] }); notify();
     if (debugBuild && activation.enabled && current()) { void discover(); }
   };

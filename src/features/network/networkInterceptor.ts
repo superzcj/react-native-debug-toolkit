@@ -26,9 +26,9 @@ const activeReleases = new Set<() => void>();
 const BODY_LIMIT = 100_000;
 
 // Axios and the React Native fetch polyfill share the XHR collector.
-export function startXMLHttpRequest(emit: (entry: NetworkLogPayload) => void): () => void {
+export function startXMLHttpRequest(emit: (entry: NetworkLogPayload) => void, excluded?: (url: string) => boolean): () => void {
   const release = acquireCollector(Symbol('network'), (record) => {
-    if (/\/symbolicate$/.test(record.url)) {
+    if (excluded?.(record.url) || /\/symbolicate$/.test(record.url)) {
       return;
     }
     emit({
@@ -69,7 +69,8 @@ type FetchDescription = {
   request: FetchRequest;
   requestBody?: Promise<string | undefined>;
 };
-type FetchCollectorSnapshot = readonly [symbol, FetchEmit];
+type FetchCollector = { emit: FetchEmit; excluded?: (url: string) => boolean };
+type FetchCollectorSnapshot = readonly [symbol, FetchCollector];
 type FetchCapture = {
   started: number;
   request: FetchRequest;
@@ -77,7 +78,7 @@ type FetchCapture = {
   collectors: FetchCollectorSnapshot[];
   xhrRequest?: XhrRequestMetadata;
 };
-const fetchCollectors = new Map<symbol, FetchEmit>();
+const fetchCollectors = new Map<symbol, FetchCollector>();
 let restoreFetch: (() => void) | undefined;
 
 function headersToRecord(headers: unknown): Record<string, string> | undefined {
@@ -127,9 +128,7 @@ function readRequestBody(
   }
 }
 
-function describeFetch(input: RequestInfo | URL, init?: RequestInit): FetchDescription {
-  const request = typeof Request !== 'undefined' && input instanceof Request ? input : null;
-  const url = request ? request.url : input instanceof URL ? input.toString() : String(input);
+function describeFetch(url: string, request: Request | null, init?: RequestInit): FetchDescription {
   const method = (init?.method ?? request?.method ?? 'GET').toUpperCase();
   const headers = headersToRecord(init?.headers ?? request?.headers);
   const hasBodyOverride = init?.body != null;
@@ -180,12 +179,12 @@ function hasActiveFetchCollector(capture: FetchCapture): boolean {
 }
 
 function emitFetchEntry(capture: FetchCapture, entry: NetworkLogPayload): void {
-  for (const [owner, emit] of capture.collectors) {
-    if (fetchCollectors.get(owner) !== emit) {
+  for (const [owner, collector] of capture.collectors) {
+    if (fetchCollectors.get(owner) !== collector) {
       continue;
     }
     try {
-      emit(entry);
+      collector.emit(entry);
     } catch {
       /* Never interrupt transport or duplicate an entry after an observer error. */
     }
@@ -248,15 +247,18 @@ function installFetchCapture(): void {
   }
   const original = globalThis.fetch;
   const patched = (async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-    const description = describeFetch(input, init);
-    if (/\/symbolicate$/.test(description.request.url)) {
+    const request = typeof Request !== 'undefined' && input instanceof Request ? input : null;
+    const url = request?.url ?? String(input);
+    const collectors = [...fetchCollectors].filter(([, collector]) => !collector.excluded?.(url));
+    if (!collectors.length || /\/symbolicate$/.test(url)) {
       return Reflect.apply(original, globalThis, [input, init]);
     }
+    const description = describeFetch(url, request, init);
     const capture: FetchCapture = {
       started: Date.now(),
       request: description.request,
       requestBody: description.requestBody,
-      collectors: [...fetchCollectors.entries()],
+      collectors,
     };
     const invocationContext = {
       onRequest: (xhrRequest: XhrRequestMetadata) => {
@@ -289,12 +291,13 @@ function installFetchCapture(): void {
 }
 
 /** Records global fetch, including Expo's native fetch that bypasses XMLHttpRequest. */
-export function startFetch(emit: FetchEmit): () => void {
+export function startFetch(emit: FetchEmit, excluded?: (url: string) => boolean): () => void {
   const owner = Symbol('network-fetch');
-  fetchCollectors.set(owner, emit);
+  const collector = { emit, excluded };
+  fetchCollectors.set(owner, collector);
   installFetchCapture();
   const stop = () => {
-    if (fetchCollectors.get(owner) === emit) {
+    if (fetchCollectors.get(owner) === collector) {
       fetchCollectors.delete(owner);
     }
     activeReleases.delete(stop);

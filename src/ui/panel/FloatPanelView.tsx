@@ -195,22 +195,23 @@ export function FloatPanelView({ features, panelOpen, panelTarget, panelRequest,
   // Feature subscription → re-render on data changes
   const [, setTick] = useState(0);
   useEffect(() => {
-    let frame: number | null = null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const scheduleRefresh = () => {
-      if (frame !== null) return;
-      frame = requestAnimationFrame(() => {
-        frame = null;
+      if (timer !== undefined) return;
+      timer = setTimeout(() => {
+        timer = undefined;
         setTick((tick) => tick + 1);
-      });
+      }, panelOpen ? 250 : 0);
     };
     const unsubs = features
+      .filter(feature => panelOpen || feature.badge)
       .map((f) => f.subscribe?.(scheduleRefresh))
       .filter((u): u is () => void => typeof u === 'function');
     return () => {
       unsubs.forEach((u) => u());
-      if (frame !== null) cancelAnimationFrame(frame);
+      clearTimeout(timer);
     };
-  }, [features]);
+  }, [features, panelOpen]);
 
   // Badge (first feature that returns one)
   const envBadge = features.map((f) => f.badge?.()).find((b) => b != null) ?? null;
@@ -224,12 +225,12 @@ export function FloatPanelView({ features, panelOpen, panelTarget, panelRequest,
       : feature.label;
   };
 
-  const railItems: RailItem[] = features.map((f) => {
+  const railItems: RailItem[] = panelOpen ? features.map((f) => {
     const b = f.badge?.();
     return { id: f.name, label: featureLabel(f), dotColor: b?.color ?? null, count: snapshotCount(f), disabled: !!f.action && !tabs.includes(f) && (!f.onSelect || f.status.phase === 'initializing') };
-  });
+  }) : [];
 
-  const panelConnectionStatus = buildPanelConnectionStatus(features);
+  const panelConnectionStatus = panelOpen ? buildPanelConnectionStatus(features) : undefined;
 
   const handleClearAll = useCallback(() => {
     clearAllWithFilterReset(dispatchFilters, onClearAll);
@@ -238,14 +239,14 @@ export function FloatPanelView({ features, panelOpen, panelTarget, panelRequest,
   // Active feature + summary
   let activeSnapshot: unknown;
   let snapshotIssue: { path: string; message: string } | undefined;
-  try { activeSnapshot = activeFeature?.getSnapshot(); }
+  try { if (panelOpen) activeSnapshot = activeFeature?.getSnapshot(); }
   catch (error) {
     snapshotIssue = { path: `${activeFeature?.name}.snapshot`, message: error instanceof Error ? error.message : String(error) };
   }
-  const activeSummary = activeFeature && !activeFeature.action && !snapshotIssue ? buildFeatureSummary(activeFeature, activeSnapshot) : null;
+  const activeSummary = panelOpen && activeFeature && !activeFeature.action && !snapshotIssue ? buildFeatureSummary(activeFeature, activeSnapshot) : null;
 
   // Filtered snapshot — reuse activeSnapshot to avoid double getSnapshot()
-  const filteredSnapshot = activeFeature && !snapshotIssue
+  const filteredSnapshot = panelOpen && activeFeature && !snapshotIssue
     ? filterFeatureSnapshot(activeFeature, activeSnapshot, searchQuery, filterBad ? 'bad' : 'all')
     : null;
 
@@ -278,8 +279,8 @@ export function FloatPanelView({ features, panelOpen, panelTarget, panelRequest,
             onDismissStart={onClearPanelTarget}
             onClose={onClosePanel}
             onClearAll={handleClearAll}
-            syncLabel={panelConnectionStatus.label}
-            syncColor={panelConnectionStatus.color}
+            syncLabel={panelConnectionStatus?.label}
+            syncColor={panelConnectionStatus?.color}
           >
             <View style={styles.body}>
               <FeatureRail items={railItems} activeIndex={activeFeature ? features.indexOf(activeFeature) : -1} onSelectTab={(index) => {

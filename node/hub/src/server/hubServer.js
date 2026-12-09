@@ -2,21 +2,22 @@
 
 const http = require('http');
 const { URL } = require('url');
-const os = require('os');
 const path = require('path');
-const { API_PREFIX, DEFAULT_PORT, HUB_NAME, HUB_VERSION } = require('../protocol/constants');
+const { API_PREFIX, DEFAULT_PORT, DEFAULT_DATA_DIR, HUB_NAME, HUB_VERSION } = require('../protocol/constants');
 const { HubStore } = require('../storage/hubStore');
 const { sendJson, sendError } = require('./httpUtils');
 const routes = require('./routes');
 const { createConsoleHandler } = require('../console');
 
 function createHubServer(options = {}) {
-  const dataDir = options.dataDir || path.join(process.cwd(), '.debug-toolkit', 'hub');
+  const dataDir = options.dataDir || path.join(process.cwd(), ...DEFAULT_DATA_DIR);
   const bindAddress = options.bindAddress || '127.0.0.1';
   const port = options.port ?? DEFAULT_PORT;
   const configuredAdvertiseUrl = options.advertiseUrl;
 
   const hub = new HubStore(dataDir);
+  const streams = new Set();
+  let stopping;
   const handleConsole = createConsoleHandler({ locale: options.locale });
 
   const server = http.createServer(async (req, res) => {
@@ -31,6 +32,10 @@ function createHubServer(options = {}) {
     if (method === 'OPTIONS') { res.writeHead(204); res.end(); return; }
 
     try {
+      if (stopping) {
+        res.setHeader('connection', 'close');
+        return sendError(res, 'HUB_NOT_READY', 'Hub is stopping');
+      }
       // Web Console
       if (handleConsole(req, res, url, method)) return;
 
@@ -74,15 +79,20 @@ function createHubServer(options = {}) {
       if (action === 'events' && method === 'GET') return routes.handleQueryEvents(req, res, hub, appId, sessionId);
       if (action === 'heartbeat' && method === 'POST') return await routes.handleHeartbeat(req, res, hub, appId, sessionId);
       if (action === 'context' && method === 'GET') return routes.handleContext(req, res, hub, appId, sessionId);
-      if (action === 'stream' && method === 'GET') return routes.handleStream(req, res, hub, appId, sessionId);
+      if (action === 'stream' && method === 'GET') return routes.handleStream(req, res, hub, appId, sessionId, streams);
       if (action.startsWith('entries/') && entryId && method === 'GET') {
         return routes.handleInspect(req, res, hub, appId, sessionId, entryId);
       }
 
       sendJson(res, 404, { ok: false, error: { code: 'NOT_FOUND', message: 'Not found' } });
     } catch (error) {
-      if (!res.headersSent) {
-        sendError(res, 'INTERNAL_ERROR', error.message || 'Internal server error');
+      if (!res.headersSent && !res.destroyed) {
+        if (error.code === 'ERR_SQLITE_ERROR' && error.errcode === 13) {
+          return sendError(res, 'STORAGE_FULL', error.message, { code: error.code, errcode: error.errcode });
+        }
+        const code = error.statusCode === 413 ? 'PAYLOAD_TOO_LARGE'
+          : error.statusCode === 400 ? 'INVALID_ARGUMENT' : 'INTERNAL_ERROR';
+        sendError(res, code, error.message || 'Internal server error');
       }
     }
   });
@@ -104,10 +114,15 @@ function createHubServer(options = {}) {
   }
 
   function stop() {
-    hub.close();
-    return new Promise((resolve) => {
-      server.close(resolve);
+    if (stopping) return stopping;
+    stopping = new Promise((resolve, reject) => {
+      server.close(() => {
+        try { hub.close(); resolve(); }
+        catch (error) { reject(error); }
+      });
     });
+    for (const destroy of streams) destroy();
+    return stopping;
   }
 
   return { server, hub, start, stop };

@@ -111,7 +111,7 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
   const BASE = window.location.origin;
   const PAGE_SIZE = 200;
   const LIST_POLL_MS = 3000;
-  const state = { appId: '', sessions: [], sessionId: null, session: null, eventBuckets: new Map(), selectedType: '', selectedCategory: '', failedOnly: false, channelMinLevel: 'info', search: '', page: 1, stream: null, streamStatus: 'paused', maxSequence: 0, pendingLiveUpdates: 0, didAutoOpen: false, listPollTimer: null, sessionsLoaded: false, loadedAppId: null };
+  const state = { appId: '', sessions: [], sessionId: null, session: null, eventBuckets: new Map(), selectedType: '', selectedCategory: '', failedOnly: false, channelMinLevel: 'info', search: '', page: 1, stream: null, streamStatus: 'paused', streamGeneration: 0, maxSequence: 0, pendingLiveUpdates: 0, didAutoOpen: false, listPollTimer: null, sessionsLoaded: false, loadedAppId: null };
   const EVENT_WINDOW = 1000;
   const VEHICLE_MODULES = { '4G': 'AppLog', BLE: 'AppBleLog', ECU: 'TFTLog' };
   const $ = selector => document.querySelector(selector);
@@ -124,7 +124,7 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
   function stringify(value) { try { return JSON.stringify(value, null, 2); } catch { return String(value); } }
   function formatJson(value) { if (typeof value === 'string') { try { return JSON.stringify(JSON.parse(value), null, 2); } catch { return value; } } if (value === undefined) return ''; return stringify(value); }
   function highlightJson(text) { return esc(text).replace(/("(?:\\u[a-fA-F0-9]{4}|\\[^u]|[^\\"])*"(?:\s*:)?|\b(?:true|false|null)\b|-?\d+(?:\.\d+)?(?:[eE][+\-]?\d+)?)/g, match => { let cls = 'json-number'; if (match[0] === '"') cls = /:\s*$/.test(match) ? 'json-key' : 'json-string'; else if (match === 'true' || match === 'false') cls = 'json-boolean'; else if (match === 'null') cls = 'json-null'; return '<span class="' + cls + '">' + match + '</span>'; }); }
-  function api(path) { return fetch(BASE + path, { cache: 'no-store' }).then(async response => { const body = await response.json().catch(() => null); if (!response.ok) throw new Error(body?.error?.message || response.statusText); return body; }); }
+  function api(path, signal) { return fetch(BASE + path, { cache: 'no-store', signal }).then(async response => { const body = await response.json().catch(() => null); if (!response.ok) throw Object.assign(new Error(body?.error?.message || response.statusText), { status: response.status }); return body; }); }
   function formatTime(value) { if (!value) return '-'; const date = new Date(value); return Number.isNaN(date.getTime()) ? '-' : date.toLocaleString(LOCALE, { hour12: false }); }
   function formatTimeShort(value) { if (!value) return ''; const date = new Date(value); return Number.isNaN(date.getTime()) ? '' : date.toLocaleTimeString(LOCALE, { hour12: false }); }
   function formatAge(value) { const ms = Date.now() - new Date(value).getTime(); if (!Number.isFinite(ms)) return ''; const seconds = Math.max(0, Math.floor(ms / 1000)); if (seconds < 60) return t('web.secondsAgo', { count: seconds }); if (seconds < 3600) return t('web.minutesAgo', { count: Math.floor(seconds / 60) }); if (seconds < 86400) return t('web.hoursAgo', { count: Math.floor(seconds / 3600) }); return t('web.daysAgo', { count: Math.floor(seconds / 86400) }); }
@@ -132,7 +132,7 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
   function writeHash(appId, sessionId) { const next = appId ? '#/' + encodeURIComponent(appId) + (sessionId ? '/' + encodeURIComponent(sessionId) : '') : '#/'; if (location.hash !== next) history.replaceState(null, '', next); }
   function sessionStatus(session) { if (session.syncState === 'paused') return { label: t('web.pausedStatus'), cls: 'paused' }; if (session.connectionState === 'active') return { label: t('web.online'), cls: 'live' }; return { label: t('web.offline'), cls: 'offline' }; }
   function formatBytes(bytes) { if (bytes < 1024) return bytes + ' B'; if (bytes < 1048576) return (bytes / 1024).toFixed(1) + ' KB'; if (bytes < 1073741824) return (bytes / 1048576).toFixed(1) + ' MB'; return (bytes / 1073741824).toFixed(2) + ' GB'; }
-  function isChannelType(type) { return /^channel\.[A-Za-z0-9_-]{1,40}$/.test(type || ''); }
+  function isChannelType(type) { return channelDescriptors().some(channel => channel.id === type); }
   function channelDescriptors() { return Array.isArray(state.session?.device?.logChannels) ? state.session.device.logChannels : []; }
   function typeLabel(type) { const channel = channelDescriptors().find(item => item.id === type); if (channel) return channel.title; const entry = state.eventBuckets.get(type)?.find(event => typeof event.data?.channelTitle === 'string'); if (entry) return entry.data.channelTitle; const key = type ? 'web.type.' + type : ''; return type && (DICTIONARIES[LOCALE]?.[key] || DICTIONARIES.en?.[key]) ? t(key) : (type ? type.charAt(0).toUpperCase() + type.slice(1) : t('web.unknown')); }
   function typeClass(type) { return String(type || 'unknown').replace(/[^a-z0-9_-]/gi, '_').toLowerCase(); }
@@ -399,11 +399,9 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
     const moduleCell = columns ? '' : '<span class="channel-muted">' + esc(category) + '</span>';
     const moduleIndex = columns?.indexOf(category);
     const col = moduleIndex === undefined ? 3 : moduleIndex < 0 ? '2 / -1' : moduleIndex + 2;
-    const raw = esc(message);
-    const copy = '<button type="button" class="btn channel-copy" data-copy-kind="channel-message" data-copy-sequence="' + event.sequence + '">' + esc(t('common.copy')) + '</button>';
     const previewHtml = '<span class="channel-preview">' + esc(preview) + '</span>';
     const content = /[\r\n]/.test(message)
-      ? '<details class="channel-details"><summary>' + previewHtml + '</summary><div class="channel-raw">' + copy + '<pre class="channel-body">' + raw + '</pre></div></details>'
+      ? '<details class="channel-details"><summary>' + previewHtml + '</summary></details>'
       : previewHtml;
     return '<article class="channel-entry' + (channelLevel(event.data, vehicle) === 'error' ? ' channel-error' : '') + '" id="entry-' + event.sequence + '">'
       + timeCell + moduleCell + '<div class="channel-cell" style="grid-column:' + col + '">' + content + folded + truncated + '</div></article>';
@@ -426,26 +424,77 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
       if (data.duration != null) durationHtml = '<div class="log-duration' + (Number(data.duration) >= 1000 ? ' slow' : '') + '">' + esc(data.duration) + 'ms</div>';
       copyKind = (data.response && data.response.data != null) || data.error ? 'response' : 'url';
     }
-    return '<article class="log-entry' + (failed ? ' is-failed' : '') + '" id="entry-' + event.sequence + '"><div class="log-row">' + typeHtml + '<div class="log-summary-col"><div class="log-summary">' + esc(summary(event)) + '</div><div class="log-timestamp">' + esc(meta) + '</div></div><div class="log-status">' + badge + '</div>' + durationHtml + '<div class="log-copy"><button type="button" class="copy-btn" data-copy-kind="' + copyKind + '" data-copy-sequence="' + event.sequence + '" title="' + esc(t('common.copy')) + '">⧉</button></div><button type="button" class="log-expand" aria-expanded="false" aria-controls="detail-' + event.sequence + '" aria-label="' + esc(t('web.toggleDetails')) + '">›</button></div><div class="log-detail" id="detail-' + event.sequence + '"><div class="log-detail-inner">' + renderEventDetails(event) + '</div></div></article>';
+    return '<article class="log-entry' + (failed ? ' is-failed' : '') + '" id="entry-' + event.sequence + '"><div class="log-row">' + typeHtml + '<div class="log-summary-col"><div class="log-summary">' + esc(summary(event)) + '</div><div class="log-timestamp">' + esc(meta) + '</div></div><div class="log-status">' + badge + '</div>' + durationHtml + '<div class="log-copy"><button type="button" class="copy-btn" data-copy-kind="' + copyKind + '" data-copy-sequence="' + event.sequence + '" title="' + esc(t('common.copy')) + '">⧉</button></div><button type="button" class="log-expand" aria-expanded="false" aria-controls="detail-' + event.sequence + '" aria-label="' + esc(t('web.toggleDetails')) + '">›</button></div><div class="log-detail" id="detail-' + event.sequence + '"><div class="log-detail-inner"></div></div></article>';
   }
   function bindLogEntry(entry) {
     const toggle = entry.querySelector('.log-expand');
+    const item = () => windowEvents().find(value => 'entry-' + value.sequence === entry.id);
     entry.querySelector('.log-row')?.addEventListener('click', event => {
       if (event.target.closest('[data-copy-kind]')) return;
-      toggle.setAttribute('aria-expanded', String(entry.classList.toggle('expanded')));
+      const expanded = entry.classList.toggle('expanded');
+      toggle.setAttribute('aria-expanded', String(expanded));
+      if (expanded) {
+        const detail = entry.querySelector('.log-detail-inner');
+        if (!detail.firstChild) detail.innerHTML = renderEventDetails(item());
+      }
     });
-    entry.querySelectorAll('[data-copy-kind]').forEach(button => button.addEventListener('click', event => {
+    const channelDetails = entry.querySelector('.channel-details');
+    channelDetails?.addEventListener('toggle', () => {
+      if (!channelDetails.open || channelDetails.querySelector('.channel-raw')) return;
+      const event = item();
+      if (!event) return;
+      channelDetails.insertAdjacentHTML('beforeend', '<div class="channel-raw"><button type="button" class="btn channel-copy" data-copy-kind="channel-message">' + esc(t('common.copy')) + '</button><pre class="channel-body">' + esc(event.data?.message || '') + '</pre></div>');
+    });
+    entry.addEventListener('click', event => {
+      const button = event.target.closest('[data-copy-kind]');
+      if (!button) return;
       event.preventDefault();
-      event.stopPropagation();
-      const item = windowEvents().find(value => String(value.sequence) === button.dataset.copySequence);
-      copyText(copyPayload(item, button.dataset.copyKind));
-    }));
+      copyText(copyPayload(item(), button.dataset.copyKind));
+    });
   }
   function updateLiveUpdateButton() { const button = $('#liveUpdateButton'); if (!button) return; button.hidden = state.pendingLiveUpdates === 0; button.textContent = t(state.pendingLiveUpdates === 1 ? 'web.newLogsSingular' : 'web.newLogsPlural', { count: state.pendingLiveUpdates }); }
-  function updateLiveCounters() { const counts = countsByType(); const total = Object.values(counts).reduce((a, b) => a + b, 0); const filtered = channelDisplayRows(filteredEvents()); const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE)); const start = (state.page - 1) * PAGE_SIZE; const entries = $('#entryCount'); if (entries) entries.textContent = total; app.querySelectorAll('.tab').forEach(tab => { const count = tab.querySelector('.count'); if (count) count.textContent = tab.dataset.type ? (counts[tab.dataset.type] || 0) : total; }); const range = $('#pagerRange'); if (range) range.textContent = t('web.pageRange', { start: filtered.length ? start + 1 : 0, end: Math.min(start + PAGE_SIZE, filtered.length), total: filtered.length }); const page = $('#pagerPage'); if (page) page.textContent = t('web.page', { current: state.page, total: pages }); const previous = $('#previousPage'); if (previous) { previous.disabled = state.page <= 1; previous.dataset.page = state.page - 1; } const next = $('#nextPage'); if (next) { next.disabled = state.page >= pages; next.dataset.page = state.page + 1; } }
-  function refreshLogList() {
+  function updateLiveCounters() {
+    const counts = countsByType();
+    const tabs = $('.tabs');
+    if (tabs) {
+      const types = new Set([...Object.keys(counts), ...channelDescriptors().map(channel => channel.id)]);
+      for (const tab of tabs.querySelectorAll('[data-type]')) {
+        const type = tab.dataset.type;
+        if (type && !types.delete(type) && type !== state.selectedType) tab.remove();
+      }
+      for (const type of [...types].sort()) {
+        tabs.insertAdjacentHTML('beforeend', '<button class="tab" data-type="' + esc(type) + '">' +
+          esc(typeLabel(type)) + '<span class="count"></span></button>');
+      }
+    }
+    const total = Object.values(counts).reduce((a, b) => a + b, 0);
+    const filtered = channelDisplayRows(filteredEvents());
+    const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+    const start = (state.page - 1) * PAGE_SIZE;
+    const entries = $('#entryCount');
+    if (entries) entries.textContent = total;
+    app.querySelectorAll('.tab').forEach(tab => {
+      const count = tab.querySelector('.count');
+      if (count) count.textContent = tab.dataset.type ? (counts[tab.dataset.type] || 0) : total;
+    });
+    const range = $('#pagerRange');
+    if (range) range.textContent = t('web.pageRange', {
+      start: filtered.length ? start + 1 : 0, end: Math.min(start + PAGE_SIZE, filtered.length), total: filtered.length,
+    });
+    const page = $('#pagerPage');
+    if (page) page.textContent = t('web.page', { current: state.page, total: pages });
+    const previous = $('#previousPage');
+    if (previous) { previous.disabled = state.page <= 1; previous.dataset.page = state.page - 1; }
+    const next = $('#nextPage');
+    if (next) { next.disabled = state.page >= pages; next.dataset.page = state.page + 1; }
+  }
+  function refreshLogList(preserveScroll = false) {
     const mount = $('#logMount');
     if (!mount) return;
+    const anchor = preserveScroll && window.scrollY > 0
+      ? [...mount.querySelectorAll('article')].find(row => row.getBoundingClientRect().top >= 56)
+      : null;
+    const anchorTop = anchor?.getBoundingClientRect().top;
     const expanded = new Map();
     mount.querySelectorAll('.log-entry.expanded').forEach(entry => {
       expanded.set(entry.id, Array.from(entry.querySelectorAll('details'), detail => detail.open));
@@ -498,13 +547,17 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
         if (!openDetails) return;
         entry.classList.add('expanded');
         entry.querySelector('.log-expand').setAttribute('aria-expanded', 'true');
+        entry.querySelector('.log-detail-inner').innerHTML = renderEventDetails(visible.find(event => 'entry-' + event.sequence === entry.id));
         entry.querySelectorAll('details').forEach((detail, index) => { detail.open = openDetails[index] === true; });
       });
+    }
+    if (anchor) {
+      const replacement = $('#' + anchor.id);
+      if (replacement) window.scrollBy(0, replacement.getBoundingClientRect().top - anchorTop);
     }
     updateChannelControls();
     updateLiveCounters();
   }
-  function insertVisibleLiveRow(event) { if (state.page !== 1) return false; const visible = filteredEvents().slice(0, PAGE_SIZE); const position = visible.findIndex(value => value.sequence === event.sequence); if (position < 0) return false; const mount = $('#logMount'); if (!mount) return false; let list = mount.querySelector('.log-list'); if (!list) { mount.innerHTML = '<div class="log-list"></div>'; list = mount.querySelector('.log-list'); } list.insertAdjacentHTML('beforeend', renderLogEntry(event)); const entry = $('#entry-' + event.sequence); const next = visible[position + 1]; list.insertBefore(entry, next ? $('#entry-' + next.sequence) : null); bindLogEntry(entry); if (entry.getBoundingClientRect().top < 0) window.scrollBy(0, entry.offsetHeight); while (list.children.length > visible.length) list.lastElementChild.remove(); return true; }
   function retainEvent(event) {
     const key = isChannelType(event.type) ? event.type : '';
     let bucket = state.eventBuckets.get(key);
@@ -512,39 +565,29 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
     bucket.push(event);
     return bucket.length > EVENT_WINDOW ? bucket.shift() : null;
   }
+
   function appendLiveEvent(event) {
     const evicted = retainEvent(event);
     state.maxSequence = event.sequence;
+    const matches = matchesEventFilters(event);
     if (state.selectedType === 'channel.vehicle') {
-      const paused = state.streamStatus === 'paused';
-      const matches = matchesEventFilters(event);
-      if ((state.page !== 1 || paused) && matches) state.pendingLiveUpdates += 1;
-      if (!paused && (matches || (evicted && matchesEventFilters(evicted)))) {
-        refreshLogList();
-      } else {
-        updateChannelControls();
-        updateLiveCounters();
-      }
-      updateLiveUpdateButton();
-      return;
+      if (matches && (state.page !== 1 || state.streamStatus === 'paused')) state.pendingLiveUpdates++;
+    } else if (state.page !== 1 || !matches) {
+      state.pendingLiveUpdates++;
     }
-    if (event.type === state.selectedType && isChannelType(event.type) && channelFoldAvailable()) {
-      refreshLogList();
-      if (state.page !== 1 || !$('#entry-' + event.sequence)) state.pendingLiveUpdates += 1;
-      updateLiveUpdateButton();
-      return;
-    }
-    const previousCategory = state.selectedCategory;
-    updateChannelCategories();
-    if (state.selectedCategory !== previousCategory || (evicted && $('#entry-' + evicted.sequence)) ||
-      (evicted && state.page > 1 && filteredEvents().length <= (state.page - 1) * PAGE_SIZE)) {
-      refreshLogList();
-      if (state.page !== 1 || !$('#entry-' + event.sequence)) state.pendingLiveUpdates += 1;
+    state.refreshLiveRows ||= state.selectedType !== 'channel.vehicle' || matches
+      || Boolean(evicted && matchesEventFilters(evicted));
+    if (state.liveFrame != null || state.streamStatus === 'paused') return;
+    state.liveFrame = requestAnimationFrame(renderLiveRows);
+  }
+
+  function renderLiveRows() {
+    state.liveFrame = null;
+    if (state.refreshLiveRows) {
+      updateChannelCategories();
+      refreshLogList(true);
+      state.refreshLiveRows = false;
     } else {
-      if (!insertVisibleLiveRow(event)) {
-        state.pendingLiveUpdates += 1;
-        if (event.type === state.selectedType && !$('#logMount').querySelector('.log-list')) refreshLogList();
-      }
       updateChannelControls();
       updateLiveCounters();
     }
@@ -702,16 +745,18 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
     }
     bindChannelControls();
     $('#backButton').addEventListener('click', renderList);
-    app.querySelectorAll('.tab').forEach(tab => tab.addEventListener('click', () => {
+    $('.tabs').addEventListener('click', event => {
+      const tab = event.target.closest('.tab');
+      if (!tab) return;
       state.selectedType = tab.dataset.type || '';
       state.selectedCategory = '';
       state.page = 1;
       app.querySelectorAll('.tab').forEach(node => node.classList.toggle('active', node === tab));
       updateControls();
-    }));
+    });
     $('#searchInput').addEventListener('input', event => { state.search = event.target.value; state.page = 1; refreshLogList(); });
     $('#failedToggle').addEventListener('click', () => { state.failedOnly = !state.failedOnly; state.page = 1; $('#failedToggle .toggle').classList.toggle('on', state.failedOnly); $('#failedToggle').setAttribute('aria-pressed', state.failedOnly ? 'true' : 'false'); refreshLogList(); });
-    $('#liveButton').addEventListener('click', () => { if (state.stream) closeStream(); else startStream(); });
+    $('#liveButton').addEventListener('click', () => { if (state.streamStatus !== 'paused') { closeStream(); refreshLogList(); updateLiveUpdateButton(); } else startStream(); });
     $('#liveUpdateButton').addEventListener('click', () => { state.pendingLiveUpdates = 0; state.page = 1; refreshLogList(); updateLiveUpdateButton(); });
     app.querySelectorAll('[data-page]').forEach(button => button.addEventListener('click', () => { state.page = Number(button.dataset.page); refreshLogList(); }));
     updateLiveButton();
@@ -719,7 +764,7 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
   }
 
   function downloadChannelLogs(content, extension, type, sessionId, filename) {
-    const blob = new Blob([content], {type: extension === 'json' ? 'application/json' : 'text/plain;charset=utf-8'});
+    const blob = new Blob(Array.isArray(content) ? content : [content], {type: extension === 'json' ? 'application/json' : 'text/plain;charset=utf-8'});
     const url = URL.createObjectURL(blob), link = document.createElement('a');
     link.href = url;
     link.download = filename || (type || 'channels') + '-' + sessionId + '.' + extension;
@@ -742,17 +787,29 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
 
   async function exportChannelLogs() {
     const appId = state.appId, sessionId = state.sessionId, type = state.selectedType;
+    const channels = new Set(channelDescriptors().map(channel => channel.id));
     const button = $('#channelRawExport'); if (button) button.disabled = true;
     try {
-      const events = []; let cursor = 0; let through;
+      const parts = [];
+      let cursor = 0, through, bytes = 0, truncated = false;
+      const maxBytes = 64 * 1024 * 1024;
+      const path = '/api/v1/apps/' + encodeURIComponent(appId) + '/sessions/' + encodeURIComponent(sessionId) + '/events?limit=200';
       do {
-        const result = await api('/api/v1/apps/' + encodeURIComponent(appId) + '/sessions/' + encodeURIComponent(sessionId) + '/events?limit=500&sinceSequence=' + cursor + (isChannelType(type) ? '&type=' + encodeURIComponent(type) : ''));
+        const result = await api(path + '&sinceSequence=' + cursor + (channels.has(type) ? '&type=' + encodeURIComponent(type) : '')
+          + (through == null ? '' : '&through=' + through));
         through ??= result.ackThrough;
-        events.push(...(result.events || []).filter(event => event.sequence <= through && isChannelType(event.type)));
+        const lines = result.events.filter(event => channels.has(event.type)).map(event => JSON.stringify(event));
+        if (lines.length) {
+          const part = new Blob([(parts.length ? ',' : '') + lines.join(',')]);
+          if (bytes + part.size > maxBytes) { truncated = true; break; }
+          parts.push(part);
+          bytes += part.size;
+        }
         if (!result.hasMore || !result.nextSequence || result.nextSequence <= cursor) break;
         cursor = result.nextSequence;
       } while (cursor < through);
-      downloadChannelLogs(JSON.stringify({sessionId, throughSequence:through, retainedOnly:true, events}, null, 2), 'json', type, sessionId);
+      const header = JSON.stringify({ sessionId, throughSequence: through, retainedOnly: true, truncated, maxEventBytes: maxBytes });
+      downloadChannelLogs([header.slice(0, -1) + ',"events":[', ...parts, ']}'], 'json', type, sessionId);
     } catch (error) { showToast(t('web.failedLoadLogs', {error:error.message})); }
     finally { if (button) button.disabled = false; }
   }
@@ -771,26 +828,13 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
     const channels = channelDescriptors();
     const current = () => state.eventBuckets === buckets && state.sessionId === sessionId && state.appId === appId;
     try {
-      const windows = await Promise.all([
-        api(path + '/events?window=ordinary&limit=1000'),
-        ...channels.map(channel => api(path + '/events?type=' + encodeURIComponent(channel.id) + '&order=desc&limit=1000')),
-      ]);
+      const ordinary = await api(path + '/events?window=ordinary&limit=1000');
       if (!current()) return;
-      const through = Math.min(...windows.map(result => result.ackThrough));
-      for (const { events } of windows) for (const event of events) {
-        if (event.sequence <= through) retainEvent(event);
-      }
-      // Older sessions may have channel events without descriptors.
-      if (!channels.length && through) {
-        let cursor = Math.max(0, through - EVENT_WINDOW);
-        while (cursor < through) {
-          const page = await api(path + '/events?limit=200&sinceSequence=' + cursor);
-          if (!current()) return;
-          for (const event of page.events) if (event.sequence <= through && isChannelType(event.type)) retainEvent(event);
-          if (!page.hasMore || page.nextSequence <= cursor) break;
-          cursor = page.nextSequence;
-        }
-      }
+      const through = ordinary.ackThrough;
+      const windows = await Promise.all(channels.map(channel => api(path + '/events?type='
+        + encodeURIComponent(channel.id) + '&order=desc&limit=1000&through=' + through)));
+      if (!current()) return;
+      for (const { events } of [ordinary, ...windows]) for (const event of events) retainEvent(event);
       state.maxSequence = through;
       renderDetail();
       startStream();
@@ -800,82 +844,81 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
   function updateLiveButton() {
     const button = $('#liveButton');
     if (!button) return;
-    const active = Boolean(state.stream);
+    const active = state.streamStatus !== 'paused';
     button.classList.toggle('on', state.streamStatus === 'live');
     button.setAttribute('aria-pressed', String(active));
     button.title = t(active ? 'web.pauseLive' : 'web.resumeLive');
     button.textContent = t('web.' + state.streamStatus);
   }
   function startStream() {
-    if (!state.appId || !state.sessionId || state.stream) return;
+    if (!state.appId || !state.sessionId || state.streamStatus !== 'paused') return;
     const path = '/api/v1/apps/' + encodeURIComponent(state.appId) + '/sessions/' + encodeURIComponent(state.sessionId);
-    const stream = new EventSource(BASE + path + '/stream?sinceSequence=' + state.maxSequence);
-    state.stream = stream;
-    state.streamStatus = 'reconnecting';
-    updateLiveButton();
-    let generation = 0;
-    let pending = [];
-    stream.addEventListener('event', message => {
-      if (state.stream !== stream) return;
-      let event;
-      try { event = JSON.parse(message.data); } catch { return; }
-      if (event.sequence <= state.maxSequence) return;
-      if (pending) pending.push(event);
-      else appendLiveEvent(event);
-    });
-    stream.onerror = () => {
-      if (state.stream !== stream) return;
-      generation += 1;
-      pending = [];
-      state.streamStatus = 'reconnecting';
-      updateLiveButton();
-    };
-    stream.onopen = () => {
-      pending ??= [];
-      const attempt = ++generation;
-      const current = () => state.stream === stream && generation === attempt;
-      const catchUp = async () => {
-        let added = 0;
-        let matched = 0;
-        const ingest = event => {
-          retainEvent(event);
-          state.maxSequence = event.sequence;
-          added += 1;
-          if (state.selectedType !== 'channel.vehicle' || matchesEventFilters(event)) matched += 1;
-        };
-        let through;
+    const generation = ++state.streamGeneration;
+    const current = () => generation === state.streamGeneration;
+    let attempt = 0;
+    function connect() {
+      if (!current()) return;
+      state.streamRetry = null;
+      const stream = new EventSource(BASE + path + '/stream?sinceSequence=' + state.maxSequence);
+      state.stream = stream;
+
+      async function reconnect() {
+        if (state.stream !== stream) return;
+        stream.close();
+        state.stream = null;
+        state.streamStatus = 'reconnecting';
+        updateLiveButton();
+        const probe = new AbortController();
+        state.streamProbe = probe;
         try {
-          do {
-            const page = await api(path + '/events?limit=200&sinceSequence=' + state.maxSequence);
-            if (!current()) return;
-            through ??= page.ackThrough;
-            for (const event of page.events) ingest(event);
-            if (!page.hasMore || !page.events.length) break;
-          } while (state.maxSequence < through);
-          for (const event of pending || []) if (event.sequence > state.maxSequence) ingest(event);
-          pending = null;
-          state.streamStatus = 'live';
-          updateLiveButton();
+          await api(path + '/events?limit=1', probe.signal);
         } catch (error) {
-          if (current()) {
+          if (current() && error.status === 404) {
+            closeStream();
             showToast(t('web.failedLoadLogs', { error: error.message }));
-            setTimeout(() => { if (current()) void catchUp(); }, LIST_POLL_MS);
+            return;
           }
         } finally {
-          if (state.stream === stream && added) {
-            if (state.page !== 1) state.pendingLiveUpdates += matched;
-            updateChannelCategories();
-            refreshLogList();
-            updateLiveUpdateButton();
-          }
+          if (state.streamProbe === probe) state.streamProbe = null;
         }
+        if (current()) state.streamRetry = setTimeout(connect, Math.min(500 * 2 ** attempt++, 10000));
+      }
+
+      stream.onopen = () => {
+        if (state.stream !== stream) return;
+        state.streamStatus = 'live';
+        updateLiveButton();
       };
-      return catchUp();
-    };
+      stream.onerror = reconnect;
+      stream.addEventListener('events', message => {
+        if (state.stream !== stream) return;
+        let events;
+        try { events = JSON.parse(message.data); } catch { return void reconnect(); }
+        if (!Array.isArray(events) || !events.length) return void reconnect();
+        for (const event of events) {
+          if (event?.sequence <= state.maxSequence) continue;
+          if (event?.sequence !== state.maxSequence + 1) return void reconnect();
+          appendLiveEvent(event);
+        }
+        attempt = 0;
+      });
+    }
+    state.streamStatus = 'reconnecting';
+    updateLiveButton();
+    connect();
   }
 
   function closeStream() {
-    if (state.stream) { state.stream.close(); state.stream = null; }
+    state.streamGeneration++;
+    state.stream?.close();
+    state.stream = null;
+    state.streamProbe?.abort();
+    state.streamProbe = null;
+    clearTimeout(state.streamRetry);
+    state.streamRetry = null;
+    if (state.liveFrame != null) cancelAnimationFrame(state.liveFrame);
+    state.liveFrame = null;
+    state.refreshLiveRows = false;
     state.streamStatus = 'paused';
     updateLiveButton();
   }
@@ -896,9 +939,9 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
     try { const ready = await api('/ready'); $('#hubVersion').textContent = ready.version ? 'v' + ready.version : ''; $('#storageText').textContent = ready.storage ? formatBytes(ready.storage.usedBytes) + ' / ' + formatBytes(ready.storage.limitBytes) : ''; $('#pulseDot').classList.remove('off'); const apps = ready.apps || []; const select = $('#appSelect'); const hash = readHash(); const selected = hash.appId && apps.includes(hash.appId) ? hash.appId : apps.includes(state.appId) ? state.appId : apps[0] || ''; state.appId = selected; const optionValues = apps.length ? apps : ['']; const currentValues = [...select.options].map(option => option.value); if (currentValues.join('\0') !== optionValues.join('\0') || select.value !== selected) select.innerHTML = apps.length ? apps.map(appId => '<option value="' + esc(appId) + '" ' + (appId === selected ? 'selected' : '') + '>' + esc(appId) + '</option>').join('') : '<option value="">' + esc(t('web.noAppsOption')) + '</option>'; await loadSessions(preserveView); } catch (error) { state.sessionsLoaded = false; $('#pulseDot').classList.add('off'); app.innerHTML = '<div class="empty" style="color:var(--red)">' + esc(t('web.connectionFailed', { error: error.message })) + '</div>'; scheduleListPolling(); } }
   async function loadSessions(preserveView) { if (state.loadedAppId !== state.appId) { state.loadedAppId = state.appId; state.sessionsLoaded = false; } if (!state.appId) { const changed = !state.sessionsLoaded || state.sessions.length > 0; state.sessions = []; state.sessionsLoaded = true; if (changed) renderList(); else scheduleListPolling(); return; } try { const result = await api('/api/v1/apps/' + encodeURIComponent(state.appId) + '/sessions'); const nextSessions = result.sessions || []; const sessionKey = value => JSON.stringify({ appId: value.appId, deviceId: value.deviceId, device: value.device, ackThrough: value.ackThrough, connectionState: value.connectionState, syncState: value.syncState, sourceIp: value.sourceIp, truncated: value.truncated }); const previousSessions = new Map(state.sessions.map(value => [value.sessionId, sessionKey(value)])); const changed = !state.sessionsLoaded || previousSessions.size !== nextSessions.length || nextSessions.some(value => previousSessions.get(value.sessionId) !== sessionKey(value)); state.sessions = nextSessions; state.sessionsLoaded = true; if (preserveView && state.sessionId) { const current = state.sessions.find(value => value.sessionId === state.sessionId); if (current) { state.session = current; return; } } const hash = readHash(); if (hash.sessionId && state.sessions.some(session => session.sessionId === hash.sessionId)) { openSession(hash.sessionId); return; } if (!changed) { scheduleListPolling(); return; } renderList(); if (!preserveView && !hash.appId && !state.didAutoOpen) { state.didAutoOpen = true; const pick = state.sessions.find(session => session.connectionState === 'active') || (state.sessions.length === 1 ? state.sessions[0] : null); if (pick) openSession(pick.sessionId); } } catch (error) { state.sessionsLoaded = false; app.innerHTML = '<div class="empty" style="color:var(--red)">' + esc(t('web.failedLoadDevices', { error: error.message })) + '</div>'; scheduleListPolling(); } }
 
-  $('#appSelect').addEventListener('change', event => { state.appId = event.target.value; state.sessionId = null; writeHash(state.appId, ''); loadSessions(false); });
+  $('#appSelect').addEventListener('change', event => { closeStream(); state.appId = event.target.value; state.sessionId = null; writeHash(state.appId, ''); loadSessions(false); });
   $('#refreshBtn').addEventListener('click', () => { if (state.sessionId) openSession(state.sessionId); else loadApps(false); });
-  window.addEventListener('hashchange', () => { const hash = readHash(); if (hash.appId && hash.appId !== state.appId) { state.appId = hash.appId; const select = $('#appSelect'); if (select) select.value = hash.appId; state.sessionId = null; loadSessions(false); return; } if (hash.sessionId && hash.sessionId !== state.sessionId) { openSession(hash.sessionId); return; } if (!hash.sessionId && state.sessionId) renderList(); });
+  window.addEventListener('hashchange', () => { const hash = readHash(); if (hash.appId && hash.appId !== state.appId) { closeStream(); state.appId = hash.appId; const select = $('#appSelect'); if (select) select.value = hash.appId; state.sessionId = null; loadSessions(false); return; } if (hash.sessionId && hash.sessionId !== state.sessionId) { openSession(hash.sessionId); return; } if (!hash.sessionId && state.sessionId) renderList(); });
   window.addEventListener('beforeunload', closeStream);
   loadApps(false);
 })();

@@ -4,7 +4,11 @@ const fs = require('fs');
 const http = require('http');
 const os = require('os');
 const path = require('path');
+const { EventEmitter } = require('node:events');
 const { DatabaseSync } = require('node:sqlite');
+const { SessionStore } = require('../src/storage/sessionStore');
+const { handleStream } = require('../src/server/routes');
+const { MAX_BATCH_BYTES, MAX_STORAGE_BYTES } = require('../src/protocol/constants');
 const { createHubServer } = require('../src/server/hubServer');
 const packageVersion = require('../../../package.json').version;
 
@@ -16,7 +20,7 @@ function request(port, method, pathname, body) {
     const req = http.request({ host: '127.0.0.1', port, method, path: pathname, headers: body ? { 'content-type': 'application/json' } : undefined }, (res) => {
       let raw = '';
       res.on('data', chunk => { raw += chunk; });
-      res.on('end', () => resolve({ status: res.statusCode, body: raw ? JSON.parse(raw) : null }));
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: raw ? JSON.parse(raw) : null }));
     });
     req.on('error', reject);
     if (body) req.write(JSON.stringify(body));
@@ -58,7 +62,7 @@ describe('Local Hub HTTP flow', () => {
       expect(consolePage.body).toContain('function renderNetworkData(data, event)');
       expect(consolePage.body).toContain("t('web.rawEvent')");
       expect(consolePage.body).toContain("renderEventData(event) + renderCollapsedSection(t('web.eventMetadata')");
-      expect(consolePage.body).toContain("toggle.setAttribute('aria-expanded', String(entry.classList.toggle('expanded')))");
+      expect(consolePage.body).toContain("toggle.setAttribute('aria-expanded', String(expanded))");
       expect(consolePage.body).toContain('<button type="button" class="log-expand" aria-expanded="false"');
       expect(consolePage.body).toMatch(/\.log-row'\)\?\.addEventListener\('click'[\s\S]*classList\.toggle\('expanded'\)/);
       expect(consolePage.body).toContain('function formatJson(');
@@ -83,12 +87,12 @@ describe('Local Hub HTTP flow', () => {
       expect(consolePage.body).toContain('ackThrough');
       expect(consolePage.body).toContain("label: t('web.online')");
       const liveHandler = consolePage.body.match(
-        /stream\.addEventListener\('event', message => \{([\s\S]*?)\}\);\s*stream\.onerror/
+        /stream\.addEventListener\('events', message => \{([\s\S]*?)\}\);/
       );
       expect(consolePage.body).toContain('function appendLiveEvent(event)');
       expect(liveHandler?.[1]).toContain('appendLiveEvent(event)');
       expect(liveHandler?.[1]).not.toContain('renderDetail()');
-      expect(consolePage.body).toContain('window.scrollBy(0, entry.offsetHeight)');
+      expect(consolePage.body).toContain('requestAnimationFrame(renderLiveRows)');
 
       const ready = await request(started.address.port, 'GET', '/ready');
       expect(ready.body.version).toBe(packageVersion);
@@ -107,7 +111,7 @@ describe('Local Hub HTTP flow', () => {
     const port = started.address.port;
     const device = { platform: 'ios', osVersion: '18', nativeApplicationId: 'com.example.audit' };
     const opened = await request(port, 'POST', `/api/v1/apps/${appId}/sessions`, {
-      protocolVersion: 1, canonicalVersion: 1, sessionId, startedAt: Date.now(), clientAckThrough: 0, device,
+      protocolVersion: 2, canonicalVersion: 1, sessionId, startedAt: Date.now(), clientAckThrough: 0, device,
     });
     expect(opened.status).toBe(201);
     expect(opened.body).not.toHaveProperty('generation');
@@ -132,7 +136,7 @@ describe('Local Hub HTTP flow', () => {
 
     const ready = await request(port, 'GET', '/ready');
     expect(ready.body).toMatchObject({ ok: true, apps: [appId] });
-    expect(ready.body.storage).toEqual(expect.objectContaining({ usedBytes: expect.any(Number), limitBytes: 20000000000 }));
+    expect(ready.body.storage).toEqual(expect.objectContaining({ usedBytes: expect.any(Number), limitBytes: 20 * 1024 ** 3 }));
 
     await server.stop();
     fs.rmSync(dataDir, { recursive: true, force: true });
@@ -147,7 +151,7 @@ describe('Local Hub HTTP flow', () => {
     try {
       const timestamp = Date.now();
       expect((await request(port, 'POST', pathPrefix, {
-        protocolVersion: 1, canonicalVersion: 1, sessionId, startedAt: timestamp, device: { platform: 'ios' },
+        protocolVersion: 2, canonicalVersion: 1, sessionId, startedAt: timestamp, device: { platform: 'ios', logChannels: [{ id: 'channel.ble', title: 'BLE' }] },
       })).status).toBe(201);
       const events = Array.from({ length: 1050 }, (_, index) => ({
         sequence: index + 1, timestamp, type: index % 50 === 0 ? 'console' : 'channel.ble',
@@ -160,8 +164,10 @@ describe('Local Hub HTTP flow', () => {
       }
       const typed = events.filter(event => event.type === 'channel.ble');
       const tail = await request(port, 'GET', eventsPath + '?type=channel.ble&order=desc&limit=2000');
-      expect(tail.body).toMatchObject({ total: typed.length, ackThrough: 1050, hasMore: true, nextSequence: 1050 });
+      expect(tail.body).toMatchObject({ ackThrough: 1050, hasMore: true, nextSequence: 1050 });
       expect(tail.body.events.map(event => event.sequence)).toEqual(typed.slice(-1000).map(event => event.sequence));
+      const bounded = await request(port, 'GET', eventsPath + '?type=channel.ble&order=desc&limit=10&through=15');
+      expect(bounded.body.events.map(event => event.sequence)).toEqual(Array.from({ length: 10 }, (_, i) => i + 6));
       const normal = await request(port, 'GET', eventsPath + '?type=channel.ble&limit=1000&sinceSequence=0');
       expect(normal.body.events.map(event => event.sequence)).toEqual(typed.slice(0, 200).map(event => event.sequence));
       const ordinary = await request(port, 'GET', eventsPath + '?window=ordinary&limit=1000');
@@ -187,15 +193,12 @@ describe('Local Hub HTTP flow', () => {
     const started = await server.start();
     const device = { platform: 'ios', osVersion: '18', nativeApplicationId: appId };
     await request(started.address.port, 'POST', `/api/v1/apps/${appId}/sessions`, {
-      protocolVersion: 1, canonicalVersion: 1, sessionId: goodSessionId, startedAt: Date.now(), clientAckThrough: 0, device,
+      protocolVersion: 2, canonicalVersion: 1, sessionId: goodSessionId, startedAt: Date.now(), clientAckThrough: 0, device,
     });
     await server.stop();
 
     const badDir = path.join(dataDir, appId, badSessionId);
     fs.mkdirSync(badDir, { recursive: true });
-    fs.writeFileSync(path.join(badDir, 'manifest.json'), JSON.stringify({
-      sessionId: badSessionId, appId, ackThrough: 0,
-    }));
     fs.writeFileSync(path.join(badDir, 'session.db'), 'not a sqlite database');
 
     const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
@@ -224,15 +227,7 @@ describe('Local Hub HTTP flow', () => {
     fs.writeFileSync(path.join(sessionDir, 'events.jsonl'), events);
     const server = createHubServer({ dataDir, bindAddress: '127.0.0.1', port: 0 });
     try {
-      const { address } = await server.start();
-      const opened = await request(address.port, 'POST', `/api/v1/apps/${appId}/sessions`, {
-        protocolVersion: 1, canonicalVersion: 1, sessionId, startedAt: Date.now(), clientAckThrough: 4, device,
-      });
-      expect(opened.status).toBe(409);
-      expect(opened.body.error).toMatchObject({
-        code: 'SESSION_ID_CONFLICT',
-        message: expect.stringContaining('Reload the app'),
-      });
+      await expect(server.start()).rejects.toThrow('Old Hub data at ' + sessionDir + '. Start with a fresh --data-dir.');
       expect(fs.existsSync(path.join(sessionDir, 'session.db'))).toBe(false);
       expect(fs.readFileSync(path.join(sessionDir, 'manifest.json'), 'utf8')).toBe(manifest);
       expect(fs.readFileSync(path.join(sessionDir, 'events.jsonl'), 'utf8')).toBe(events);
@@ -251,7 +246,7 @@ describe('diagnostic Hub HTTP context and pagination', () => {
     const port = started.address.port;
     const device = { platform: 'ios', osVersion: '18', nativeApplicationId: appId };
     await request(port, 'POST', `/api/v1/apps/${appId}/sessions`, {
-      protocolVersion: 1, canonicalVersion: 1, sessionId, startedAt: Date.now(), clientAckThrough: 0, device,
+      protocolVersion: 2, canonicalVersion: 1, sessionId, startedAt: Date.now(), clientAckThrough: 0, device,
     });
     await request(port, 'POST', `/api/v1/apps/${appId}/sessions/${sessionId}/events`, {
       firstSequence: 1,
@@ -267,8 +262,8 @@ describe('diagnostic Hub HTTP context and pagination', () => {
     await server.stop();
     const db = new DatabaseSync(path.join(dataDir, appId, sessionId, 'session.db'));
     const receivedAt = '2026-08-17T02:40:00.000Z';
-    db.prepare("UPDATE events SET received_at = ?, data_json = json_set(data_json, '$.receivedAt', ?) WHERE session_id = ? AND sequence = ?")
-      .run(receivedAt, receivedAt, sessionId, 1);
+    db.prepare("UPDATE events SET received_at = ?, data_json = json_set(data_json, '$.receivedAt', ?) WHERE sequence = ?")
+      .run(receivedAt, receivedAt, 1);
     db.close();
 
     const restarted = createHubServer({ dataDir, bindAddress: '127.0.0.1', port: 0 });
@@ -338,7 +333,7 @@ describe('diagnostic Hub HTTP context and pagination', () => {
       for (let i = 1; i <= 55; i += 1) {
         const id = `123e4567-e89b-42d3-a456-42661417${String(4000 + i).padStart(4, '0')}`;
         const opened = await request(port, 'POST', `/api/v1/apps/${appId}/sessions`, {
-          protocolVersion: 1, canonicalVersion: 1, sessionId: id, startedAt: Date.now(), clientAckThrough: 0, device,
+          protocolVersion: 2, canonicalVersion: 1, sessionId: id, startedAt: Date.now(), clientAckThrough: 0, device,
         });
         expect(opened.status).toBe(201);
       }
@@ -366,4 +361,158 @@ describe('diagnostic Hub HTTP context and pagination', () => {
     expect(mapped.message).not.toContain('secret-body');
     expect(mapped).not.toHaveProperty('raw');
   });
+});
+
+describe('Hub transport and storage backpressure', () => {
+  const sessionsPath = `/api/v1/apps/${appId}/sessions`;
+  const eventsPath = `${sessionsPath}/${sessionId}/events`;
+  const openBody = { protocolVersion: 2, canonicalVersion: 1, sessionId, device: { platform: 'ios' } };
+  const wireEvent = (sequence, data = {}) => ({ sequence, timestamp: Date.now(), type: 'console', severity: 'info', data });
+  let dataDir, hubServer, port;
+
+  beforeEach(async () => {
+    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'debug-toolkit-transport-'));
+    hubServer = createHubServer({ dataDir, port: 0 });
+    ({ address: { port } } = await hubServer.start());
+  });
+
+  afterEach(async () => {
+    jest.restoreAllMocks();
+    await hubServer.stop();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  const open = () => request(port, 'POST', sessionsPath, openBody);
+  const append = (firstSequence, events) => request(port, 'POST', eventsPath, { firstSequence, events });
+
+  it('delivers 413 with Connection: close to the HTTP client', async () => {
+    expect((await open()).status).toBe(201);
+    const oversized = await append(1, [wireEvent(1, { message: 'a'.repeat(MAX_BATCH_BYTES) })]);
+    expect(oversized).toMatchObject({
+      status: 413, headers: { connection: 'close' }, body: { error: { code: 'PAYLOAD_TOO_LARGE' } },
+    });
+    expect((await request(port, 'GET', eventsPath)).body.ackThrough).toBe(0);
+  });
+
+  it('replays the committed rejection when its ACK is lost and storage is now full', async () => {
+    expect((await open()).status).toBe(201);
+    const events = [{ ...wireEvent(1), type: '#' }, wireEvent(2)];
+    hubServer.server.prependOnceListener('request', (_req, res) => {
+      res.end = () => res.destroy();
+    });
+    await expect(append(1, events)).rejects.toMatchObject({ code: 'ECONNRESET' });
+    expect(hubServer.hub.getSession(sessionId).getSessionInfo().ackThrough).toBe(2);
+    hubServer.hub._storageBytes = MAX_STORAGE_BYTES;
+    expect(await append(1, events)).toMatchObject({
+      status: 200,
+      body: { ackThrough: 2, rejected: [{ sequence: 1, reason: 'VALIDATION_ERROR', message: 'invalid event type' }] },
+    });
+    expect(await append(3, [wireEvent(3)])).toMatchObject({
+      status: 507, body: { error: { code: 'STORAGE_FULL' } },
+    });
+  });
+
+  it('maps real SQLite full errors in both database creation and batch writes to HTTP 507', async () => {
+    const sqliteFull = {
+      status: 507, body: { error: { code: 'STORAGE_FULL', details: { code: 'ERR_SQLITE_ERROR', errcode: 13 } } },
+    };
+    const openWriter = SessionStore.prototype._openWriter;
+    jest.spyOn(SessionStore.prototype, '_openWriter').mockImplementationOnce(function () {
+      openWriter.call(this);
+      this._db.exec('PRAGMA max_page_count = 1');
+    });
+    expect(await open()).toMatchObject(sqliteFull);
+    expect(hubServer.hub.getSession(sessionId)).toBeNull();
+
+    expect((await open()).status).toBe(201);
+    const store = hubServer.hub.getSession(sessionId);
+    const { page_count: pages } = store._db.prepare('PRAGMA page_count').get();
+    store._db.exec('PRAGMA max_page_count = ' + pages);
+    expect(await append(1, [wireEvent(1, { message: 'a'.repeat(58_000) })])).toMatchObject(sqliteFull);
+    expect((await request(port, 'GET', eventsPath)).body).toMatchObject({ ackThrough: 0, events: [] });
+  });
+
+  it('closes an active SSE immediately and lets an admitted POST commit during stop', async () => {
+    expect((await open()).status).toBe(201);
+    const stream = await new Promise((resolve, reject) => {
+      http.get({ port, host: '127.0.0.1', path: `${sessionsPath}/${sessionId}/stream` }, resolve).on('error', reject);
+    });
+    expect(stream.statusCode).toBe(200);
+    const closed = new Promise(resolve => {
+      stream.on('error', error => { expect(error.code).toBe('ECONNRESET'); });
+      stream.once('close', resolve);
+      stream.resume();
+    });
+    const payload = JSON.stringify({ firstSequence: 1, events: [wireEvent(1)] });
+    const admitted = new Promise(resolve => hubServer.server.prependOnceListener('request', resolve));
+    const posting = http.request({
+      host: '127.0.0.1', port, path: eventsPath, method: 'POST', agent: false,
+      headers: { 'content-length': Buffer.byteLength(payload) },
+    });
+    const ack = new Promise((resolve, reject) => {
+      posting.once('error', reject);
+      posting.once('response', res => {
+        let raw = '';
+        res.setEncoding('utf8');
+        res.on('data', chunk => { raw += chunk; });
+        res.once('end', () => resolve({ status: res.statusCode, body: JSON.parse(raw) }));
+      });
+    });
+    posting.write(payload.slice(0, 16));
+    await admitted;
+    let stopped = false;
+    const stopping = hubServer.stop().then(() => { stopped = true; });
+    try {
+      await closed;
+      expect(stopped).toBe(false);
+      expect(hubServer.hub.getSession(sessionId).getSessionInfo().ackThrough).toBe(0);
+      posting.end(payload.slice(16));
+      expect(await ack).toMatchObject({ status: 200, body: { ackThrough: 1 } });
+      await stopping;
+    } finally {
+      posting.destroy();
+      await stopping;
+    }
+    const db = new DatabaseSync(path.join(dataDir, appId, sessionId, 'session.db'), { readOnly: true });
+    try {
+      expect(db.prepare('SELECT ack FROM session_state').get().ack).toBe(1);
+    } finally { db.close(); }
+  });
+});
+
+it('waits for SSE drain and destroys a stream after five seconds of renewed backpressure', () => {
+  jest.useFakeTimers();
+  const response = new EventEmitter();
+  response.writeHead = jest.fn();
+  response.flushHeaders = jest.fn();
+  response.write = jest.fn(() => false);
+  response.destroy = jest.fn(() => response.emit('close'));
+  const streamRows = jest.fn(sequence => [{ sequence: sequence + 1, data_json: JSON.stringify({ sequence: sequence + 1 }) }]);
+  const unsubscribe = jest.fn();
+  const session = { streamRows, addListener: () => unsubscribe, getSessionInfo: () => ({ appId, ackThrough: 3 }) };
+  const streams = new Set();
+  try {
+    handleStream({ url: '/' }, response, { getSession: () => session }, appId, sessionId, streams);
+    jest.advanceTimersByTime(0);
+    expect(streamRows).toHaveBeenCalledTimes(1);
+    expect(response.write).toHaveBeenLastCalledWith('id: 1\nevent: events\ndata: [{"sequence":1}]\n\n');
+    jest.advanceTimersByTime(4999);
+    expect(streamRows).toHaveBeenCalledTimes(1);
+    expect(response.destroy).not.toHaveBeenCalled();
+
+    response.emit('drain');
+    jest.advanceTimersByTime(0);
+    expect(streamRows).toHaveBeenCalledTimes(2);
+    expect(response.write).toHaveBeenLastCalledWith('id: 2\nevent: events\ndata: [{"sequence":2}]\n\n');
+    jest.advanceTimersByTime(4999);
+    expect(response.destroy).not.toHaveBeenCalled();
+    jest.advanceTimersByTime(1);
+    expect(response.destroy).toHaveBeenCalledTimes(1);
+    expect(unsubscribe).toHaveBeenCalledTimes(1);
+    expect(streams.size).toBe(0);
+    expect(jest.getTimerCount()).toBe(0);
+  } finally {
+    for (const close of streams) close();
+    jest.useRealTimers();
+  }
 });

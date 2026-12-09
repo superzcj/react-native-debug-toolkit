@@ -1,6 +1,7 @@
 'use strict';
 
 const ERROR_DEFS = {
+  PAYLOAD_TOO_LARGE: { http: 413, exit: 2 },
   INVALID_ARGUMENT: { http: 400, exit: 2 },
   INVALID_CONFIG: { http: 400, exit: 2 },
   CURSOR_INVALID: { http: 400, exit: 2 },

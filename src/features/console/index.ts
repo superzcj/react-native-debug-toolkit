@@ -1,3 +1,4 @@
+import { sanitizeDebugLogEntry } from '../../utils/deviceReport';
 import { ConsoleLogTab } from './ConsoleLogTab';
 import type { ConsoleLogEntry, DebugFeature } from '../../types';
 import { createPersistedObservableStore } from '../../utils/createPersistedObservableStore';
@@ -58,6 +59,7 @@ export interface ConsoleFeature extends DebugFeature<ConsoleLogEntry[]> {
 export const createConsoleLogFeature = (
   config: ConsoleFeatureConfig | undefined,
   runtime: LogRuntimeContext,
+  onAppend?: (entry: ConsoleLogEntry) => void,
 ): ConsoleFeature => {
   const maxLogs = config?.maxLogs ?? DEFAULT_MAX_LOGS;
   const logStore = createPersistedObservableStore<ConsoleLogEntry>({
@@ -81,7 +83,9 @@ export const createConsoleLogFeature = (
 
       stopCapture = consoleCapture.start((entry) => {
         if (config?.levels && !config.levels.includes(entry.level)) { return; }
-        logStore.push({ ...entry, id: logStore.nextId() }, maxLogs);
+        const snapshot = sanitizeDebugLogEntry({ ...entry, id: logStore.nextId() }) as ConsoleLogEntry;
+        logStore.push(snapshot, maxLogs);
+        onAppend?.(snapshot);
       });
       initialized = true;
       return logStore.ready;

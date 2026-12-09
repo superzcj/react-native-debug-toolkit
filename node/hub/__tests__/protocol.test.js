@@ -89,8 +89,8 @@ describe('Local Hub protocol', () => {
       data: { message: 'crash' },
     })]);
     const db = new DatabaseSync(path.join(dir, 'session.db'));
-    db.prepare("UPDATE events SET received_at = ?, data_json = json_set(data_json, '$.receivedAt', ?) WHERE session_id = ? AND sequence = ?")
-      .run(receivedAt, receivedAt, sessionId, 1);
+    db.prepare("UPDATE events SET received_at = ?, data_json = json_set(data_json, '$.receivedAt', ?) WHERE sequence = ?")
+      .run(receivedAt, receivedAt, 1);
     db.close();
 
     const summary = store.getEventWindowSummary({

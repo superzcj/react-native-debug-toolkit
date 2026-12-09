@@ -138,7 +138,7 @@ test('copy reports Hub success only after its console event is acknowledged', as
     const body = JSON.parse(String(request?.[1]?.body)) as { events: Array<{ sequence: number; type: string; data: { data: string[] } }> };
     expect(body.events).toEqual([expect.objectContaining({ type: 'console', data: expect.objectContaining({ data: ['Receipt', 'acknowledged copy'] }) })]);
     expect(completed).toBe(false);
-    finish(new Response(JSON.stringify({ ok: true, ackThrough: body.events[0]!.sequence }), { status: 200 }));
+    finish(new Response(JSON.stringify({ ok: true, ackThrough: body.events[0]!.sequence, rejected: [] }), { status: 200 }));
     expect((await copy).hub.status).toBe('success');
     expect(debug.getReport().logs.console).toHaveLength(1);
     expect(debug.getReport().logs.track).toHaveLength(1);

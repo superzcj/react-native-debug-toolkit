@@ -1,6 +1,8 @@
 // @ts-expect-error __DEV__ is a React Native global
 global.__DEV__ = true;
 
+import { AppState, type AppStateStatus } from 'react-native';
+import * as nativeDevConnect from '../../features/devConnect/nativeDevConnect';
 import { HubClient } from '../../utils/HubClient';
 import type { FeatureDataProvider } from '../../types';
 import {
@@ -29,44 +31,6 @@ function createFeatureProvider(): FeatureDataProvider {
   };
 }
 
-function createFeatureProviderWithConsoleEntry(): FeatureDataProvider {
-  return {
-    features: [{
-      name: 'console',
-      label: 'Console',
-      status: { phase: 'ready', issues: [] },
-      setup: () => undefined,
-      cleanup: () => undefined,
-      getSnapshot: () => [{
-        id: 1,
-        timestamp: 1700000000000,
-        level: 'info',
-        message: 'hello',
-      }],
-    }],
-    subscribe: () => () => undefined,
-  };
-}
-
-function createFeatureProviderWithFractionalNativeTimestamp(): FeatureDataProvider {
-  return {
-    features: [{
-      name: 'native',
-      label: 'Native',
-      status: { phase: 'ready', issues: [] },
-      setup: () => undefined,
-      cleanup: () => undefined,
-      getSnapshot: () => [{
-        id: 1,
-        timestamp: 1700000000000.625,
-        level: 'warn',
-        message: 'native log with sub-millisecond precision',
-      }],
-    }],
-    subscribe: () => () => undefined,
-  };
-}
-
 const openBody = {
   ok: true,
   sessionId: '123e4567-e89b-42d3-a456-426614174000',
@@ -75,240 +39,259 @@ const openBody = {
   ackThrough: 0,
 };
 
+type Init = { body?: string };
+function acknowledge(url: string, body: any) {
+  return url.endsWith('/events')
+    ? response(200, { ok: true, ackThrough: body.events.at(-1).sequence, rejected: [] })
+    : response(201, { ...openBody, sessionId: body.sessionId ?? openBody.sessionId });
+}
+const transport = (reply: (url: string, body: any) => ReturnType<typeof response> | Promise<ReturnType<typeof response>> = acknowledge) =>
+  jest.fn(async (url: string, init: Init) => reply(url, JSON.parse(init.body!)));
+const makeClient = (fetch: ReturnType<typeof transport>) => {
+  const client = new HubClient({ fetch, featureProvider: createFeatureProvider() });
+  client.configure({ appId: 'app', endpoint: 'http://hub:3800' });
+  return client;
+};
+const batches = (fetch: ReturnType<typeof transport>) => fetch.mock.calls.filter(([url]) => url.endsWith('/events'))
+  .map(([, init]) => JSON.parse(init.body!));
+
 describe('HubClient transport', () => {
-  it.each(['dirty', 'queued'] as const)('copies only the selected event while unrelated %s logs stay paused', async backlog => {
+  it.each([true, false])('isolates an explicit copy while unrelated logs stay paused (initial live: %s)', async live => {
     jest.useFakeTimers();
-    const fetch = jest.fn(async (url: string, init: { body?: string }) => {
-      if (!url.endsWith('/events')) { return response(201, openBody); }
-      const body = JSON.parse(init.body!) as { events: Array<{ sequence: number }> };
-      return response(200, { ok: true, ackThrough: body.events.at(-1)!.sequence });
-    });
-    const provider = createFeatureProviderWithConsoleEntry();
-    let changed!: () => void;
-    provider.features[0]!.subscribe = listener => { changed = listener; return () => {}; };
-    const client = new HubClient({ fetch, featureProvider: provider });
-    client.configure({ appId: 'app', endpoint: 'http://hub:3800' });
-    client.connect({ live: backlog === 'queued' }); await flushPromises();
-    client.pauseSync(); changed();
+    const fetch = transport();
+    const client = makeClient(fetch);
+    client.capture('console', { timestamp: Date.now(), message: 'queued' });
+    client.connect({ live });
+    await flushPromises();
+    client.pauseSync();
+    const copy = client.sendCopy('only this copy', 'Selection');
     try {
-      expect(await client.sendCopy('only this copy', 'Selection')).toBe('delivered');
-      const posts = () => fetch.mock.calls.filter(([url]) => url.endsWith('/events')).map(([, init]) => JSON.parse(init.body!));
-      expect(posts()).toHaveLength(1);
-      expect(posts()[0].events).toEqual([expect.objectContaining({ data: expect.objectContaining({ data: ['Selection', 'only this copy'] }) })]);
-      await jest.advanceTimersByTimeAsync(2000);
-      expect(posts()).toHaveLength(1);
-      expect(client.getStatus().state).toBe('paused');
+      await jest.advanceTimersByTimeAsync(0);
+      expect(await copy).toBe('delivered');
+      expect(batches(fetch)).toHaveLength(1);
+      expect(batches(fetch)[0].events).toEqual([expect.objectContaining({
+        sequence: 1, data: expect.objectContaining({ data: ['Selection', 'only this copy'] }),
+      })]);
+      await jest.advanceTimersByTimeAsync(100);
+      expect(batches(fetch)).toHaveLength(1);
       expect(client.isSyncPaused()).toBe(true);
       client.resumeSync();
-      await jest.advanceTimersByTimeAsync(1000);
-      expect(posts()).toHaveLength(2);
-      expect(posts()[1].events).toEqual([expect.objectContaining({ sequence: 2, data: expect.objectContaining({ message: 'hello' }) })]);
+      await jest.advanceTimersByTimeAsync(0);
+      expect(batches(fetch)[1].events).toEqual([expect.objectContaining({
+        sequence: 2, data: expect.objectContaining({ message: 'queued' }),
+      })]);
     } finally { client.disconnect(); }
   });
 
-  it('acknowledges a replay after 409 reopens at sequence one and then uploads the next event', async () => {
-    jest.useFakeTimers(); jest.spyOn(Math, 'random').mockReturnValue(0);
-    let eventRequests = 0;
-    const fetch = jest.fn(async (url: string, init: { body?: string }) => {
-      if (!url.endsWith('/events')) { return response(201, openBody); }
-      eventRequests++;
-      if (eventRequests === 1) { return response(409, { ok: false, expectedSequence: 1 }); }
-      const body = JSON.parse(init.body!) as { events: Array<{ sequence: number }> };
-      return response(200, { ok: true, ackThrough: body.events.at(-1)!.sequence });
-    });
-    const provider = createFeatureProviderWithConsoleEntry();
-    const entries = [{ id: 1, timestamp: 1700000000000, level: 'info', message: 'first' }];
-    provider.features[0]!.getSnapshot = () => entries;
-    let changed!: () => void;
-    provider.features[0]!.subscribe = listener => { changed = listener; return () => {}; };
-    const client = new HubClient({ fetch, featureProvider: provider });
-    client.configure({ appId: 'app', endpoint: 'http://hub:3800' });
-    client.connect(); await flushPromises();
-    try {
-      await client.syncNow();
-      expect(fetch.mock.calls.filter(([url]) => url.endsWith('/sessions'))).toHaveLength(2);
-      await jest.advanceTimersByTimeAsync(1000);
-      entries.push({ id: 2, timestamp: 1700000000001, level: 'info', message: 'second' }); changed();
-      await jest.advanceTimersByTimeAsync(1000);
-      const posts = fetch.mock.calls.filter(([url]) => url.endsWith('/events')).map(([, init]) => JSON.parse(init.body!));
-      expect(posts.map(body => body.firstSequence)).toEqual([1, 1, 2]);
-      expect(posts[2].events).toEqual([expect.objectContaining({ sequence: 2, data: expect.objectContaining({ message: 'second' }) })]);
-      await jest.advanceTimersByTimeAsync(1000);
-      expect(fetch.mock.calls.filter(([url]) => url.endsWith('/events'))).toHaveLength(3);
-    } finally { client.disconnect(); }
-  });
-
-  it.each(['events', 'heartbeat'])('replays retained logs from sequence one after %s loses the session', async endpoint => {
+  it.each(['events', 'heartbeat', 'sessions'])('keeps the existing ID on terminal %s errors until explicit restart', async endpoint => {
     jest.useFakeTimers();
-    const sessions: string[] = [];
-    const posted: Array<{ url: string; events: Array<{ sequence: number; data: { id: number } }> }> = [];
-    let loseSession = false;
-    const refill = (total: number) => {
-      while (entries.length < total) {
-        const id = entries.length + 1;
-        entries.push({ id, timestamp: 1700000000000 + id, level: 'info', message: 'retained' });
+    let fail = true;
+    const fetch = transport((path, body) => {
+      if (path.endsWith('/' + endpoint) && fail) {
+        fail = false;
+        return response(endpoint === 'events' ? 413 : endpoint === 'heartbeat' ? 410 : 409, { ok: false });
       }
-    };
-    const fetch = jest.fn(async (url: string, init: { body?: string }) => {
-      const body = JSON.parse(init.body!);
-      if (url.endsWith('/sessions')) {
-        sessions.push(body.sessionId);
-        return response(201, { ...openBody, sessionId: body.sessionId });
-      }
-      if (loseSession && url.endsWith('/' + endpoint) && url.includes(sessions[0]!)) {
-        refill(1000);
-        return response(404, { ok: false });
-      }
-      if (!url.endsWith('/events')) { return response(200, { ok: true }); }
-      posted.push({ url, events: body.events });
-      return response(200, { ok: true, ackThrough: body.events.at(-1).sequence });
+      return acknowledge(path, body);
     });
-    const provider = createFeatureProviderWithConsoleEntry();
-    const entries = [{ id: 1, timestamp: 1700000000000, level: 'info', message: 'already uploaded' }];
-    provider.features[0]!.getSnapshot = () => entries;
-    const client = new HubClient({ fetch, featureProvider: provider });
-    client.configure({ appId: 'app', endpoint: 'http://hub:3800' });
-    client.connect({ live: true });
+    const client = makeClient(fetch);
+    client.connect();
     try {
-      await client.syncNow();
-      expect(posted[0]?.events[0]?.data.id).toBe(1);
-      loseSession = true;
-      if (endpoint === 'events') {
-        refill(2);
-        await client.syncNow();
-      }
-      await jest.advanceTimersByTimeAsync(40_000);
-      expect(sessions).toHaveLength(2);
-      expect(sessions[1]).not.toBe(sessions[0]);
-      const replayed = posted.filter(post => post.url.includes(sessions[1]!)).flatMap(post => post.events);
-      expect(replayed.map(event => event.sequence)).toEqual(Array.from({ length: 1000 }, (_, i) => i + 1));
-      expect(replayed.map(event => event.data.id).sort((a, b) => a - b)).toEqual(Array.from({ length: 1000 }, (_, i) => i + 1));
+      if (endpoint === 'events') client.capture('console', { message: 'numbered' });
+      await jest.advanceTimersByTimeAsync(15_000);
+      expect(client.getStatus()).toMatchObject({ state: 'session_error', numbered: endpoint === 'events' ? 1 : 0 });
+      client.capture('console', { message: 'keep' });
+      await jest.advanceTimersByTimeAsync(500);
+      const opens = () => fetch.mock.calls.filter(([url]) => url.endsWith('/sessions')).map(([, init]) => JSON.parse(init.body!));
+      expect(opens()).toHaveLength(1);
+      client.restartSession();
+      await jest.advanceTimersByTimeAsync(100);
+      expect(opens()[1].sessionId).not.toBe(opens()[0].sessionId);
+      expect(batches(fetch).at(-1).events).toEqual([expect.objectContaining({
+        sequence: 1, data: { message: 'keep' },
+      })]);
     } finally { client.disconnect(); }
   });
 
-  it('uses a fresh ID when opening a session runs into a metadata conflict', async () => {
+  it('blocks copy when an unknown ordinary batch is paused', async () => {
     jest.useFakeTimers();
-    const ids: string[] = [];
-    const fetch = jest.fn(async (_url: string, init: { body?: string }) => {
-      const { sessionId } = JSON.parse(init.body!);
-      ids.push(sessionId);
-      return ids.length === 1 ? response(409, { ok: false }) : response(201, { ...openBody, sessionId });
-    });
-    const client = new HubClient({ fetch, featureProvider: createFeatureProvider() });
-    client.configure({ appId: 'app', endpoint: 'http://hub:3800' });
-    client.connect({ live: true });
+    const fetch = transport((path, body) => path.endsWith('/events') ? response(503, {}) : acknowledge(path, body));
+    const client = makeClient(fetch);
+    client.connect();
+    client.capture('console', { message: 'waiting' });
     try {
+      await jest.advanceTimersByTimeAsync(60);
+      client.pauseSync();
+      await expect(client.sendCopy('blocked')).rejects.toThrow('Resume or use Upload Once');
       await jest.advanceTimersByTimeAsync(2000);
-      expect(ids).toHaveLength(2);
-      expect(ids[1]).not.toBe(ids[0]);
-      expect(client.getStatus()).toMatchObject({ state: 'connected', session: { sessionId: ids[1] } });
+      expect(batches(fetch)).toHaveLength(1);
     } finally { client.disconnect(); }
   });
 
-  it('does not retransmit paused unacknowledged logs to make room for a copy', async () => {
-    jest.useFakeTimers();
-    const fetch = jest.fn(async (url: string) => url.endsWith('/events')
-      ? response(503, { ok: false }) : response(201, openBody));
-    const client = new HubClient({ fetch, featureProvider: createFeatureProviderWithConsoleEntry() });
-    client.configure({ appId: 'app', endpoint: 'http://hub:3800' });
-    client.connect(); await flushPromises();
-    try {
-      await client.syncNow(); client.pauseSync();
-      const copy = client.sendCopy('blocked by earlier sequence').catch((error: Error) => error);
-      await flushPromises();
-      expect(fetch.mock.calls.filter(([url]) => url.endsWith('/events'))).toHaveLength(1);
-      expect(await copy).toEqual(expect.objectContaining({ message: expect.stringContaining('paused unacknowledged logs') }));
-      await jest.advanceTimersByTimeAsync(2000);
-      expect(fetch.mock.calls.filter(([url]) => url.endsWith('/events'))).toHaveLength(1);
-      expect(client.isSyncPaused()).toBe(true);
-    } finally { client.disconnect(); }
-  });
-
-  it('delivers an explicit copy while paused without promoting the live mode', async () => {
-    const fetch = jest.fn(async (url: string) => url.endsWith('/events')
-      ? response(200, { ok: true, ackThrough: 1 }) : response(201, openBody));
-    const client = new HubClient({ fetch, featureProvider: createFeatureProvider() });
-    client.configure({ appId: 'app', endpoint: 'http://hub:3800' });
+  it('reports an explicit Hub rejection even when the ACK covers the copy', async () => {
+    const fetch = transport((path, body) => path.endsWith('/events')
+      ? response(200, { ok: true, ackThrough: 1, rejected: [{ sequence: 1, reason: 'VALIDATION_ERROR' }] })
+      : acknowledge(path, body));
+    const client = makeClient(fetch);
     client.connect({ live: false });
     await flushPromises();
     try {
-      expect(await client.sendCopy('explicit copy', 'Text')).toBe('delivered');
-      expect(client.isSyncPaused()).toBe(true);
-      expect(client.getStatus().state).toBe('paused');
+      await expect(client.sendCopy('rejected')).rejects.toThrow('Hub rejected the copy');
+      expect(client.getStatus()).toMatchObject({ state: 'paused', numbered: 0 });
     } finally { client.disconnect(); }
   });
 
-  it('does not claim delivery when the acknowledgement does not cover the copy', async () => {
+  it('keeps the same numbered copy body after an unknown timeout or partial ACK', async () => {
     jest.useFakeTimers();
-    const fetch = jest.fn(async (url: string) => url.endsWith('/events')
-      ? response(200, { ok: true, ackThrough: 0 }) : response(201, openBody));
-    const client = new HubClient({ fetch, featureProvider: createFeatureProvider() });
-    client.configure({ appId: 'app', endpoint: 'http://hub:3800' });
-    client.connect(); await flushPromises();
+    const fetch = transport((path, body) => path.endsWith('/events')
+      ? response(200, { ok: true, ackThrough: 0, rejected: [] }) : acknowledge(path, body));
+    const client = makeClient(fetch);
+    client.connect({ live: false });
+    await flushPromises();
     try {
-      const copy = expect(client.sendCopy('unconfirmed')).rejects.toThrow('not acknowledged');
+      const copy = expect(client.sendCopy('unknown')).rejects.toThrow('delivery is unknown');
       await jest.advanceTimersByTimeAsync(10_000);
       await copy;
+      expect(client.getStatus().numbered).toBe(1);
+      expect(batches(fetch).length).toBeGreaterThan(1);
+      expect(batches(fetch).every(batch => JSON.stringify(batch) === JSON.stringify(batches(fetch)[0]))).toBe(true);
     } finally { client.disconnect(); }
   });
 
-  it('settles pending copy delivery on disconnect and ignores a late acknowledgement', async () => {
+  it('isolates an ACK arriving after disconnect', async () => {
+    jest.useFakeTimers();
     let finish!: (value: ReturnType<typeof response>) => void;
-    const fetch = jest.fn(async (url: string) => url.endsWith('/events')
-      ? new Promise<ReturnType<typeof response>>(resolve => { finish = resolve; }) : response(201, openBody));
-    const client = new HubClient({ fetch, featureProvider: createFeatureProvider() });
-    client.configure({ appId: 'app', endpoint: 'http://hub:3800' });
-    client.connect(); await flushPromises();
-    const copy = client.sendCopy('cancelled');
+    const fetch = transport((path, body) => path.endsWith('/events')
+      ? new Promise(resolve => { finish = resolve; }) : acknowledge(path, body));
+    const client = makeClient(fetch);
+    client.connect();
     await flushPromises();
+    const copy = expect(client.sendCopy('cancelled')).rejects.toThrow('delivery is unknown');
+    await jest.advanceTimersByTimeAsync(0);
     client.disconnect();
-    expect(await copy).toBe('unavailable');
-    finish(response(200, { ok: true, ackThrough: 1 }));
+    await copy;
+    finish(response(200, { ok: true, ackThrough: 1, rejected: [] }));
     await flushPromises();
     expect(client.getStatus().session).toBeNull();
     expect(await client.sendCopy('disconnected')).toBe('unavailable');
   });
 
-  it('keeps a failed Release Upload Once paused when the session retry succeeds', async () => {
+  it('keeps Release paused after a failed Once and retries the same body on manual Upload Once', async () => {
     jest.useFakeTimers();
-    const fetch = jest.fn()
-      .mockResolvedValueOnce(response(503, { ok: false }))
-      .mockResolvedValue(response(201, openBody));
-    const provider = createFeatureProviderWithConsoleEntry();
-    let changed!: () => void;
-    provider.features[0]!.subscribe = listener => { changed = listener; return () => {}; };
-    const client = new HubClient({ fetch, featureProvider: provider });
+    let reject = true;
+    const fetch = transport((path, body) => path.endsWith('/events') && reject ? response(507, {}) : acknowledge(path, body));
+    const client = new HubClient({ fetch, featureProvider: createFeatureProvider() });
     client.setDebugBuild(false);
     client.configure({ appId: 'app', endpoint: 'http://hub:3800' });
-    await client.syncNow();
-    expect(client.isSyncPaused()).toBe(true);
-    await jest.advanceTimersByTimeAsync(1300);
-    expect(client.getStatus().state).toBe('paused');
-    changed();
-    await jest.advanceTimersByTimeAsync(2000);
-    expect(fetch.mock.calls.filter(([url]) => String(url).endsWith('/events'))).toHaveLength(0);
-    client.disconnect();
-    expect(jest.getTimerCount()).toBe(0);
+    client.capture('console', { message: 'pending' });
+    try {
+      await expect(client.syncNow()).rejects.toThrow('507');
+      expect(client.getStatus().state).toBe('storage_full');
+      await jest.advanceTimersByTimeAsync(3000);
+      expect(batches(fetch)).toHaveLength(1);
+      reject = false;
+      const once = client.syncNow();
+      await jest.advanceTimersByTimeAsync(5);
+      await once;
+      expect(batches(fetch)[1]).toEqual(batches(fetch)[0]);
+      expect(client.isSyncPaused()).toBe(true);
+    } finally { client.disconnect(); }
   });
 
-  it('opens a discovered session after clearing the only manual address', async () => {
+  it.each(['timeout', 'network', '503'])('restores paused with the Upload Once error after %s', async failure => {
+    jest.useFakeTimers();
+    const message = failure === '503' ? 'Hub batch failed (HTTP 503).' : 'Hub batch was not acknowledged.';
+    const fetch = transport((url, body) => {
+      if (!url.endsWith('/events')) return acknowledge(url, body);
+      if (failure === 'timeout') return new Promise(() => {});
+      if (failure === 'network') return Promise.reject(new Error('Offline'));
+      return response(503, {});
+    });
+    const client = makeClient(fetch);
+    try {
+      client.connect({ live: false });
+      client.capture('console', { message: 'pending' });
+      const failed = expect(client.syncNow()).rejects.toThrow(message);
+      await jest.advanceTimersByTimeAsync(10_000);
+      await failed;
+      expect(client.getStatus()).toMatchObject({ state: 'paused', error: message, numbered: 1 });
+      await jest.advanceTimersByTimeAsync(3000);
+      expect(batches(fetch)).toHaveLength(1);
+    } finally { client.disconnect(); }
+  });
+
+  it('holds requests during initial background and device-info races', async () => {
+    jest.useFakeTimers();
+    let appState!: (state: AppStateStatus) => void;
+    jest.spyOn(AppState, 'addEventListener').mockImplementation((_type, listener) => {
+      appState = listener;
+      return { remove: jest.fn() };
+    });
+    let deviceReady!: (value: null) => void;
+    jest.spyOn(nativeDevConnect, 'getNativeAppInfo')
+      .mockImplementationOnce(() => new Promise(resolve => { deviceReady = resolve; }))
+      .mockResolvedValue(null);
+    const setState = (state: AppStateStatus) => { AppState.currentState = state; appState(state); };
+    const fetch = transport();
+    const client = makeClient(fetch);
+    AppState.currentState = 'background';
+    client.connect();
+    try {
+      expect(fetch).not.toHaveBeenCalled();
+      setState('active');
+      setState('background');
+      deviceReady(null);
+      await flushPromises();
+      expect(fetch).not.toHaveBeenCalled();
+      setState('active');
+      await flushPromises();
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(client.getStatus().state).toBe('connected');
+    } finally {
+      AppState.currentState = 'active';
+      client.disconnect();
+    }
+  });
+
+  it('keeps startup logs when a saved manual endpoint overrides the first configured endpoint', async () => {
+    jest.useFakeTimers();
+    const fetch = transport();
+    const client = new HubClient({ fetch, featureProvider: createFeatureProvider() });
+    try {
+      client.capture('console', { message: 'before configuration' });
+      client.configure({ appId: 'app', endpoint: 'http://configured:3800' });
+      client.setRuntimeEndpoint('http://manual:3800');
+      expect(client.getStatus()).toMatchObject({ state: 'hub_unreachable', session: null, queued: 1 });
+      expect(fetch).not.toHaveBeenCalled();
+      client.connect({ live: true });
+      await jest.advanceTimersByTimeAsync(50);
+      expect(fetch.mock.calls.every(([url]) => url.startsWith('http://manual:3800/'))).toBe(true);
+      expect(batches(fetch)[0].events).toEqual([expect.objectContaining({
+        sequence: 1, data: { message: 'before configuration' },
+      })]);
+    } finally { client.disconnect(); }
+  });
+
+  it.each([[true, 'hub_unreachable'], [false, 'paused']])('recovers discovery after clearing the only manual address (live: %s)', async (live, state) => {
     jest.useFakeTimers();
     const fetch = jest.fn().mockResolvedValue(response(201, openBody));
     const client = new HubClient({ fetch, featureProvider: createFeatureProvider() });
     client.configure({ appId: 'app' });
     client.setRuntimeEndpoint('http://manual:3800');
-    client.connect({ live: true });
-    await flushPromises();
-    client.clearRuntimeEndpoint();
-    await flushPromises();
-    expect(client.isActive()).toBe(true);
-    expect(client.getStatus().session).toBeNull();
-    expect(jest.getTimerCount()).toBe(0);
-    client.setDiscoveredEndpoint('http://automatic:3800');
-    await flushPromises();
-    expect(client.getStatus().session).not.toBeNull();
-    expect(fetch.mock.calls.at(-1)[0]).toContain('http://automatic:3800/');
-    client.disconnect();
+    try {
+      client.connect({ live });
+      await flushPromises();
+      client.capture('console', { message: 'old endpoint' });
+      const interrupted = expect(client.syncNow()).rejects.toThrow('Hub connection changed');
+      client.clearRuntimeEndpoint();
+      await interrupted;
+      expect(client.isActive()).toBe(true);
+      expect(client.getStatus()).toMatchObject({ state, session: null, queued: 0 });
+      expect(jest.getTimerCount()).toBe(0);
+      client.setDiscoveredEndpoint('http://automatic:3800');
+      await flushPromises();
+      expect(client.getStatus().session).not.toBeNull();
+      expect(fetch.mock.calls.at(-1)[0]).toContain('http://automatic:3800/');
+    } finally { client.disconnect(); }
   });
 
   it.each(['discovery', 'manual', 'session'] as const)('clears old discovery errors after %s succeeds', async recovery => {
@@ -421,11 +404,12 @@ describe('HubClient transport', () => {
         expectedSequence: 2,
         rejected: [],
       }));
-    const client = new HubClient({ fetch, featureProvider: createFeatureProviderWithConsoleEntry() });
+    const client = new HubClient({ fetch, featureProvider: createFeatureProvider() });
 
     client.configure({ appId: 'com.example.audit', endpoint: 'http://10.20.4.10:3800' });
     client.connect();
     await flushPromises();
+    client.capture('console', { message: 'hello' });
     await client.syncNow();
 
     const request = JSON.parse(fetch.mock.calls[1]![1].body);
@@ -454,12 +438,13 @@ describe('HubClient transport', () => {
       }));
     const client = new HubClient({
       fetch,
-      featureProvider: createFeatureProviderWithFractionalNativeTimestamp(),
+      featureProvider: createFeatureProvider(),
     });
 
     client.configure({ appId: 'com.example.audit', endpoint: 'http://10.20.4.10:3800' });
     client.connect();
     await flushPromises();
+    client.capture('native', { timestamp: 1700000000000.625, level: 'warn' });
     await client.syncNow();
 
     const request = JSON.parse(fetch.mock.calls[1]![1].body);
@@ -470,7 +455,7 @@ describe('HubClient transport', () => {
     client.disconnect();
   });
 
-  it('uploads one snapshot and returns to paused in a release build', async () => {
+  it('uploads captured records and returns to paused in a release build', async () => {
     // @ts-expect-error __DEV__ is a React Native global
     global.__DEV__ = false;
     const fetch = jest.fn()
@@ -481,9 +466,10 @@ describe('HubClient transport', () => {
         expectedSequence: 2,
         rejected: [],
       }));
-    const client = new HubClient({ fetch, featureProvider: createFeatureProviderWithConsoleEntry() });
+    const client = new HubClient({ fetch, featureProvider: createFeatureProvider() });
 
     client.configure({ appId: 'com.example.audit', endpoint: 'http://10.20.4.10:3800' });
+    client.capture('console', { message: 'hello' });
     await client.syncNow();
 
     const eventRequest = fetch.mock.calls.find(([url, init]) =>
@@ -515,37 +501,17 @@ describe('HubClient transport', () => {
     }
   });
 
-  it('normalizes host objects before sending JSON', async () => {
-    const fetch = jest.fn()
-      .mockResolvedValueOnce(response(201, openBody))
-      .mockResolvedValueOnce(response(200, {
-        ok: true,
-        ackThrough: 1,
-        expectedSequence: 2,
-        rejected: [],
-      }));
-    const client = new HubClient({ fetch, featureProvider: createFeatureProvider() });
-    const internals = client as unknown as {
-      _enqueueEvent(event: { timestamp: number; type: string; severity: string; data: unknown }): void;
-      _doFlush(): Promise<void>;
-    };
-
-    client.configure({ appId: 'com.example.audit', endpoint: 'http://10.20.4.10:3800' });
+  it('freezes the sanitized JSON snapshot at capture time', async () => {
+    const fetch = transport();
+    const client = makeClient(fetch);
+    const entry = { timestamp: 1700000000000, response: { value: 'before' } };
+    client.capture('network', entry);
+    entry.response.value = 'after';
     client.connect();
-    await flushPromises();
-    internals._enqueueEvent({
-      timestamp: 1700000000000,
-      type: 'network',
-      severity: 'info',
-      data: { response: { toJSON: () => ({ serialized: true }) } },
-    });
-    await internals._doFlush();
-
-    const request = JSON.parse(fetch.mock.calls[1]![1].body);
-    expect(request.events[0].data).toEqual({
-      response: { toJSON: { $type: 'function', name: 'toJSON' } },
-    });
-    client.disconnect();
+    try {
+      await client.syncNow();
+      expect(batches(fetch)[0].events[0].data.response).toEqual({ value: 'before' });
+    } finally { client.disconnect(); }
   });
 
   it('retries the same in-flight batch after a transient events failure', async () => {
@@ -561,24 +527,13 @@ describe('HubClient transport', () => {
         rejected: [],
       }));
     const client = new HubClient({ fetch, featureProvider: createFeatureProvider() });
-    const internals = client as unknown as {
-      _enqueueEvent(event: { timestamp: number; type: string; severity: string; data: unknown }): void;
-      _doFlush(): Promise<void>;
-    };
-
     client.configure({ appId: 'com.example.audit', endpoint: 'http://10.20.4.10:3800' });
     client.connect();
-    await flushPromises();
-    internals._enqueueEvent({
-      timestamp: 1700000000000,
-      type: 'console',
-      severity: 'info',
-      data: { message: 'retry-me' },
-    });
-    await internals._doFlush();
+    client.capture('console', { message: 'retry-me' });
+    await jest.advanceTimersByTimeAsync(50);
     expect(fetch).toHaveBeenCalledTimes(2);
 
-    await jest.advanceTimersByTimeAsync(1000);
+    await jest.advanceTimersByTimeAsync(1005);
 
     expect(fetch).toHaveBeenCalledTimes(3);
     const firstAttempt = JSON.parse(fetch.mock.calls[1]![1].body);
@@ -587,25 +542,58 @@ describe('HubClient transport', () => {
     expect(retry.events).toEqual(firstAttempt.events);
     client.disconnect();
   });
-});
+  it('coalesces Upload Once, freezes its boundary and includes the frozen gap', async () => {
+    jest.useFakeTimers();
+    const fetch = transport();
+    const client = makeClient(fetch);
+    client.configure({ appId: 'app', endpoint: 'http://hub:3800' });
+    client.connect({ live: false });
+    try {
+      for (let i = 0; i < 4097; i++) client.capture('channel.ble', { message: 'frame', i });
+      const once = client.syncNow();
+      expect(client.syncNow()).toBe(once);
+      await jest.advanceTimersByTimeAsync(2);
+      client.capture('channel.ble', { message: 'after cutoff' });
+      await jest.advanceTimersByTimeAsync(100);
+      await once;
+      const events = batches(fetch).flatMap(batch => batch.events);
+      expect(events.map(event => event.sequence)).toEqual(Array.from({ length: 4097 }, (_, i) => i + 1));
+      expect(events.at(-1)).toMatchObject({ type: 'gap', data: { dropped: 1, byType: { 'channel.ble': 1 } } });
+      expect(client.getStatus().queued).toBe(1);
+      expect(client.isSyncPaused()).toBe(true);
+    } finally { client.disconnect(); }
+  });
 
-it('channel buffer overflow is delivered as a visible gap rather than silent loss',async()=>{
- jest.useFakeTimers();const events: Array<{type:string;data:Record<string,unknown>}> = [];
- const provider:FeatureDataProvider={features:[{name:'channel.ble',label:'蓝牙',status:{phase:'ready',issues:[]},setup(){},cleanup(){},
-  getSnapshot:()=>Array.from({length:1000},(_,i)=>({id:String(i),timestamp:1700000000000+i,channelTitle:'蓝牙',message:'frame',data:{frame:i}}))}],subscribe:()=>()=>{}};
- const client=new HubClient({featureProvider:provider,fetch:async(url,init)=>{
-  if(!url.endsWith('/events'))return response(201,openBody);
-  const body=JSON.parse(init?.body as string);events.push(...body.events);
-  return response(200,{ok:true,ackThrough:body.events.at(-1).sequence});
- }});
- try {
-  client.configure({appId:'app',endpoint:'http://hub:3800'});client.connect({live:true});
-  // Ten 50-event flush slots drain the bounded backlog; the next slot carries the gap notice.
-  await jest.advanceTimersByTimeAsync(11000);
-  const gaps=events.filter(event=>event.type==='channel.ble'&&event.data.gap);
-  expect(gaps.length).toBeGreaterThan(0);
-  expect(gaps.every(event => event.data.level === 'debug')).toBe(true);
-  const dropped=gaps.reduce((n,event)=>n+(event.data.gap as {dropped:number}).dropped,0);
-  expect(events.filter(event=>event.data.message==='frame').length+dropped).toBe(1000);
- }finally{client.disconnect();jest.useRealTimers();}
+  it('sizes UTF-8 batches and sums dropped records', async () => {
+    jest.useFakeTimers();
+    const fetch = transport();
+    const client = makeClient(fetch);
+    client.connect({ live: false });
+    try {
+      const message = '中'.repeat(20_000);
+      for (let i = 0; i < 71; i++) client.capture('console', { message });
+      const once = client.syncNow();
+      await jest.advanceTimersByTimeAsync(200);
+      await once;
+      const events = batches(fetch).flatMap(batch => batch.events);
+      expect(events.filter(event => event.type === 'gap')).toEqual([expect.objectContaining({ data: expect.objectContaining({ dropped: 2 }) })]);
+      expect(events.filter(event => event.type === 'console')).toHaveLength(69);
+      expect(fetch.mock.calls.filter(([url]) => url.endsWith('/events')).every(([, init]) => Buffer.byteLength(init.body!) <= 256 * 1024)).toBe(true);
+    } finally { client.disconnect(); }
+  });
+  it('sends a standalone gap after the only producer stops without an admissible record', async () => {
+    jest.useFakeTimers();
+    const fetch = transport();
+    const client = makeClient(fetch);
+    client.connect({ live: false });
+    try {
+      client.capture('console', { message: '中'.repeat(22_000) });
+      const once = client.syncNow();
+      await jest.advanceTimersByTimeAsync(5);
+      await once;
+      expect(batches(fetch)).toEqual([{ firstSequence: 1, events: [expect.objectContaining({
+        sequence: 1, type: 'gap', data: { dropped: 1, byType: { console: 1 }, stage: 'hub-buffer' },
+      })] }]);
+    } finally { client.disconnect(); }
+  });
 });

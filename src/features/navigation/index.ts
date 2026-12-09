@@ -4,8 +4,8 @@ import { createEventChannel } from '../../utils/createEventChannel';
 import { createChannelFeature } from '../../utils/createChannelFeature';
 import type { FeatureContext, FeatureDriver } from '../../core/runtimeTypes';
 import type { DebugNavigationRef } from '../../types/navigation';
-import type { NavigationEvent } from '../../types/logs';
 import { sanitizeDebugLogEntry } from '../../utils/deviceReport';
+import type { NavigationEvent } from '../../types/logs';
 
 type NavigationLogPayload = Omit<NavigationLogEntry, 'id'>;
 
@@ -19,12 +19,12 @@ export interface NavigationFeature extends DebugFeature<NavigationLogEntry[]>, F
   record(event: NavigationEvent): void;
 }
 
-export const createNavigationLogFeature = (config?: NavigationFeatureConfig): NavigationFeature => {
+export const createNavigationLogFeature = (config?: NavigationFeatureConfig, onAppend?: (entry: NavigationLogEntry) => void): NavigationFeature => {
   const channel = createEventChannel<NavigationLogPayload>();
   const base = createChannelFeature(
     () => channel,
     (payload, id) => ({ ...payload, id }),
-    { name: 'navigation', label: 'Navigation', renderContent: NavigationLogTab, maxLogs: config?.maxLogs },
+    { name: 'navigation', label: 'Navigation', renderContent: NavigationLogTab, maxLogs: config?.maxLogs, onAppend },
   );
   let context: FeatureContext | undefined;
   let active = false;

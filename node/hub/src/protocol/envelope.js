@@ -8,7 +8,7 @@ const SCHEMA_VERSION = 1;
 function networkSeverity(event) {
   const data = event.data || {};
   const status = data.response?.status ?? data.status;
-  if (data.error || (typeof status === 'number' && status >= 400)) {
+  if (data.error || ((typeof status === 'number' || typeof status === 'string') && Number(status) >= 400)) {
     const base = normalizeSeverity(event.severity);
     if (SEVERITIES.indexOf(base) < SEVERITIES.indexOf('error')) return 'error';
   }

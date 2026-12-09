@@ -47,7 +47,7 @@ function probe(endpoint, kind, extra = {}) {
     payload = {
       ok: true,
       name: 'react-native-debug-toolkit-hub',
-      protocolVersion: 1,
+      protocolVersion: 2,
       apps,
     };
   } else if (kind === 'incompatible') {
@@ -879,7 +879,7 @@ async function startHub() {
 
 async function seedSession(port, { appId = APP_ID, sessionId, timestamp = Date.now(), data = { message: 'hello' } }) {
   const opened = await hubRequest(port, 'POST', `/api/v1/apps/${appId}/sessions`, {
-    protocolVersion: 1,
+    protocolVersion: 2,
     canonicalVersion: 1,
     sessionId,
     startedAt: timestamp,
@@ -996,7 +996,7 @@ describe('diagnose real process', () => {
   it('maps PROTOCOL_MISMATCH to exit 4 against an owned incompatible server', async () => {
     const fake = http.createServer((req, res) => {
       res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ ok: true, name: 'other-hub', protocolVersion: 1 }));
+      res.end(JSON.stringify({ ok: true, name: 'other-hub', protocolVersion: 2 }));
     });
     await new Promise((resolve) => fake.listen(0, '127.0.0.1', resolve));
     const port = fake.address().port;

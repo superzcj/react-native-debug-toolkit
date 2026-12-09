@@ -3,7 +3,6 @@ import { NetworkLogTab } from './NetworkLogTab';
 import type { NetworkLogEntry } from '../../types';
 import { createChannelFeature } from '../../utils/createChannelFeature';
 import { createEventChannel } from '../../utils/createEventChannel';
-import { sanitizeDebugLogEntry } from '../../utils/deviceReport';
 import { persistedLogLimit, type LogRuntimeContext } from '../../utils/logRuntime';
 import { startFetch, startXMLHttpRequest, resetInterceptors } from './networkInterceptor';
 import type { NetworkLogPayload } from './networkInterceptor';
@@ -38,6 +37,7 @@ export interface NetworkFeatureConfig {
 export const createNetworkFeature = (
   config: NetworkFeatureConfig | undefined,
   runtime: LogRuntimeContext,
+  onAppend?: (entry: NetworkLogEntry) => void,
 ) => {
   const networkChannel = createEventChannel<NetworkLogPayload>();
   const userBlacklist = [...(config?.blacklist ?? []), ...(config?.excludeUrls ?? [])];
@@ -55,18 +55,13 @@ export const createNetworkFeature = (
         storageKey: runtime.sessionManager.getLogStorageKey('network_logs'),
         maxPersist: persistedLogLimit('network', config?.maxLogs ?? 200),
         isActive: () => runtime.active,
-        serialize: (entry) => sanitizeDebugLogEntry(entry),
       },
-      beforePush: (payload) => {
-        if (isUrlBlacklisted(payload.request.url, [...userBlacklist, ...daemonEndpointBlacklist])) {
-          return null;
-        }
-        return payload;
-      },
+      onAppend,
       onSetup: () => {
         const emit = (entry: NetworkLogPayload) => networkChannel.emit(entry);
-        const stopXhr = startXMLHttpRequest(emit);
-        const stopFetch = startFetch(emit);
+        const excluded = (url: string) => isUrlBlacklisted(url, daemonEndpointBlacklist) || isUrlBlacklisted(url, userBlacklist);
+        const stopXhr = startXMLHttpRequest(emit, excluded);
+        const stopFetch = startFetch(emit, excluded);
         return () => {
           stopXhr();
           stopFetch();
