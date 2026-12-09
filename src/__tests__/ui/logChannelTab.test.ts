@@ -14,7 +14,6 @@ import {
   channelRows,
   channelTime,
   normalizeChannelCategory,
-  vehiclePreviewLines,
 } from '../../features/logChannels/presentation';
 import type { LogChannelEntry } from '../../types/logChannel';
 const entries: LogChannelEntry[] = [
@@ -137,7 +136,7 @@ test('vehicle Info only shows wire records, Error is exact, and Debug folds adja
   expect(selectChannelLogs(logs, 'error', null, true)).toEqual([failure]);
   const folded = channelRows(logs, true, true);
   expect(folded.map(row => row.count)).toEqual([1, 1, 1, 1, 1, 1]);
-  expect(folded.find(row => row.entry.id === 'http')?.preview).toBe('App->Cloud POST /commands/lock\nCloud->App 200 (71 ms)');
+  expect(folded.find(row => row.entry.id === 'http')?.preview).toBe('App->Cloud POST /commands/lock');
   expect(channelTime(timestamp)).toBe('12:00:00.003');
   expect(channelRows(logs, false, true)).toHaveLength(6);
 });
@@ -169,62 +168,117 @@ const httpMessage = [
   '12-09 12:00:00.009 [Info] AppLog:  Response Body {"items":[1,2]}',
 ].join('\n');
 
-test('HTTP detail strips repeated prefixes, separates sections and indents both JSON bodies', () => {
+test('HTTP detail shows URL, request headers and body, and response status and body', () => {
   expect(formatChannelDetail(httpMessage)).toBe([
-    'App->Cloud POST https://example.test/app/vehicles/VIN/commands/lock',
+    'URL\nPOST https://example.test/app/vehicles/VIN/commands/lock',
     'Headers\n  content-type: application/json',
     'Body\n{\n  "lock": true\n}',
-    'Cloud->App 200 (6ms)',
-    'Response Headers\n  content-type: application/json',
-    'Response Body\n{\n  "items": [\n    1,\n    2\n  ]\n}',
+    'Response\n200 (6ms)\n\n{\n  "items": [\n    1,\n    2\n  ]\n}',
   ].join('\n\n'));
-  expect(channelPreview({ ...entries[1]!, message: httpMessage })).toBe('App->Cloud POST /commands/lock\nCloud->App 200 (6ms)');
+  expect(channelPreview({ ...entries[1]!, message: httpMessage })).toBe('App->Cloud POST /commands/lock');
+  expect(formatChannelDetail(httpMessage.replace('{"items":[1,2]}', '{"items":[')))
+    .toMatch(/Response\n200 \(6ms\)\n\n\{"items":\[$/);
 });
 
-test('BLE preview keeps the direction and command type while details format JSON or preserve malformed input', () => {
-  const header = '[Info] AppBleLog: App->BT data_fields=0x85 type=Command opcode=0x21 uuid=4';
-  const prefix = '12-09 12:00:00.003 ';
-  const record = prefix + header + '\n' + prefix + '[Info] AppBleLog: {"command_id":"ABC","sync_time":0}';
-  const entry = { ...entries[1]!, message: record };
-  expect(channelPreview(entry)).toBe('App->BT Command');
-  expect(vehiclePreviewLines(entry, channelPreview(entry))).toEqual([
-    { direction: 'App->BT ', primary: 'Command op=0x21', secondary: '' },
-  ]);
-  expect(formatChannelDetail(record)).toBe('App->BT data_fields=0x85 type=Command opcode=0x21 uuid=4\n\n{\n  "command_id": "ABC",\n  "sync_time": 0\n}');
-  const malformed = httpMessage.replace('{"items":[1,2]}', '{"items":[');
-  expect(formatChannelDetail(malformed)).toContain('Response Body {"items":[');
-  expect(formatChannelDetail(prefix + header + '\n' + prefix + '[Info] AppBleLog:  {"command_id":'))
-    .toContain('\n {"command_id":');
-});
-
-test('long previews and expanded details can wrap, Copy gets the original text, and tapping closes the detail', () => {
-  const path = '/commands/lock?requestId=' + 'a'.repeat(80);
-  const message = httpMessage.replace('/commands/lock', path);
-  const entry = {
-    ...entries[1]!, message, category: '4G', data: { status: 200, durationMs: 6 },
-    attachments: [{ label: 'Raw details', value: 'secret attachment' }],
+const bleEntry = (payload: string, direction = 'App->BT', type = 'Command'): LogChannelEntry => {
+  const prefix = '12-09 12:00:00.003 [Info] AppBleLog: ';
+  const opcode = direction === 'App->BT' ? '0x21' : '0x22';
+  return {
+    ...entries[1]!, category: 'BLE',
+    message: [direction + ` data_fields=0x86 type=${type} opcode=${opcode} uuid=0`, ...payload.split('\n')]
+      .map(line => prefix + line).join('\n'),
   };
+};
+
+test.each([
+  ['{"command_id":"ABC","issued_at":"23","set_lock_state":"LOCK_STATE_UNLOCK"}', 'set_lock_state=UNLOCK(1)'],
+  ['{"command_id":"ABC","find_vehicle":{}}', 'find_vehicle'],
+  ['{\n  "command_id": "ABC",\n  "sync_time": {"timestamp": "12"}\n}', 'sync_time'],
+  ['{"command_id":"ABC","set_power_on_pin":"[redacted len=4]"}', 'set_power_on_pin=[redacted len=4]'],
+  ['{"set_power_on_pin":"1234"}', 'set_power_on_pin=[redacted len=4]'],
+  ['{"realtime_mode_seconds":30}', 'realtime_mode_seconds=30'],
+  ['{"command_id":', 'Command op=0x21'],
+  ['{"command_id":"ABC"}', 'Command op=0x21'],
+])('BLE command %s previews as %s', (payload, preview) => {
+  expect(channelPreview(bleEntry(payload))).toBe('App->BT ' + preview);
+});
+
+test.each([
+  ['{"status":"COMMAND_STATUS_SUCCEEDED"}', 'CommandResult', 'SUCCEEDED'],
+  ['{"status":"SUCCEEDED(1)"}', 'CommandResult', 'SUCCEEDED'],
+  ['{"status":"COMMAND_STATUS_FAILED","reason_code":"busy"}', 'CommandResult', 'FAILED (busy)'],
+  ['{"status":"COMMAND_STATUS_REJECTED","reason_code":"denied"}', 'CommandResult', 'REJECTED (denied)'],
+  ['{"status":', 'CommandResult', 'CommandResult op=0x22'],
+  ['{"status":"COMMAND_STATUS_SUCCEEDED"}', 'Other', 'Other op=0x22'],
+])('BLE reply %s (%s) previews as %s', (payload, type, preview) => {
+  expect(channelPreview(bleEntry(payload, 'BT->App', type))).toBe('BT->App ' + preview);
+});
+
+test('BLE detail retains the protocol header and formats the complete protobuf JSON', () => {
+  const header = 'App->BT data_fields=0x86 type=Command opcode=0x21 uuid=0';
+  expect(formatChannelDetail(bleEntry('{"command_id":"ABC","sync_time":{"timestamp":"12"}}').message))
+    .toBe(header + '\n\n{\n  "command_id": "ABC",\n  "sync_time": {\n    "timestamp": "12"\n  }\n}');
+  expect(formatChannelDetail(bleEntry(' {"command_id":').message)).toBe(header + '\n {"command_id":');
+});
+
+function renderVehicleRow(entry: LogChannelEntry, level = 'info') {
   const feature = { ...channel, name: 'channel.vehicle' };
-  const state: unknown[] = [];
   let index = 0;
+  const state: unknown[] = [level];
   jest.mocked(useState).mockImplementation((initial?: unknown) => {
     const slot = index++;
     if (!(slot in state)) {state[slot] = initial;}
     return [state[slot], (value: unknown) => {state[slot] = value;}];
   });
-  const render = () => {
+  return () => {
     index = 0;
     const tree = descendants(LogChannelTab({ snapshot: [entry], feature }));
     const list = tree.find(node => node.type === 'FlatList')!;
     const row = (list.props.renderItem as (input: { item: unknown }) => ReactNode)({ item: (list.props.data as unknown[])[0] });
     return descendants(row);
   };
+}
+
+test('BLE failed results are red and Copy retains the original protocol log', () => {
+  const entry = bleEntry('{"status":"COMMAND_STATUS_FAILED","reason_code":"busy"}', 'BT->App', 'CommandResult');
+  const render = renderVehicleRow(entry);
+  const nodes = render();
+  expect(StyleSheet.flatten(nodes.find(node => node.props.children === 'FAILED (busy)')?.props.style))
+    .toEqual(expect.objectContaining({ color: Colors.error }));
+  (nodes.find(node => node.type === 'TouchableOpacity')!.props.onPress as () => void)();
+  expect(render().find(node => node.type === CopyButton)?.props.text).toBe(entry.message);
+});
+
+test.each([
+  [409, '409', '409 · 175ms'],
+  [302, '302', '302 · 175ms'],
+  [undefined, 'ERR', 'ERR · 175ms'],
+  [200, 'ERR', 'ERR · 175ms'],
+] as const)('HTTP failure with status %s renders a red %s signal', (status, signal, text) => {
+  const message = '12-09 12:00:00.003 [Error] AppLog: App->Cloud POST https://example.test/app/vehicles/VIN/commands/find-vehicle\n'
+    + `12-09 12:00:00.178 [Error] AppLog: Cloud->App ${status ?? 'Error: Network request failed'} (175 ms)`;
+  const nodes = renderVehicleRow({ ...entries[1]!, level: 'error', category: '4G', message, data: { status, durationMs: 175 } }, 'error')();
+  expect(nodes.some(node => node.type === Text && textContent(node.props.children as ReactNode) === text)).toBe(true);
+  expect(nodes.find(node => node.type === Text && node.props.children === signal)?.props.style)
+    .toEqual(expect.objectContaining({ color: Colors.error }));
+});
+
+test('long previews and expanded details can wrap, Copy gets the original text, and tapping closes the detail', () => {
+  const path = '/commands/lock?requestId=' + 'a'.repeat(80);
+  const message = httpMessage.replace('/commands/lock', path);
+  const entry = {
+    ...entries[1]!, message, category: '4G',
+    summary: `App->Cloud POST ${path}\nCloud->App 200 (6ms)`,
+    attachments: [{ label: 'Raw details', value: 'secret attachment' }],
+  };
+  const render = renderVehicleRow(entry);
   const closed = render();
   const toggle = closed.find(node => node.type === 'TouchableOpacity')!;
   expect(toggle.props.accessibilityState).toEqual({ expanded: false });
-  expect(textContent(toggle.props.children as ReactNode)).toContain('4G200 · 6ms');
+  expect(textContent(toggle.props.children as ReactNode)).toContain('4G6ms');
+  expect(textContent(toggle.props.children as ReactNode)).not.toContain('200');
   const preview = closed.find(node => node.type === Text && textContent(node.props.children as ReactNode)
-    === `App->Cloud POST ${path}\nCloud->App 200 (6ms)`)!;
+    === `App->Cloud POST ${path}`)!;
   expect(preview.props.numberOfLines).toBeUndefined();
   expect(descendants(preview.props.children as ReactNode).find(node => node.props.children === 'POST ' + path)?.props.style)
     .toEqual(expect.objectContaining({ color: Colors.text, fontWeight: '600' }));
@@ -240,8 +294,10 @@ test('long previews and expanded details can wrap, Copy gets the original text, 
   const [body, ...sections] = descendants(detail.props.children as ReactNode);
   expect(textContent(body!.props.children as ReactNode)).toBe(formatChannelDetail(message));
   expect(StyleSheet.flatten(body!.props.style)).toEqual(expect.objectContaining({ lineHeight: 18.6 }));
-  expect(sections.find(node => node.props.children === 'Response Body')?.props.style)
-    .toEqual(expect.objectContaining({ color: Colors.textMuted }));
+  expect(sections.map(node => node.props.children)).toEqual(['URL', 'Headers', 'Body', 'Response']);
+  expect(sections.map(node => node.props.style)).toEqual(
+    Array.from({ length: 4 }, () => expect.objectContaining({ color: Colors.textMuted })),
+  );
   expect(body!.props.numberOfLines).toBeUndefined();
   expect(opened.filter(node => node.type === CopyButton).map(node => node.props.text)).toEqual([message]);
   expect(opened.map(node => node.props.children)).not.toContain('Raw details');

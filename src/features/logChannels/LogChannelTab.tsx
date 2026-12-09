@@ -24,6 +24,7 @@ import {
   selectChannelLogs,
   vehicleDetailParts,
   vehiclePreviewLines,
+  vehicleSignal,
 } from './presentation';
 import type { ChannelLevel } from './presentation';
 import { t } from '../../i18n';
@@ -104,9 +105,7 @@ export function LogChannelTab({ snapshot, feature }: DebugFeatureRenderProps<Log
           const label = severity[0]!.toUpperCase() + severity.slice(1);
           const module = channelCategory(entry, vehicle) ?? 'LOG';
           const time = channelTime(entry.timestamp);
-          const fields = entry.data as { status?: number; durationMs?: number } | undefined;
-          const status = Number.isFinite(fields?.status) ? String(fields?.status) : error ? 'ERR' : '';
-          const timing = Number.isFinite(fields?.durationMs) ? fields?.durationMs + 'ms' : '';
+          const signal = vehicle && !open ? vehicleSignal(entry, error) : undefined;
           const toggle = () => {
             const next = new Set(expanded);
             if (open) {next.delete(entry.id);}
@@ -122,10 +121,10 @@ export function LogChannelTab({ snapshot, feature }: DebugFeatureRenderProps<Log
                       <Text style={[styles.mono, styles.time]}>{time}</Text>
                       <Text style={[styles.mono, styles.module]}>{module}</Text>
                       <View style={styles.spacer} />
-                      {!open && (status || timing) ? (
+                      {signal && (signal.status || signal.timing) ? (
                         <Text style={[styles.mono, styles.dim, styles.signal]}>
-                          <Text style={error ? styles.error : undefined}>{status}</Text>
-                          {status && timing ? ' · ' : ''}{timing}
+                          <Text style={signal.error ? styles.error : undefined}>{signal.status}</Text>
+                          {signal.status && signal.timing ? ' · ' : ''}{signal.timing}
                         </Text>
                       ) : null}
                     </>
@@ -151,11 +150,11 @@ export function LogChannelTab({ snapshot, feature }: DebugFeatureRenderProps<Log
               ) : (
                 <TouchableOpacity onPress={toggle} accessible={false}>
                   <Text style={[styles.mono, vehicle ? styles.vehiclePreview : error && styles.error]}>
-                    {vehicle ? vehiclePreviewLines(entry, preview).map(({ direction, primary, secondary }, index) => (
+                    {vehicle ? vehiclePreviewLines(preview).map(({ direction, primary, secondary, error: failed }, index) => (
                       <Text key={index}>
                         {index > 0 ? '\n' : ''}
                         <Text style={styles.muted}>{direction}</Text>
-                        <Text style={styles.emphasis}>{primary}</Text>
+                        <Text style={failed ? [styles.emphasis, styles.error] : styles.emphasis}>{primary}</Text>
                         {secondary}
                       </Text>
                     )) : preview}

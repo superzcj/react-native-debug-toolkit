@@ -50,64 +50,127 @@ export function selectChannelLogs(
 }
 
 const PREFIX = /^\d\d-\d\d \d\d:\d\d:\d\d\.\d\d\d \[\w+\][ \t]+(?:AppLog|AppBleLog|TFTLog|App4GLog|AppDiagLog)[:：][ \t]?/;
+const HTTP_REQUEST = /^App->Cloud ([A-Z]+ \S.*)$/;
 const VEHICLE_DIRECTION = 'App->Cloud|Cloud->App|App->BT|BT->App|BT->VCU|VCU->BT|App';
 const DIRECTION_AT_START = new RegExp('^(?:' + VEHICLE_DIRECTION + ')[ \\t]+');
 const DETAIL_MARKER = new RegExp(
-  '^((?:' + VEHICLE_DIRECTION + ')(?=[ \\t])|(?:Response )?(?:Headers|Body)\\b)', 'm',
+  '^((?:' + VEHICLE_DIRECTION + ')(?=[ \\t])|(?:URL|Headers|Body|Response)(?=[ \\t]*…?$))', 'm',
 );
+
+const LOCK_STATES = ['UNSPECIFIED', 'UNLOCK', 'LOCK'];
+const COMMAND_STATUSES = ['UNSPECIFIED', 'SUCCEEDED', 'FAILED', 'REJECTED'];
+
+function shortValue(value: string | number | boolean): string {
+  const text = String(value).replace(/\s+/g, ' ').trim();
+  return text.length <= 60 ? text : text.slice(0, 59) + '…';
+}
+
+function bleSummary(direction: string, type: string, payload: unknown): string | undefined {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {return undefined;}
+  const fields = payload as Record<string, unknown>;
+  if (direction === 'App->BT' && type === 'Command') {
+    const action = Object.entries(fields).find(([key]) => !['command_id', 'cmd_id', 'issued_at'].includes(key));
+    if (!action) {return undefined;}
+    const [key, value] = action;
+    if (key === 'set_lock_state') {
+      const state = typeof value === 'string' ? LOCK_STATES.indexOf(value.replace(/^LOCK_STATE_/, '')) : value;
+      if (typeof state === 'number' && LOCK_STATES[state]) {return key + '=' + LOCK_STATES[state] + '(' + state + ')';}
+    }
+    if (key === 'set_power_on_pin' && typeof value === 'string' && !/^\[redacted len=\d+\]$/.test(value)) {
+      return key + '=[redacted len=' + value.length + ']';
+    }
+    return typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean'
+      ? key + '=' + shortValue(value) : key;
+  }
+  if (direction === 'BT->App' && type === 'CommandResult') {
+    const status = typeof fields.status === 'number' ? COMMAND_STATUSES[fields.status]
+      : typeof fields.status === 'string' ? fields.status.replace(/^COMMAND_STATUS_/, '').replace(/\(\d+\)$/, '').trim() : undefined;
+    if (!status || !COMMAND_STATUSES.includes(status)) {return undefined;}
+    const reason = typeof fields.reason_code === 'string' ? shortValue(fields.reason_code) : '';
+    return status + (status !== 'SUCCEEDED' && reason ? ' (' + reason + ')' : '');
+  }
+  return undefined;
+}
 
 export function channelPreview(entry: LogChannelEntry): string {
   const [headline = '', ...lines] = entry.message.split(/\r?\n/).map(line => line.replace(PREFIX, '').trimStart());
   const ble = /^(App->BT|BT->App)\b.*\btype=(\S+)/.exec(headline);
-  if (ble) {return ble[1] + ' ' + ble[2];}
-  if (!headline.startsWith('App->Cloud ')) {return headline;}
-  const [request, response] = entry.summary?.split(/\r?\n/) ?? [];
-  const shortRequest = headline.replace(/^(App->Cloud \S+ )https?:\/\/[^/\s]+(?:\/app\/vehicles\/[^/?#\s]+)?/i, '$1');
-  return [
-    request?.startsWith('App->Cloud ') ? request : shortRequest,
-    response?.startsWith('Cloud->App ') ? response : lines.find(line => line.startsWith('Cloud->App ')),
-  ].filter(Boolean).join('\n');
+  if (ble) {
+    const [, direction = '', type = ''] = ble;
+    const summary = bleSummary(direction, type, parseJson(lines.join('\n')));
+    const opcode = /\bopcode=(0x[\da-f]+)(?=\s|$)/i.exec(headline)?.[1];
+    return direction + ' ' + (summary ?? (type + (opcode ? ' op=' + opcode : '')));
+  }
+  if (!HTTP_REQUEST.test(headline)) {return headline;}
+  const request = entry.summary?.split(/\r?\n/, 1)[0];
+  return request?.startsWith('App->Cloud ') ? request
+    : headline.replace(/^(App->Cloud \S+ )https?:\/\/[^/\s]+(?:\/app\/vehicles\/[^/?#\s]+)?/i, '$1');
 }
 
-export function vehiclePreviewLines(entry: LogChannelEntry, preview: string) {
-  const headline = entry.message.split(/\r?\n/, 1)[0]?.replace(PREFIX, '').trimStart() ?? '';
-  const opcode = /^(?:App->BT|BT->App)\b.*\btype=\S+.*\bopcode=(0x[\da-f]+)(?=\s|$)/i.exec(headline)?.[1];
-  return preview.split('\n').map((line, index) => {
+export function vehiclePreviewLines(preview: string) {
+  return preview.split('\n').map(line => {
     const direction = DIRECTION_AT_START.exec(line)?.[0] ?? '';
     const rest = line.slice(direction.length);
-    const action = /^(?:[A-Z]+ \/\S+|\d{3}(?: [A-Z][\w-]*)*|\S+)/.exec(rest)?.[0] ?? '';
-    const primary = index === 0 && opcode && action ? action + ' op=' + opcode : action;
-    return { direction, primary, secondary: rest.slice(action.length) };
+    const error = direction === 'BT->App ' && /^(?:FAILED|REJECTED)(?: |$)/.test(rest);
+    const primary = error ? rest : /^(?:[A-Z]+ \/\S+|\w+=\[redacted len=\d+\]|\S+(?: op=0x[\da-f]+)?)/i.exec(rest)?.[0] ?? '';
+    return { direction, primary, secondary: rest.slice(primary.length), error };
   });
+}
+
+export function vehicleSignal(entry: LogChannelEntry, error: boolean) {
+  const fields = entry.data as { status?: number; durationMs?: number } | undefined;
+  const [first = '', ...lines] = entry.message.split(/\r?\n/);
+  const http = HTTP_REQUEST.test(first.replace(PREFIX, '').trimStart());
+  const response = http && (!Number.isFinite(fields?.status) || !Number.isFinite(fields?.durationMs))
+    ? lines.map(line => line.replace(PREFIX, '').trimStart()).find(line => line.startsWith('Cloud->App ')) : undefined;
+  const status = Number.isFinite(fields?.status) ? fields!.status! : Number(response?.match(/^Cloud->App (\d{3})\b/)?.[1]);
+  const duration = Number.isFinite(fields?.durationMs) ? fields!.durationMs! : Number(response?.match(/\((\d+) ?ms\)$/)?.[1]);
+  const httpError = http && (status < 200 || status >= 300);
+  const showStatus = Number.isFinite(status) && (!http || httpError);
+  return {
+    status: showStatus ? String(status) : error ? 'ERR' : '',
+    timing: Number.isFinite(duration) ? duration + 'ms' : '',
+    error: httpError || error,
+  };
 }
 
 export function vehicleDetailParts(detail: string) {
   return detail.split(DETAIL_MARKER);
 }
 
-function prettyJson(text: string): string | undefined {
+function parseJson(text: string): unknown {
   try {
-    return JSON.stringify(JSON.parse(text), null, 2);
+    return JSON.parse(text);
   } catch {
     // Truncated and non-JSON payloads still have useful text to display.
     return undefined;
   }
 }
 
+function formatBody(text: string): string {
+  const payload = parseJson(text);
+  return payload === undefined ? text.trim() : JSON.stringify(payload, null, 2);
+}
+
 export function formatChannelDetail(message: string): string {
   const content = message.split(/\r?\n/).map(line => line.replace(PREFIX, '')).join('\n');
-  if (content.startsWith('App->Cloud ')) {
+  if (HTTP_REQUEST.test(content.split('\n', 1)[0] ?? '')) {
     const sections = content.split(/\n(?=[ \t]*(?:(?:Response )?Headers(?:[ \t]+…)?[ \t]*$|(?:Response )?Body\b|Cloud->App\b))/m);
-    return sections.map(section => {
-      const body = /^((?:Response )?Body)\b([\s\S]*)$/.exec(section.trimStart());
-      const pretty = body ? prettyJson(body[2] ?? '') : undefined;
-      return body && pretty !== undefined ? body[1] + '\n' + pretty : section.trimStart();
-    }).join('\n\n');
+    const detail: string[] = [];
+    for (const section of sections) {
+      const text = section.trimStart();
+      if (text.startsWith('App->Cloud ')) {detail.push('URL\n' + text.slice('App->Cloud '.length));}
+      else if (text.startsWith('Cloud->App')) {detail.push('Response\n' + text.slice('Cloud->App'.length).trimStart());}
+      else if (/^Response Body\b/.test(text)) {detail.push(formatBody(text.slice('Response Body'.length)));}
+      else if (/^Body\b/.test(text)) {detail.push('Body\n' + formatBody(text.slice('Body'.length)));}
+      else if (!/^Response Headers\b/.test(text)) {detail.push(text);}
+    }
+    return detail.filter(Boolean).join('\n\n');
   }
   const firstBreak = content.indexOf('\n');
   if (firstBreak >= 0 && /^(App->BT|BT->App)\b/.test(content)) {
-    const payload = prettyJson(content.slice(firstBreak + 1));
-    if (payload !== undefined) {return content.slice(0, firstBreak) + '\n\n' + payload;}
+    const payload = parseJson(content.slice(firstBreak + 1));
+    if (payload !== undefined) {return content.slice(0, firstBreak) + '\n\n' + JSON.stringify(payload, null, 2);}
   }
   return content;
 }
