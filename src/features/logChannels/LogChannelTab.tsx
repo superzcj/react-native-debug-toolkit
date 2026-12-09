@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import {
   FlatList,
+  Platform,
   ScrollView,
-  Share,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -10,237 +10,107 @@ import {
 } from 'react-native';
 import type { DebugFeatureRenderProps } from '../../types/feature';
 import type { LogChannelEntry } from '../../types/logChannel';
-import { Colors } from '../../ui/theme/colors';
-import { CollapsibleSection } from '../../ui/shared/CollapsibleSection';
 import { CopyButton } from '../../ui/shared/CopyButton';
+import { Colors } from '../../ui/theme/colors';
+import { Radius, Spacing } from '../../ui/theme/layout';
 import {
   CHANNEL_LEVELS,
-  DEFAULT_CHANNEL_LEVEL,
+  VEHICLE_MODULES,
+  channelCategory,
   channelLevel,
-  channelPlainText,
-  channelRawText,
-  listChannelCategories,
-  normalizeChannelCategory,
+  channelRows,
+  channelTime,
+  formatChannelDetail,
   selectChannelLogs,
 } from './presentation';
-import type { ChannelMinLevel } from './presentation';
-import type { LogChannelFeature } from './index';
-import { getLocale, t } from '../../i18n';
+import type { ChannelLevel } from './presentation';
+import { t } from '../../i18n';
 
-export function LogChannelTab({
-  snapshot,
-  feature,
-  searchQuery = '',
-}: DebugFeatureRenderProps<LogChannelEntry[]>) {
-  const [minLevel, setMinLevel] = useState<ChannelMinLevel>(
-    DEFAULT_CHANNEL_LEVEL,
-  );
-  const [paused, setPaused] = useState<LogChannelEntry[] | null>(null);
+export function LogChannelTab({ snapshot, feature }: DebugFeatureRenderProps<LogChannelEntry[]>) {
+  const [level, setLevel] = useState<ChannelLevel>('info');
   const [category, setCategory] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const zh = getLocale() === 'zh-CN';
-  const limits = (feature as Partial<LogChannelFeature>).limits;
-  const entries = paused ?? snapshot;
-  const categories = listChannelCategories(entries, minLevel);
-  const showCategories = categories.length >= 2;
-  const selectedCategory =
-    showCategories && category !== null && categories.includes(category)
-      ? category
-      : null;
-  if (category !== selectedCategory) setCategory(selectedCategory);
-  const rows = selectChannelLogs(
-    entries,
-    minLevel,
-    searchQuery,
-    selectedCategory,
+  const [fold, setFold] = useState(true);
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+  const vehicle = feature.name === 'channel.vehicle';
+  const categories: readonly string[] = vehicle ? VEHICLE_MODULES
+    : [...new Set(snapshot.flatMap(entry => channelCategory(entry, false) ?? []))];
+  const selected = category && categories.includes(category) ? category : null;
+  const rows = channelRows(selectChannelLogs(snapshot, level, selected, vehicle), level === 'debug' && fold, vehicle);
+  const errorCount = selectChannelLogs(snapshot, 'error', selected, vehicle).length;
+  const tag = (label: string, press: () => void, active: boolean, isError = false) => (
+    <TouchableOpacity
+      key={label}
+      accessibilityRole="button"
+      accessibilityState={{ selected: active }}
+      onPress={press}
+      style={[styles.tag, active && styles.active]}
+    >
+      <Text style={[styles.tagText, isError && styles.error]}>{label}</Text>
+    </TouchableOpacity>
   );
-  const bodyLabel = zh ? '报文正文' : 'Message body';
-  const share = (message: string) => {
-    setError(null);
-    void Share.share({ title: feature.label, message }).catch(() =>
-      setError(zh ? '导出失败，请重试' : 'Export failed. Retry.'),
-    );
-  };
   return (
     <View style={styles.container}>
-      <View style={styles.levelBar}>
-        {CHANNEL_LEVELS.map(([value, label]) => {
-          const selected = minLevel === value;
-          return (
-            <TouchableOpacity
-              key={value}
-              accessibilityRole="button"
-              accessibilityState={{ selected }}
-              onPress={() => setMinLevel(value)}
-              style={[styles.pill, selected && styles.pillSelected]}
-            >
-              <Text
-                style={[styles.pillLabel, selected && styles.pillLabelSelected]}
-              >
-                {label}
-              </Text>
-            </TouchableOpacity>
-          );
-        })}
-      </View>
       <View style={styles.toolbar}>
-        <TouchableOpacity
-          accessibilityRole="button"
-          disabled={rows.length === 0}
-          onPress={() => share(channelPlainText(rows))}
-        >
-          <Text style={[styles.action, rows.length === 0 && styles.disabled]}>
-            {zh ? '导出日志文本（按当前筛选）' : 'Export filtered log text'}
-          </Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          accessibilityRole="button"
-          onPress={() => share(channelRawText(feature.getSnapshot()))}
-        >
-          <Text style={styles.action}>
-            {zh ? '导出原始 JSON' : 'Export raw JSON'}
-          </Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          accessibilityRole="button"
-          onPress={() => setPaused((value) => (value ? null : snapshot))}
-        >
-          <Text style={styles.action}>
-            {paused ? (zh ? '继续显示' : 'Resume') : zh ? '暂停显示' : 'Pause'}
-          </Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          accessibilityRole="button"
-          onPress={() => {
-            feature.clear?.();
-            setPaused(null);
-            setCategory(null);
-          }}
-        >
-          <Text style={styles.action}>
-            {zh ? '清空本机' : 'Clear on phone'}
-          </Text>
-        </TouchableOpacity>
-      </View>
-      {showCategories && (
-        <ScrollView
-          horizontal
-          style={styles.categoryBar}
-          contentContainerStyle={styles.categoryPills}
-          showsHorizontalScrollIndicator={false}
-        >
-          {[null, ...categories].map((value) => {
-            const selected = selectedCategory === value;
-            return (
-              <TouchableOpacity
-                key={value ?? ''}
-                accessibilityRole="button"
-                accessibilityState={{ selected }}
-                onPress={() => setCategory(value)}
-                style={[styles.pill, selected && styles.pillSelected]}
-              >
-                <Text
-                  style={[
-                    styles.pillLabel,
-                    selected && styles.pillLabelSelected,
-                  ]}
-                >
-                  {value ?? t('common.all')}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.controls} contentContainerStyle={styles.filterRow}>
+          {CHANNEL_LEVELS.map(([value, label]) => tag(
+            value === 'error' && errorCount ? label + ' (' + errorCount + ')' : label,
+            () => setLevel(value), level === value, value === 'error' && errorCount > 0,
+          ))}
+          {level === 'debug' && tag('Fold ×N', () => setFold(!fold), fold)}
         </ScrollView>
-      )}
-      <Text style={styles.note}>
-        {zh
-          ? `显示 ${rows.length} 条 · 保留 ${snapshot.length} 条`
-          : `${rows.length} shown · ${snapshot.length} retained`}
-      </Text>
-      {!!limits && (
-        <Text style={styles.note}>
-          {zh
-            ? `最多保留 ${limits.maxLogs} 条 / ${Math.round(limits.maxBytes / 1024)} KiB`
-            : `Retention: ${limits.maxLogs} entries / ${Math.round(limits.maxBytes / 1024)} KiB`}
-        </Text>
-      )}
-      {error && (
-        <Text accessibilityRole="alert" style={styles.note}>
-          {error}
-        </Text>
-      )}
+        {categories.length > 0 && (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.controls} contentContainerStyle={styles.filterRow}>
+            {[null, ...categories].map(value => tag(value ?? 'ALL', () => setCategory(value), selected === value))}
+          </ScrollView>
+        )}
+      </View>
       <FlatList
         data={rows}
-        keyExtractor={(entry) => entry.id}
+        keyExtractor={({ entry }) => entry.id}
         initialNumToRender={15}
         windowSize={5}
         ListEmptyComponent={
-          <Text style={styles.note}>
-            {zh ? '暂无匹配的日志' : 'No matching logs'}
-          </Text>
+          <Text style={styles.note}>{snapshot.length
+            ? t('panel.channelHiddenLogs', { count: snapshot.length })
+            : t('panel.channelNoLogs')}</Text>
         }
-        renderItem={({ item }) => {
-          const level = channelLevel(item);
-          const summary = item.summary ?? item.message.split(/[\r\n]/, 1)[0];
+        renderItem={({ item: { entry, preview, count, last } }) => {
+          const open = expanded.has(entry.id);
+          const severity = channelLevel(entry, vehicle);
+          const label = severity[0]!.toUpperCase() + severity.slice(1);
+          const module = channelCategory(entry, vehicle) ?? 'LOG';
+          const toggle = () => {
+            const next = new Set(expanded);
+            if (open) {next.delete(entry.id);}
+            else {next.add(entry.id);}
+            setExpanded(next);
+          };
           return (
             <View style={styles.row}>
               <View style={styles.rowHeader}>
-                <Text style={styles.time}>
-                  {new Date(item.timestamp).toLocaleTimeString()}
-                </Text>
-                <Text style={styles.time}>
-                  {normalizeChannelCategory(item.category) ?? 'LOG'}
-                </Text>
-                <Text
-                  style={[
-                    styles.badge,
-                    level === 'warn' && styles.warnBadge,
-                    level === 'error' && styles.errorBadge,
-                  ]}
-                >
-                  {level.toUpperCase()}
-                </Text>
-              </View>
-              <Text selectable style={styles.summary}>
-                {summary}
-              </Text>
-              {item.truncated && (
-                <Text style={styles.warning}>
-                  {zh
-                    ? `已截断 · 原 ${item.originalBytes} 字节`
-                    : `Truncated · originally ${item.originalBytes} bytes`}
-                </Text>
-              )}
-              {(item.message !== summary || /[\r\n]/.test(item.message)) && (
-                <CollapsibleSection compact title={bodyLabel}>
-                  <CopyButton text={item.message} label={bodyLabel} />
-                  <Text selectable style={styles.original}>
-                    {item.message}
+                <TouchableOpacity accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={toggle} style={styles.rowToggle}>
+                  <Text numberOfLines={1} style={[styles.mono, styles.dim, styles.meta]}>
+                    {channelTime(entry.timestamp)} · {module} · <Text style={severity === 'error' ? styles.error : undefined}>{label}</Text>
                   </Text>
-                </CollapsibleSection>
-              )}
-              {!!item.attachments?.length && (
-                <CollapsibleSection compact title={zh ? '报文' : 'Payload'}>
-                  {item.attachments.map((part, index) => (
-                    <View key={index}>
-                      <Text style={styles.note}>{part.label}</Text>
-                      <Text selectable style={styles.original}>
-                        {part.value}
-                      </Text>
-                      <CopyButton text={part.value} label={part.label} />
-                    </View>
+                  <Text style={[styles.mono, styles.dim]}>{open ? '−' : '+'}</Text>
+                </TouchableOpacity>
+                {open && <CopyButton compact text={entry.message} />}
+              </View>
+              {open ? (
+                <ScrollView horizontal nestedScrollEnabled directionalLockEnabled style={styles.codeBlock}>
+                  <TouchableOpacity onPress={toggle} activeOpacity={1} style={styles.codeContent}>
+                    <Text style={[styles.mono, styles.codeText]}>{formatChannelDetail(entry.message)}</Text>
+                  </TouchableOpacity>
+                </ScrollView>
+              ) : (
+                <TouchableOpacity onPress={toggle} accessible={false}>
+                  {preview.split('\n').map((line, index) => (
+                    <Text key={index} numberOfLines={1} style={[styles.mono, severity === 'error' && styles.error]}>{line}</Text>
                   ))}
-                </CollapsibleSection>
+                  {count > 1 && <Text style={[styles.mono, styles.dim]}>×{count} · {channelTime(entry.timestamp)}–{channelTime(last)}</Text>}
+                </TouchableOpacity>
               )}
-              <CollapsibleSection
-                compact
-                title={zh ? '原始详情' : 'Raw details'}
-              >
-                <RawDetails
-                  entry={item}
-                  label={zh ? '原始 JSON' : 'Raw JSON'}
-                />
-              </CollapsibleSection>
+              {entry.truncated && <Text style={[styles.mono, styles.dim]}>{t('panel.channelTruncated', { bytes: entry.originalBytes ?? 0 })}</Text>}
             </View>
           );
         }}
@@ -248,95 +118,27 @@ export function LogChannelTab({
     </View>
   );
 }
-// Mounted only when the section expands; copy and display share the same serialization.
-function RawDetails({
-  entry,
-  label,
-}: {
-  entry: LogChannelEntry;
-  label: string;
-}) {
-  const raw = JSON.stringify(entry, null, 2);
-  return (
-    <>
-      <CopyButton text={raw} label={label} />
-      <Text selectable style={styles.original}>
-        {raw}
-      </Text>
-    </>
-  );
-}
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Colors.background },
-  levelBar: {
-    flexDirection: 'row',
-    gap: 6,
-    paddingHorizontal: 12,
-    paddingTop: 10,
+  toolbar: { gap: Spacing.XS, paddingVertical: Spacing.XS, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: Colors.borderLight },
+  controls: { flexGrow: 0 },
+  filterRow: { alignItems: 'center', gap: Spacing.XS, paddingHorizontal: Spacing.SM },
+  tag: { minHeight: 30, justifyContent: 'center', paddingHorizontal: Spacing.SM, borderRadius: Radius.SM, borderWidth: StyleSheet.hairlineWidth, borderColor: Colors.border },
+  tagText: { fontSize: 12, color: Colors.textSecondary, fontWeight: '500' },
+  active: { backgroundColor: Colors.surfaceElevated, borderColor: Colors.textMuted },
+  note: { fontSize: 12, color: Colors.textSecondary, padding: Spacing.SM },
+  row: { paddingHorizontal: Spacing.SM, paddingVertical: 6, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: Colors.borderLight },
+  rowHeader: { flexDirection: 'row', alignItems: 'center', gap: Spacing.SM },
+  rowToggle: { flex: 1, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', minHeight: 24, gap: Spacing.XS },
+  mono: {
+    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+    fontVariant: ['tabular-nums'], fontSize: 12, lineHeight: 17, color: Colors.text,
   },
-  toolbar: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    columnGap: 14,
-    paddingHorizontal: 12,
-    paddingVertical: 4,
-  },
-  action: { color: Colors.primary, fontSize: 12, paddingVertical: 6 },
-  disabled: { color: Colors.textMuted },
-  categoryBar: { flexGrow: 0 },
-  categoryPills: {
-    flexDirection: 'row',
-    gap: 6,
-    paddingHorizontal: 12,
-    paddingBottom: 4,
-  },
-  pill: {
-    justifyContent: 'center',
-    minHeight: 32,
-    paddingHorizontal: 10,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    backgroundColor: Colors.surface,
-  },
-  pillSelected: {
-    borderColor: Colors.primary,
-    backgroundColor: Colors.primaryDim,
-  },
-  pillLabel: { fontSize: 12, color: Colors.textSecondary },
-  pillLabelSelected: { color: Colors.primaryLight },
-  note: {
-    color: Colors.textSecondary,
-    fontSize: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-  },
-  row: {
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: Colors.borderLight,
-    padding: 12,
-    gap: 6,
-  },
-  rowHeader: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  time: { fontSize: 12, color: Colors.textSecondary },
-  badge: {
-    fontSize: 10,
-    fontWeight: '600',
-    paddingHorizontal: 5,
-    paddingVertical: 2,
-    borderRadius: 4,
-    color: Colors.textSecondary,
-    backgroundColor: Colors.surfaceElevated,
-  },
-  warnBadge: { color: Colors.warning, backgroundColor: Colors.warningDim },
-  errorBadge: { color: Colors.error, backgroundColor: Colors.errorDim },
-  summary: { fontSize: 14, fontWeight: '500', color: Colors.text },
-  original: {
-    fontSize: 12,
-    lineHeight: 18,
-    fontFamily: 'monospace',
-    color: Colors.text,
-  },
-  warning: { fontSize: 12, color: Colors.warning },
+  dim: { color: Colors.textSecondary },
+  meta: { flexShrink: 1 },
+  error: { color: Colors.error },
+  codeBlock: { backgroundColor: Colors.codeBackground, borderRadius: Radius.SM, marginTop: Spacing.XS },
+  codeContent: { flexShrink: 0, padding: Spacing.SM },
+  codeText: { color: Colors.codeText },
 });

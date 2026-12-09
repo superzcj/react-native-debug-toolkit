@@ -1,4 +1,11 @@
 {
+  "web.channelEnable": "Enable {module}",
+  "web.channelExportModule": "Export module",
+  "web.channelExportDay": "Export date",
+  "web.channelNoLogs": "No logs received yet",
+  "web.channelHiddenLogs": "Logs hidden by the current filters ({count})",
+  "web.channelShowAll": "Show all",
+  "web.reconnecting": "Reconnecting…",
   "web.title": "DT Hub Console",
   "web.app": "App",
   "web.loading": "Loading…",
@@ -92,8 +99,6 @@
   "web.type.zustand": "State",
   "web.type.native": "Native",
   "web.channelTruncated": "Truncated · originally {bytes} bytes",
-  "web.channelMessage": "Message body",
-  "web.channelTextExport": "Export filtered log text",
-  "web.channelRawExport": "Export raw JSON",
-  "web.channelRetainedHint": "The list covers the latest 1,000 events. Raw JSON includes the full channel history retained by Hub."
+  "web.channelTextExport": "Export .txt",
+  "web.channelRawExport": "Export raw JSON"
 }

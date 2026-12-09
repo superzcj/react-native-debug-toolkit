@@ -310,7 +310,7 @@ export function FloatPanelView({ features, panelOpen, panelTarget, panelRequest,
                 }
               }} />
               <View style={styles.contentColumn}>
-                {activeFeature && activeSummary && (
+                {activeFeature && activeSummary && !activeFeature.name.startsWith('channel.') && (
                   <FeatureIntroCard
                     title={featureLabel(activeFeature)}
                     summary={activeSummary}

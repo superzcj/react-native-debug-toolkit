@@ -8,7 +8,7 @@ const {
 const { createErrorResponse, getHttpStatus } = require('../protocol/errors');
 const {
   isValidAppId, isValidSessionId, validateDeviceMetadata,
-  isValidSequence, validateWireEvent,
+  isValidEventType, isValidSequence, validateWireEvent,
 } = require('../protocol/validation');
 const { sendJson, readJsonBody, sendError, getSourceIp } = require('./httpUtils');
 const { parseIsoInstant, toIsoInstant } = require('../protocol/time');
@@ -365,6 +365,20 @@ function handleQueryEvents(req, res, hub, appId, sessionId) {
 
   const url = new URL(req.url || '/', 'http://localhost');
   const fromSequence = parseSinceSequence(url, req.headers);
+  const type = url.searchParams.get('type');
+  const order = url.searchParams.get('order');
+  const hasCursor = fromSequence !== undefined || url.searchParams.has('sinceSequence') || url.searchParams.has('cursor');
+  const window = url.searchParams.get('window');
+  const ordinaryWindow = window === 'ordinary';
+  if (window && !ordinaryWindow) {
+    return sendError(res, 'INVALID_ARGUMENT', 'Invalid window');
+  }
+  if (order !== null && (order !== 'desc' || !isValidEventType(type) || url.searchParams.getAll('type').length !== 1 || hasCursor)) {
+    return sendError(res, 'INVALID_ARGUMENT', 'order=desc requires one event type and no sequence cursor');
+  }
+  if (ordinaryWindow && (url.searchParams.has('type') || order || hasCursor)) {
+    return sendError(res, 'INVALID_ARGUMENT', 'window=ordinary cannot be combined with type, order, or a sequence cursor');
+  }
   const timeBasis = parseTimeBasis(url, 'received');
   if (!timeBasis) {
     return sendError(res, 'INVALID_ARGUMENT', 'Invalid timeBasis');
@@ -381,7 +395,9 @@ function handleQueryEvents(req, res, hub, appId, sessionId) {
   const result = session.queryEvents({
     since: url.searchParams.get('since'),
     until: url.searchParams.get('until'),
-    type: url.searchParams.get('type'),
+    type,
+    order,
+    ordinaryWindow,
     severity: url.searchParams.get('severity'),
     text: url.searchParams.get('text'),
     limit: parseInt(url.searchParams.get('limit') || '200', 10),
@@ -392,6 +408,7 @@ function handleQueryEvents(req, res, hub, appId, sessionId) {
   sendJson(res, 200, {
     ok: true,
     events: result.events,
+    ackThrough: info.ackThrough,
     nextSequence: result.nextSequence ?? null,
     hasMore: result.hasMore,
     total: result.total,
@@ -417,6 +434,7 @@ function handleStream(req, res, hub, appId, sessionId) {
     'cache-control': 'no-cache',
     'connection': 'keep-alive',
   });
+  res.flushHeaders();
 
   let bufferBytes = 0;
   const maxBuffer = 512 * 1024;
