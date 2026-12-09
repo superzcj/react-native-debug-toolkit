@@ -4,7 +4,7 @@ const { normalizeEndpoint } = require('../protocol/validation');
 
 const LOCAL_HUB_ENDPOINT = 'http://127.0.0.1:3800';
 const HUB_READY_NAME = 'react-native-debug-toolkit-hub';
-const HUB_PROTOCOL_VERSION = 1;
+const { PROTOCOL_VERSION: HUB_PROTOCOL_VERSION } = require('../protocol/constants');
 const READY_TIMEOUT_MS = 800;
 const defaultFetch = typeof fetch === 'function' ? fetch : null;
 

@@ -39,6 +39,7 @@ export function createChannelFeature<TPayload, TEntry extends { id?: string }>(
     persist?: ChannelFeaturePersistConfig<TEntry>;
     /** Return null to skip, or the (possibly modified) payload to proceed. */
     beforePush?: (payload: TPayload) => TPayload | null;
+    onAppend?: (entry: TEntry) => void;
     /** Called after channel subscription in setup. Return a cleanup function. */
     onSetup?: () => (() => void) | void;
   },
@@ -86,7 +87,9 @@ export function createChannelFeature<TPayload, TEntry extends { id?: string }>(
         if (filtered == null) {
           return;
         }
-        logStore.push(sanitizeDebugLogEntry(toEntry(filtered, getId())) as TEntry, maxLogs);
+        const entry = toEntry(filtered, getId());
+        logStore.push(entry, maxLogs);
+        options.onAppend?.(entry);
       });
       const cleanup = options.onSetup?.();
       if (cleanup) {

@@ -96,7 +96,10 @@ export function createToolkitHost(input?: unknown): ToolkitHost {
       initialize = Promise.all([detect(), logs.initialize(lifetime.signal)]).then(() => {
         if (disposed || lifetime.signal.aborted) { return; }
         configureLocale(config.locale);
-        drivers = createFeatureDrivers({ logs: logs!, debugBuild: nativeDebug ?? fallbackDev ?? false, panel });
+        drivers = createFeatureDrivers({
+          logs: logs!, debugBuild: nativeDebug ?? fallbackDev ?? false, panel,
+          connectEnabled: config.features.connect.enabled && !config.features.connect.issues.length,
+        });
       });
     }
     return initialize;

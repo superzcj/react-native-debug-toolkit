@@ -3,7 +3,7 @@
 const path = require('path');
 const os = require('os');
 const { execFile } = require('child_process');
-const { DEFAULT_PORT } = require('../../protocol/constants');
+const { DEFAULT_PORT, DEFAULT_DATA_DIR } = require('../../protocol/constants');
 const { createHubServer } = require('../../server/hubServer');
 const { isLoopback } = require('../../protocol/validation');
 const { claimProject, enableState, disableState } = require('../../../../metro/activation');
@@ -38,7 +38,7 @@ function resolveDevOptions(options = {}, cwd = process.cwd()) {
       ...options,
       bind: '127.0.0.1',
       port,
-      dataDir: options.dataDir || path.join(cwd, '.debug-toolkit', 'hub'),
+      dataDir: options.dataDir || path.join(cwd, ...DEFAULT_DATA_DIR),
       advertiseUrl: `http://127.0.0.1:${port}`,
     };
   }
@@ -48,7 +48,7 @@ function resolveDevOptions(options = {}, cwd = process.cwd()) {
     ...options,
     bind: options.bind || '0.0.0.0',
     port,
-    dataDir: options.dataDir || path.join(cwd, '.debug-toolkit', 'hub'),
+    dataDir: options.dataDir || path.join(cwd, ...DEFAULT_DATA_DIR),
     advertiseUrl: url || `http://${findLanAddress()}:${port}`,
   };
 }
@@ -92,7 +92,7 @@ function tryAdbReverse(port) {
 async function hubStartCommand(options) {
   const bind = options.bind || '127.0.0.1';
   const port = options.port || DEFAULT_PORT;
-  const dataDir = options.dataDir || path.join(os.homedir(), '.react-native-debug-toolkit', 'hub-data');
+  const dataDir = options.dataDir || path.join(process.cwd(), ...DEFAULT_DATA_DIR);
   const advertiseUrl = options.advertiseUrl || `http://${bind}:${port}`;
 
   const { start, stop } = createHubServer({

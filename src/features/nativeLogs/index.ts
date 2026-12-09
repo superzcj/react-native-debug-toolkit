@@ -1,3 +1,4 @@
+import { sanitizeDebugLogEntry } from '../../utils/deviceReport';
 import { NativeLogTab } from './NativeLogTab';
 import type { DebugFeature, DebugFeatureListener, NativeLogEntry } from '../../types';
 import { createPersistedObservableStore } from '../../utils/createPersistedObservableStore';
@@ -35,6 +36,7 @@ function shouldKeepEntry(entry: Omit<NativeLogEntry, 'id'>, config?: NativeLogsF
 export const createNativeLogsFeature = (
   config: NativeLogsFeatureConfig | undefined,
   runtime: LogRuntimeContext,
+  onAppend?: (entry: NativeLogEntry) => void,
 ): DebugFeature<NativeLogEntry[]> => {
   const maxLogs = config?.maxLogs ?? DEFAULT_MAX_LOGS;
   const pollIntervalMs = Math.max(100, Math.floor(config?.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS));
@@ -60,7 +62,9 @@ export const createNativeLogsFeature = (
       const entries = await drainNativeLogs(DEFAULT_DRAIN_LIMIT);
       if (!initialized || !runtime.active || epoch !== generation) { return; }
       entries.filter((e) => shouldKeepEntry(e, config)).forEach((entry) => {
-        logStore.push({ ...entry, id: logStore.nextId() }, maxLogs);
+        const snapshot = sanitizeDebugLogEntry({ ...entry, id: logStore.nextId() }) as NativeLogEntry;
+        logStore.push(snapshot, maxLogs);
+        onAppend?.(snapshot);
       });
     } finally { draining = false; }
   }

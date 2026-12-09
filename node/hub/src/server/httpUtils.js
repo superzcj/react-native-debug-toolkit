@@ -4,6 +4,7 @@ const MAX_BODY_BYTES = 2 * 1024 * 1024;
 
 function sendJson(res, statusCode, payload) {
   const body = JSON.stringify(payload);
+  if (statusCode === 413) res.setHeader('connection', 'close');
   res.writeHead(statusCode, {
     'content-type': 'application/json; charset=utf-8',
     'content-length': Buffer.byteLength(body),
@@ -22,21 +23,24 @@ function readJsonBody(req, maxBytes) {
     let size = 0;
     const chunks = [];
     req.on('data', (chunk) => {
+      if (size > limit) return;
       size += chunk.length;
       if (size > limit) {
         reject(Object.assign(new Error('Request body too large'), { statusCode: 413 }));
-        req.destroy();
+        chunks.length = 0;
         return;
       }
       chunks.push(chunk);
     });
     req.on('end', () => {
+      if (size > limit) return;
       const raw = Buffer.concat(chunks).toString('utf8');
       if (!raw) { resolve(null); return; }
       try { resolve(JSON.parse(raw)); }
       catch { reject(Object.assign(new Error('Invalid JSON'), { statusCode: 400 })); }
     });
     req.on('error', reject);
+    req.on('aborted', () => reject(new Error('Request aborted')));
   });
 }
 

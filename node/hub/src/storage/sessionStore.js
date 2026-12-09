@@ -3,17 +3,40 @@
 const fs = require('fs');
 const path = require('path');
 const { DatabaseSync } = require('node:sqlite');
-const { Mutex, atomicWriteJson } = require('./fsUtils');
 const { generateDeviceId } = require('../protocol/deviceId');
 const { createEventEnvelope, createControlRecord } = require('../protocol/envelope');
-const { STALE_TIMEOUT_MS, SESSION_NOTE_MAX_CHARS } = require('../protocol/constants');
-const { TIME_CLIP_MS, isValidTimestampMs, parseIsoInstant, toIsoInstant } = require('../protocol/time');
+const { STALE_TIMEOUT_MS, MAX_ENVELOPE_BYTES, SESSION_NOTE_MAX_CHARS } = require('../protocol/constants');
+const { validateWireEvent } = require('../protocol/validation');
+const { TIME_CLIP_MS, parseIsoInstant, toIsoInstant } = require('../protocol/time');
+
+const EVENT_TIME = "typeof(ts) = 'integer' AND ts BETWEEN 1 AND " + TIME_CLIP_MS;
+
+function timeFilter(timeBasis, sinceMs, untilMs) {
+  const eventTime = timeBasis === 'event';
+  const column = eventTime ? 'ts' : 'received_at';
+  const clauses = eventTime ? [EVENT_TIME] : [];
+  const params = [];
+  if (Number.isFinite(sinceMs)) {
+    const since = eventTime ? sinceMs : toIsoInstant(sinceMs);
+    if (since != null) {
+      clauses.push(!eventTime && since.length !== 24 ? '0' : column + ' >= ?');
+      if (eventTime || since.length === 24) params.push(since);
+    }
+  }
+  if (Number.isFinite(untilMs)) {
+    const until = eventTime ? untilMs : toIsoInstant(untilMs);
+    if (until != null && (eventTime || until.length === 24)) {
+      clauses.push(column + ' <= ?'); params.push(until);
+    }
+  }
+  return { clauses, params };
+}
 
 function rowToEvent(row) {
   try {
     return JSON.parse(row.data_json);
   } catch (error) {
-    throw new Error(`会话数据库事件数据损坏: ${error.message}`);
+    throw new Error('会话数据库事件数据损坏: ' + error.message);
   }
 }
 
@@ -22,299 +45,161 @@ class SessionStore {
     this._dir = sessionDir;
     this._appId = appId;
     this._sessionId = sessionId;
-    this._manifestPath = path.join(sessionDir, 'manifest.json');
     this._dbPath = path.join(sessionDir, 'session.db');
-    this._mutex = new Mutex();
-    this._manifest = null;
-    this._ackThrough = 0;
-    this._device = null;
-    this._deviceId = null;
-    this._lastSeenAt = null;
-    this._startedAt = null;
-    this._syncState = 'live';
-    this._sourceIp = null;
-    this._truncated = false;
-    this._note = null;
+    this._state = null;
     this._db = null;
     this._listeners = new Set();
+    this.storageBytes = 0;
+    this._purged = false;
   }
 
   initialize() {
+    const exists = fs.existsSync(this._dbPath);
+    if (exists) {
+      this._state = this._read(db => db.prepare('SELECT * FROM session_state WHERE id = 1').get());
+      if (!this._state) throw new Error('Missing session state in ' + this._dbPath);
+      this._appId = this._state.app_id;
+      return;
+    }
     fs.mkdirSync(this._dir, { recursive: true });
-    this._loadManifest();
-    this._openDatabase();
-  }
-
-  _loadManifest() {
+    this._openWriter();
+    this._db.exec('BEGIN');
     try {
-      const raw = fs.readFileSync(this._manifestPath, 'utf8');
-      this._manifest = JSON.parse(raw);
-      this._ackThrough = Number(this._manifest.ackThrough) || 0;
-      this._device = this._manifest.device || null;
-      this._deviceId = this._manifest.deviceId || null;
-      this._lastSeenAt = this._manifest.lastSeenAt || this._manifest.lastActiveAt || null;
-      this._startedAt = this._manifest.startedAt || null;
-      this._syncState = this._manifest.syncState || 'live';
-      this._sourceIp = this._manifest.sourceIp || null;
-      this._truncated = !!this._manifest.truncated;
-      this._note = typeof this._manifest.note === 'string' && this._manifest.note.trim()
-        ? this._manifest.note.trim()
-        : null;
-    } catch {
-      this._manifest = null;
-      this._ackThrough = 0;
+      this._db.exec("CREATE TABLE session_state (" +
+        "id INTEGER PRIMARY KEY CHECK (id = 1), app_id TEXT NOT NULL, device_json TEXT NOT NULL," +
+        "device_id TEXT NOT NULL, ack INTEGER NOT NULL, last_seen_at TEXT NOT NULL," +
+        "started_at TEXT NOT NULL, sync_state TEXT NOT NULL, source_ip TEXT NOT NULL, note TEXT);" +
+        "CREATE TABLE events (sequence INTEGER PRIMARY KEY, ts INTEGER NOT NULL," +
+        "received_at TEXT NOT NULL, type TEXT NOT NULL, severity TEXT NOT NULL, data_json TEXT NOT NULL);" +
+        "CREATE INDEX idx_events_type ON events(type, sequence);" +
+        "CREATE INDEX idx_events_ordinary ON events(sequence) WHERE type NOT GLOB 'channel.*';");
+      this._db.exec('COMMIT');
+    } catch (error) {
+      try { this._db.exec('ROLLBACK'); } catch { /* SQLite may already have rolled back. */ }
+      throw error;
     }
   }
 
-  _openDatabase() {
+  _read(fn) {
+    if (this._db) return fn(this._db);
     let db;
     try {
-      db = new DatabaseSync(this._dbPath);
-      db.exec('PRAGMA journal_mode = WAL');
-      db.exec('PRAGMA synchronous = FULL');
-      db.exec(`CREATE TABLE IF NOT EXISTS events(
-        session_id TEXT NOT NULL,
-        sequence INTEGER NOT NULL,
-        ts INTEGER NOT NULL,
-        received_at TEXT NOT NULL,
-        type TEXT NOT NULL,
-        severity TEXT NOT NULL,
-        data_json TEXT NOT NULL,
-        PRIMARY KEY (session_id, sequence)
-      )`);
-      db.exec('CREATE INDEX IF NOT EXISTS idx_events_type ON events(session_id, type)');
-      db.exec('CREATE INDEX IF NOT EXISTS idx_events_severity ON events(session_id, severity)');
-      db.prepare(
-        'DELETE FROM events WHERE session_id = ? AND sequence > ?',
-      ).run(this._sessionId, this._ackThrough);
-      this._db = db;
+      db = new DatabaseSync(this._dbPath, { readOnly: true });
+      return fn(db);
+    }
+    catch (error) {
+      throw new Error('无法打开会话数据库 ' + this._dbPath + ': ' + error.message, { cause: error });
+    } finally { db?.close(); }
+  }
+
+  _openWriter() {
+    if (this._db) return;
+    const db = new DatabaseSync(this._dbPath);
+    try {
+      db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL');
     } catch (error) {
-      try { db?.close(); } catch { /* ignore */ }
-      throw new Error(`无法打开会话数据库 ${this._dbPath}: ${error.message}`);
+      db.close();
+      throw error;
     }
+    this._db = db;
+    this._insert = null;
+    this._update = null;
+    this._stream = null;
   }
 
-  _saveManifest() {
-    this._manifest = {
-      sessionId: this._sessionId,
-      appId: this._appId,
-      deviceId: this._deviceId,
-      device: this._device,
-      ackThrough: this._ackThrough,
-      lastSeenAt: this._lastSeenAt,
-      lastActiveAt: this._lastSeenAt,
-      startedAt: this._startedAt,
-      syncState: this._syncState,
-      sourceIp: this._sourceIp,
-      truncated: this._truncated,
-      note: this._note,
-      updatedAt: new Date().toISOString(),
+  open(params, sourceIp) {
+    const ack = this._state?.ack ?? 0;
+    if (params.clientAckThrough > ack) {
+      return { ok: false, code: 'SESSION_EXPIRED', message: 'Previously acknowledged events are missing. Start a new session.' };
+    }
+    const deviceJson = JSON.stringify(params.device);
+    if (this._state && (deviceJson !== this._state.device_json
+        || params.appId && params.appId !== this._appId)) {
+      return { ok: false, code: 'SESSION_METADATA_CONFLICT' };
+    }
+
+    const isResume = !!this._state;
+    const now = new Date().toISOString();
+    if (!isResume) {
+      const deviceId = generateDeviceId(this._appId, params.device.platform,
+        params.device.manufacturer, params.device.model, sourceIp);
+      const startedAt = toIsoInstant(params.startedAt) || parseIsoInstant(params.startedAt) && params.startedAt || now;
+      this._state = this._db.prepare(
+        "INSERT INTO session_state VALUES (1, ?, ?, ?, 0, ?, ?, 'live', ?, NULL) RETURNING *",
+      ).get(this._appId, deviceJson, deviceId, now, startedAt, sourceIp);
+    } else {
+      this._state.last_seen_at = now;
+      this._state.sync_state = 'live';
+    }
+    return {
+      ok: true, isResume, sessionId: this._sessionId, deviceId: this._state.device_id,
+      ackThrough: ack, expectedSequence: ack + 1, rejected: [],
     };
-    atomicWriteJson(this._manifestPath, this._manifest);
   }
 
-  async open(params, sourceIp) {
-    await this._mutex.acquire();
-    try {
-      if (this._manifest) {
-        if (this._manifest.appId !== this._appId) {
-          return { ok: false, code: 'SESSION_METADATA_CONFLICT' };
-        }
-        if (JSON.stringify(this._device || {}) !== JSON.stringify(params.device || {})) {
-          return { ok: false, code: 'SESSION_METADATA_CONFLICT' };
-        }
-      }
-
-      const deviceId = generateDeviceId(
-        this._appId,
-        params.device?.platform,
-        params.device?.manufacturer,
-        params.device?.model,
-        sourceIp,
-      );
-
-      const isResume = !!this._manifest;
-      this._device = params.device;
-      this._deviceId = deviceId;
-      this._lastSeenAt = new Date().toISOString();
-      this._syncState = 'live';
-      this._sourceIp = sourceIp;
-      if (!this._startedAt) {
-        this._startedAt = params.startedAt
-          ? new Date(params.startedAt).toISOString()
-          : this._lastSeenAt;
-      }
-
-      this._saveManifest();
-
-      return {
-        ok: true,
-        isResume,
-        sessionId: this._sessionId,
-        deviceId,
-        ackThrough: this._ackThrough,
-        expectedSequence: this._ackThrough + 1,
-        rejected: [],
-      };
-    } finally {
-      this._mutex.release();
+  appendEvents(firstSequence, wireEvents, storageFull = false) {
+    if (this._purged) return { ok: false, code: 'SESSION_EXPIRED' };
+    const ackThrough = this._state.ack;
+    const expectedSequence = ackThrough + 1;
+    if (firstSequence > expectedSequence) {
+      return { ok: false, code: 'INVALID_ARGUMENT', message: 'Gap detected', expectedSequence };
     }
-  }
 
-  async appendEvents(firstSequence, wireEvents) {
-    await this._mutex.acquire();
+    const last = firstSequence + (wireEvents.length - 1);
+    const rejected = firstSequence <= ackThrough ? this._read(db => db.prepare(
+      "SELECT data_json FROM events WHERE type = 'event_rejected' AND sequence BETWEEN ? AND ? ORDER BY sequence",
+    ).all(firstSequence, Math.min(last, ackThrough)).map(row => rowToEvent(row).data)) : [];
+    if (last <= ackThrough) return { ok: true, ackThrough, expectedSequence, rejected };
+    if (storageFull) return { ok: false, code: 'STORAGE_FULL', message: 'Hub storage is full' };
+
+    this._openWriter();
+    this._insert ??= this._db.prepare('INSERT INTO events VALUES (?, ?, ?, ?, ?, ?)');
+    this._update ??= this._db.prepare('UPDATE session_state SET ack = ?, last_seen_at = ?, sync_state = ? WHERE id = 1');
+    const meta = { sessionId: this._sessionId, appId: this._appId, deviceId: this._state.device_id };
+    const lastSeenAt = new Date().toISOString();
+    const channels = this._channels();
+    this._db.exec('BEGIN');
     try {
-      const expectedSeq = this._ackThrough + 1;
-      let startIdx = 0;
-
-      if (firstSequence <= this._ackThrough) {
-        const skipCount = this._ackThrough - firstSequence + 1;
-        if (skipCount >= wireEvents.length) {
-          return {
-            ok: true,
-            ackThrough: this._ackThrough,
-            expectedSequence: expectedSeq,
-            rejected: [],
-          };
+      for (let i = Math.max(0, expectedSequence - firstSequence); i < wireEvents.length; i++) {
+        const wire = wireEvents[i];
+        const message = validateWireEvent(wire, channels);
+        let event = message ? null : createEventEnvelope(wire, meta);
+        let json = event && JSON.stringify(event);
+        if (message || Buffer.byteLength(json) > MAX_ENVELOPE_BYTES) {
+          const rejection = message
+            ? { sequence: wire.sequence, reason: 'VALIDATION_ERROR', message }
+            : { sequence: wire.sequence, reason: 'ENVELOPE_TOO_LARGE' };
+          rejected.push(rejection);
+          event = createControlRecord('event_rejected', meta, rejection);
+          json = JSON.stringify(event);
         }
-        startIdx = skipCount;
-        if (wireEvents[startIdx].sequence !== expectedSeq) {
-          return {
-            ok: false,
-            code: 'INVALID_ARGUMENT',
-            message: 'Non-contiguous sequence after duplicate prefix',
-          };
-        }
-      } else if (firstSequence > expectedSeq) {
-        return {
-          ok: false,
-          code: 'INVALID_ARGUMENT',
-          message: `Gap detected: expected sequence ${expectedSeq}, got ${firstSequence}`,
-          expectedSequence: expectedSeq,
-        };
+        this._insert.run(event.sequence, event.timestamp, event.receivedAt, event.type, event.severity, json);
       }
-
-      const newEvents = wireEvents.slice(startIdx);
-      if (newEvents.length === 0) {
-        return {
-          ok: true,
-          ackThrough: this._ackThrough,
-          expectedSequence: expectedSeq,
-          rejected: [],
-        };
-      }
-
-      for (let i = 0; i < newEvents.length; i += 1) {
-        const expected = expectedSeq + i;
-        if (newEvents[i].sequence !== expected) {
-          return {
-            ok: false,
-            code: 'INVALID_ARGUMENT',
-            message: `Non-contiguous sequence: expected ${expected}, got ${newEvents[i].sequence}`,
-          };
-        }
-      }
-
-      const sessionMeta = {
-        sessionId: this._sessionId,
-        appId: this._appId,
-        deviceId: this._deviceId,
-      };
-
-      const batch = [];
-      const rejected = [];
-      for (const wireEvent of newEvents) {
-        try {
-          const envelope = createEventEnvelope(wireEvent, sessionMeta);
-          const json = JSON.stringify(envelope);
-          if (Buffer.byteLength(json) > 64 * 1024) {
-            const control = createControlRecord('event_rejected', sessionMeta, {
-              sequence: wireEvent.sequence,
-              reason: 'ENVELOPE_TOO_LARGE',
-              originalType: wireEvent.type,
-            });
-            batch.push([control, JSON.stringify(control)]);
-            rejected.push({ sequence: wireEvent.sequence, reason: 'ENVELOPE_TOO_LARGE' });
-          } else {
-            batch.push([envelope, json]);
-          }
-        } catch (error) {
-          const control = createControlRecord('event_rejected', sessionMeta, {
-            sequence: wireEvent.sequence,
-            reason: 'VALIDATION_ERROR',
-            message: error.message,
-          });
-          batch.push([control, JSON.stringify(control)]);
-          rejected.push({
-            sequence: wireEvent.sequence,
-            reason: 'VALIDATION_ERROR',
-            message: error.message,
-          });
-        }
-      }
-
-      const insert = this._db.prepare(
-        'INSERT INTO events(session_id, sequence, ts, received_at, type, severity, data_json) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      );
-      this._db.exec('BEGIN');
-      try {
-        for (const [envelope, json] of batch) {
-          insert.run(
-            this._sessionId,
-            envelope.sequence,
-            envelope.timestamp,
-            envelope.receivedAt,
-            envelope.type,
-            envelope.severity,
-            json,
-          );
-        }
-        this._db.exec('COMMIT');
-      } catch (error) {
-        try { this._db.exec('ROLLBACK'); } catch { /* preserve original error */ }
-        throw error;
-      }
-
-      this._ackThrough = expectedSeq + newEvents.length - 1;
-      this._lastSeenAt = new Date().toISOString();
-      this._saveManifest();
-
-      if (this._listeners.size) {
-        const envelopes = batch.map(([envelope]) => envelope);
-        for (const listener of this._listeners) {
-          try { listener(envelopes); } catch { /* ignore */ }
-        }
-      }
-
-      return {
-        ok: true,
-        ackThrough: this._ackThrough,
-        expectedSequence: this._ackThrough + 1,
-        rejected,
-      };
-    } finally {
-      this._mutex.release();
+      this._update.run(last, lastSeenAt, this._state.sync_state);
+      this._db.exec('COMMIT');
+    } catch (error) {
+      try { this._db.exec('ROLLBACK'); } catch { /* SQLite may already have rolled back. */ }
+      throw error;
     }
+
+    this._state.ack = last;
+    this._state.last_seen_at = lastSeenAt;
+    for (const listener of this._listeners) {
+      try { listener(); } catch (error) { console.error(error); }
+    }
+    return { ok: true, ackThrough: last, expectedSequence: last + 1, rejected };
   }
 
-  async heartbeat(syncState) {
-    await this._mutex.acquire();
-    try {
-      this._lastSeenAt = new Date().toISOString();
-      this._syncState = syncState || 'live';
-      this._saveManifest();
-      return {
-        ok: true,
-        lastSeenAt: this._lastSeenAt,
-        connectionState: 'active',
-        syncState: this._syncState,
-      };
-    } finally {
-      this._mutex.release();
-    }
+  _device() {
+    return this._deviceCache ??= JSON.parse(this._state.device_json);
   }
 
-  async setNote(rawNote) {
+  _channels() {
+    return this._channelIds ??= new Set(this._device().logChannels?.map(channel => channel.id));
+  }
+
+  setNote(rawNote) {
+    if (this._purged) return { ok: false, code: 'SESSION_EXPIRED' };
     if (rawNote !== null && typeof rawNote !== 'string') {
       return { ok: false, code: 'INVALID_ARGUMENT', message: 'note must be a string or null' };
     }
@@ -327,197 +212,145 @@ class SessionStore {
         message: `note must be at most ${SESSION_NOTE_MAX_CHARS} characters`,
       };
     }
-    await this._mutex.acquire();
+    const wasArchived = !this._db;
+    this._openWriter();
     try {
-      this._note = nextNote;
-      this._saveManifest();
-      return { ok: true, sessionId: this._sessionId, note: this._note };
+      if (!Object.prototype.hasOwnProperty.call(this._state, 'note')) {
+        this._db.exec('ALTER TABLE session_state ADD COLUMN note TEXT');
+      }
+      this._db.prepare('UPDATE session_state SET note = ? WHERE id = 1').run(nextNote);
+      this._state.note = nextNote;
+      return { ok: true, sessionId: this._sessionId, note: nextNote };
     } finally {
-      this._mutex.release();
+      if (wasArchived) this.archive();
     }
   }
 
-  getConnectionState() {
-    if (!this._lastSeenAt) return 'stale';
-    const elapsed = Date.now() - new Date(this._lastSeenAt).getTime();
-    return elapsed <= STALE_TIMEOUT_MS ? 'active' : 'stale';
+  heartbeat(syncState) {
+    if (this._purged) return { ok: false, code: 'SESSION_EXPIRED' };
+    this._state.last_seen_at = new Date().toISOString();
+    this._state.sync_state = syncState || 'live';
+    return { ok: true, lastSeenAt: this._state.last_seen_at, connectionState: 'active', syncState: this._state.sync_state };
   }
 
   getSessionInfo() {
+    const state = this._state;
     return {
-      sessionId: this._sessionId,
-      appId: this._appId,
-      deviceId: this._deviceId,
-      device: this._device,
-      ackThrough: this._ackThrough,
-      lastSeenAt: this._lastSeenAt,
-      startedAt: this._startedAt,
-      connectionState: this.getConnectionState(),
-      syncState: this._syncState,
-      sourceIp: this._sourceIp,
-      truncated: this._truncated,
-      note: this._note,
+      sessionId: this._sessionId, appId: this._appId, deviceId: state.device_id,
+      device: this._device(), ackThrough: state.ack, startedAt: state.started_at,
+      lastSeenAt: state.last_seen_at,
+      connectionState: Date.now() - Date.parse(state.last_seen_at) <= STALE_TIMEOUT_MS ? 'active' : 'stale',
+      syncState: state.sync_state, sourceIp: state.source_ip, truncated: false,
+      note: typeof state.note === 'string' && state.note.trim() ? state.note.trim() : null,
     };
   }
 
-  queryEvents(options) {
-    const {
-      since,
-      until,
-      type,
-      order,
-      ordinaryWindow,
-      severity,
-      text,
-      cursor: fromSequence,
-      limit,
-      timeBasis = 'received',
-    } = options || {};
-    const typeTail = order === 'desc' && !!type && fromSequence == null;
-    const tail = typeTail || ordinaryWindow;
+  queryEvents(options = {}) {
+    const { since, until, type, order, ordinaryWindow, severity, text,
+      cursor, through, limit, timeBasis = 'received' } = options;
+    const tail = order === 'desc' && !!type && cursor == null || ordinaryWindow;
     const maxLimit = Math.max(0, Math.min(Math.ceil(limit || 200), tail ? 1000 : 200));
-    const where = [];
-    const params = [];
-    if (fromSequence !== undefined && fromSequence !== null) {
-      where.push('sequence > ?');
-      params.push(fromSequence);
-    }
-    if (since && timeBasis === 'received') {
-      where.push('received_at >= ?');
-      params.push(since);
-    }
-    if (until && timeBasis === 'received') {
-      where.push('received_at <= ?');
-      params.push(until);
-    }
-    if (type) {
-      where.push('type = ?');
-      params.push(type);
-    }
-    if (ordinaryWindow) {
-      where.push("type NOT GLOB 'channel.*'");
-    }
-    if (severity) {
-      where.push('severity = ?');
-      params.push(severity);
-    }
+    const { clauses, params } = timeFilter(timeBasis, parseIsoInstant(since), parseIsoInstant(until));
+    if (cursor != null) { clauses.push('sequence > ?'); params.push(cursor); }
+    if (through != null) { clauses.push('sequence <= ?'); params.push(through); }
+    if (type) { clauses.push('type = ?'); params.push(type); }
+    if (ordinaryWindow) clauses.push("type NOT GLOB 'channel.*'");
+    if (severity) { clauses.push('severity = ?'); params.push(severity); }
     if (text) {
-      where.push("instr(lower(json_extract(data_json, '$.data')), ?) > 0");
+      clauses.push("instr(lower(json_extract(data_json, '$.data')), ?) > 0");
       params.push(String(text).toLowerCase());
     }
-
-    const sinceMs = timeBasis === 'event' && since ? parseIsoInstant(since) : null;
-    const untilMs = timeBasis === 'event' && until ? parseIsoInstant(until) : null;
-    if (timeBasis === 'event') {
-      where.push("typeof(ts) = 'integer' AND ts BETWEEN 1 AND ?");
-      params.push(TIME_CLIP_MS);
-      if (sinceMs != null) {
-        where.push('ts >= ?');
-        params.push(sinceMs);
-      }
-      if (untilMs != null) {
-        where.push('ts <= ?');
-        params.push(untilMs);
-      }
-    }
-
-    const whereSql = where.length ? ` AND ${where.join(' AND ')}` : '';
-    const total = this._db.prepare(
-      `SELECT COUNT(*) AS total FROM events WHERE session_id = ?${whereSql}`,
-    ).get(this._sessionId, ...params).total;
-    const events = this._db.prepare(
-      `SELECT data_json FROM events${typeTail ? ' INDEXED BY idx_events_type' : ''} WHERE session_id = ?${whereSql} ORDER BY sequence ${tail ? 'DESC' : 'ASC'} LIMIT ?`,
-    ).all(this._sessionId, ...params, maxLimit).map(rowToEvent);
-    if (tail) {
-      events.reverse();
-    }
-
-    return {
-      events,
-      hasMore: total > maxLimit,
-      nextSequence: events.length > 0 ? events[events.length - 1].sequence : fromSequence,
-      total,
-    };
+    const where = clauses.length ? ' WHERE ' + clauses.join(' AND ') : '';
+    const rows = this._read(db => db.prepare('SELECT data_json FROM events' + where +
+      ' ORDER BY sequence ' + (tail ? 'DESC' : 'ASC') + ' LIMIT ?').all(...params, maxLimit + 1));
+    const hasMore = rows.length > maxLimit;
+    if (hasMore) rows.pop();
+    if (tail) rows.reverse();
+    const events = rows.map(rowToEvent);
+    return { events, hasMore, nextSequence: events.at(-1)?.sequence ?? cursor };
   }
 
-  getEventWindowSummary({
-    sinceMs = -Infinity,
-    untilMs = Infinity,
-    timeBasis = 'event',
-    throughSequence = this._ackThrough,
-  } = {}) {
-    let matchedEventCount = 0;
-    let minEvent = Infinity;
-    let maxEvent = -Infinity;
-    let minReceived = Infinity;
-    let maxReceived = -Infinity;
-    let nearestTimestamp = null;
-    let nearestDistance = Infinity;
-    const rows = this._db.prepare(
-      'SELECT ts, received_at FROM events WHERE session_id = ? AND sequence <= ? ORDER BY sequence',
-    ).iterate(this._sessionId, throughSequence);
-    for (const row of rows) {
-      const eventMs = isValidTimestampMs(row.ts) ? row.ts : null;
-
-      if (eventMs != null) {
-        minEvent = Math.min(minEvent, eventMs);
-        maxEvent = Math.max(maxEvent, eventMs);
-        let distance = 0;
-        if (Number.isFinite(sinceMs) && eventMs < sinceMs) {
-          distance = sinceMs - eventMs;
-        } else if (Number.isFinite(untilMs) && eventMs > untilMs) {
-          distance = eventMs - untilMs;
-        }
-        if (distance < nearestDistance) {
-          nearestDistance = distance;
-          nearestTimestamp = eventMs;
-        }
+  streamRows(cursor, byteLimit) {
+    const sql = 'SELECT sequence, data_json FROM events WHERE sequence > ? ORDER BY sequence LIMIT 100';
+    return this._read(db => {
+      const statement = db === this._db ? this._stream ??= db.prepare(sql) : db.prepare(sql);
+      const rows = [];
+      let bytes = 0;
+      for (const row of statement.iterate(cursor)) {
+        bytes += Buffer.byteLength(row.data_json) + 1;
+        if (bytes > byteLimit) break;
+        rows.push(row);
       }
+      return rows;
+    });
+  }
 
-      const receivedMs = parseIsoInstant(row.received_at);
-      if (receivedMs != null) {
-        minReceived = Math.min(minReceived, receivedMs);
-        maxReceived = Math.max(maxReceived, receivedMs);
-      }
-
-      const time = timeBasis === 'event' ? eventMs : timeBasis === 'received' ? receivedMs : null;
-      if (time != null && sinceMs <= time && time <= untilMs) {
-        matchedEventCount += 1;
-      }
-    }
-
-    const toRange = (min, max) => {
-      const since = toIsoInstant(min);
-      const until = toIsoInstant(max);
-      return since && until ? { since, until } : null;
-    };
-
-    return {
-      matchedEventCount,
-      eventTimeRange: toRange(minEvent, maxEvent),
-      receivedTimeRange: toRange(minReceived, maxReceived),
-      nearestEventTimestamp: nearestTimestamp == null ? null : toIsoInstant(nearestTimestamp),
-    };
+  getEventWindowSummary({ sinceMs, untilMs, timeBasis = 'event', throughSequence = this._state.ack } = {}) {
+    const { clauses, params } = timeFilter(timeBasis, sinceMs, untilMs);
+    const matches = clauses.join(' AND ') || '1';
+    const start = Number.isFinite(sinceMs) ? sinceMs : 1;
+    const end = Number.isFinite(untilMs) ? untilMs : TIME_CLIP_MS;
+    const through = Math.min(throughSequence, this._state.ack);
+    const scan = ' FROM events WHERE sequence <= ?';
+    return this._read(db => {
+      const bounds = db.prepare('SELECT count(*) FILTER (WHERE ' + matches + ') AS matched,' +
+        ' min(ts) FILTER (WHERE ' + EVENT_TIME + ') AS minEvent, max(ts) FILTER (WHERE ' + EVENT_TIME + ') AS maxEvent,' +
+        ' min(received_at) AS minReceived, max(received_at) AS maxReceived' + scan).get(...params, through);
+      const nearest = db.prepare('SELECT ts' + scan + ' AND ' + EVENT_TIME +
+        ' ORDER BY max(? - ts, ts - ?, 0), sequence LIMIT 1').get(through, start, end);
+      return {
+        matchedEventCount: bounds.matched,
+        eventTimeRange: bounds.minEvent == null ? null : { since: toIsoInstant(bounds.minEvent), until: toIsoInstant(bounds.maxEvent) },
+        receivedTimeRange: bounds.minReceived == null ? null : { since: bounds.minReceived, until: bounds.maxReceived },
+        nearestEventTimestamp: toIsoInstant(nearest?.ts),
+      };
+    });
   }
 
   selectContext(options = {}) {
     const { selectContextFromEvents } = require('./contextSelector');
-    const bounded = Number.isFinite(options.throughSequence);
-    const where = bounded ? ' AND sequence <= ?' : '';
-    const params = bounded ? [this._sessionId, options.throughSequence] : [this._sessionId];
-    const statement = this._db.prepare(
-      `SELECT data_json FROM events WHERE session_id = ?${where} ORDER BY sequence`,
-    );
-    function* events() {
-      for (const row of statement.iterate(...params)) yield rowToEvent(row);
-    }
-    return selectContextFromEvents(events(), { ...options, session: this.getSessionInfo() });
+    const { maxEvents = 200, errorLimit = 50, adjacent = 3, timeBasis = 'event' } = options;
+    const { clauses, params } = timeFilter(timeBasis, options.sinceMs, options.untilMs);
+    const through = Math.min(options.throughSequence ?? this._state.ack, this._state.ack);
+    const where = clauses.length ? ' AND ' + clauses.join(' AND ') : '';
+    const scan = ' FROM events WHERE sequence <= ?' + where;
+
+    return this._read(db => {
+      const totals = db.prepare('SELECT type, count(*) AS n,' +
+        ' min(ts) FILTER (WHERE ' + EVENT_TIME + ') AS minEvent, max(ts) FILTER (WHERE ' + EVENT_TIME + ') AS maxEvent,' +
+        ' min(received_at) AS minReceived, max(received_at) AS maxReceived' +
+        ' FROM events NOT INDEXED WHERE sequence <= ?' + where + ' GROUP BY type').all(through, ...params);
+      const invalidTimestampCount = timeBasis === 'event'
+        ? db.prepare('SELECT count(*) AS n FROM events WHERE sequence <= ? AND NOT (' + EVENT_TIME + ')').get(through).n
+        : 0;
+      const candidates = new Map();
+      const add = rows => {
+        for (const row of rows) {
+          if (!candidates.has(row.sequence)) candidates.set(row.sequence, rowToEvent(row));
+        }
+      };
+      add(db.prepare('SELECT sequence, data_json' + scan + ' ORDER BY sequence DESC LIMIT ?').all(through, ...params, maxEvents));
+      if (errorLimit > 0) {
+        const anchors = db.prepare('SELECT sequence, data_json' + scan +
+          " AND severity IN ('error', 'fatal') ORDER BY sequence DESC LIMIT ?").all(through, ...params, errorLimit);
+        add(anchors);
+        if (anchors.length && adjacent > 0) {
+          const before = db.prepare('SELECT sequence, data_json FROM events WHERE sequence < ?' + where + ' ORDER BY sequence DESC LIMIT ?');
+          const after = db.prepare('SELECT sequence, data_json' + scan + ' AND sequence > ? ORDER BY sequence LIMIT ?');
+          for (const anchor of anchors) {
+            add(before.all(anchor.sequence, ...params, adjacent));
+            add(after.all(through, ...params, anchor.sequence, adjacent));
+          }
+        }
+      }
+      return selectContextFromEvents([...candidates.values()].sort((a, b) => a.sequence - b.sequence), {
+        ...options, maxEvents, errorLimit, adjacent, session: this.getSessionInfo(), invalidTimestampCount, totals,
+      });
+    });
   }
 
   getEvent(sequence) {
-    const row = this._db.prepare(
-      'SELECT data_json FROM events WHERE session_id = ? AND sequence = ?',
-    ).get(this._sessionId, sequence);
+    const row = this._read(db => db.prepare('SELECT data_json FROM events WHERE sequence = ?').get(sequence));
     return row ? rowToEvent(row) : null;
   }
 
@@ -527,37 +360,30 @@ class SessionStore {
   }
 
   getTotalBytes() {
-    let total = 0;
-    for (const filePath of [
-      this._dbPath,
-      `${this._dbPath}-wal`,
-      `${this._dbPath}-shm`,
-      this._manifestPath,
-    ]) {
-      try { total += fs.statSync(filePath).size; } catch { /* missing */ }
-    }
-    return total;
+    return [this._dbPath, this._dbPath + '-wal', this._dbPath + '-shm']
+      .reduce((sum, file) => sum + (fs.statSync(file, { throwIfNoEntry: false })?.size ?? 0), 0);
+  }
+
+  archive() {
+    if (!this._db) return;
+    this._db.close();
+    this._db = this._insert = this._update = this._stream = null;
   }
 
   close() {
+    for (const listener of this._listeners) listener(true);
     this._listeners.clear();
-    if (this._db) {
-      this._db.close();
-      this._db = null;
-    }
+    this.archive();
   }
 
   purge() {
+    this._purged = true;
     this.close();
-    for (const filePath of [
-      this._manifestPath,
-      this._dbPath,
-      `${this._dbPath}-wal`,
-      `${this._dbPath}-shm`,
-    ]) {
-      try { fs.unlinkSync(filePath); } catch { /* missing */ }
+    for (const file of [this._dbPath, this._dbPath + '-wal', this._dbPath + '-shm']) {
+      fs.rmSync(file, { force: true });
     }
-    try { fs.rmdirSync(this._dir); } catch { /* not empty / missing */ }
+    try { fs.rmdirSync(this._dir); }
+    catch (error) { if (!['ENOENT', 'ENOTEMPTY'].includes(error.code)) throw error; }
   }
 }
 

@@ -1,10 +1,11 @@
 import { Platform } from 'react-native';
-import { normalizeHubEndpoint } from './HubClient';
+import { isHubForeground, normalizeHubEndpoint } from './HubClient';
+import { addToBlacklist } from '../features/network';
 import { getMetroBundleHost } from './metroBundleHost';
 
 export const HUB_DEFAULT_PORT = 3800;
 export const HUB_READY_NAME = 'react-native-debug-toolkit-hub';
-export const HUB_PROTOCOL_VERSION = 1;
+export const HUB_PROTOCOL_VERSION = 2;
 export const HUB_READY_TIMEOUT_MS = 800;
 
 export type HubReadyPayload = {
@@ -147,7 +148,7 @@ export async function probeHubReady(
     ?? (globalThis as { AbortController?: AbortControllerCtor }).AbortController;
   const timeoutMs = deps?.timeoutMs ?? HUB_READY_TIMEOUT_MS;
 
-  if (typeof fetchImpl !== 'function' || deps?.signal?.aborted) {
+  if (typeof fetchImpl !== 'function' || deps?.signal?.aborted || !isHubForeground()) {
     return null;
   }
 
@@ -162,6 +163,8 @@ export async function probeHubReady(
     timer = setTimeout(cancel, timeoutMs);
     deps?.signal?.addEventListener('abort', cancel, { once: true });
     return await Promise.race([cancelled, (async () => {
+      if (deps?.signal?.aborted || !isHubForeground()) return null;
+      addToBlacklist(endpoint);
       const response = await fetchImpl(`${endpoint}/ready`, {
         method: 'GET',
         headers: { Accept: 'application/json' },

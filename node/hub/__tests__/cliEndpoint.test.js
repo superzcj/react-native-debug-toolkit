@@ -11,7 +11,7 @@ describe('CLI Hub endpoint resolution', () => {
     const probeReady = jest.fn(async () => ({
       ok: true,
       name: 'react-native-debug-toolkit-hub',
-      protocolVersion: 1,
+      protocolVersion: 2,
     }));
 
     await expect(resolveCliHubEndpoint({
@@ -28,7 +28,7 @@ describe('CLI Hub endpoint resolution', () => {
   it('probes loopback before the project endpoint', async () => {
     const probeReady = jest.fn(async (endpoint) => {
       if (endpoint === 'http://127.0.0.1:3800') {
-        return { ok: true, name: 'react-native-debug-toolkit-hub', protocolVersion: 1 };
+        return { ok: true, name: 'react-native-debug-toolkit-hub', protocolVersion: 2 };
       }
       return null;
     });
@@ -46,7 +46,7 @@ describe('CLI Hub endpoint resolution', () => {
   it('falls back to the project endpoint and reports every attempt on failure', async () => {
     const probeReady = jest.fn(async (endpoint) => {
       if (endpoint === 'http://172.31.23.124:3800') {
-        return { ok: true, name: 'react-native-debug-toolkit-hub', protocolVersion: 1 };
+        return { ok: true, name: 'react-native-debug-toolkit-hub', protocolVersion: 2 };
       }
       return null;
     });
@@ -85,7 +85,7 @@ describe('detailed Hub probing', () => {
       json: async () => ({
         ok: true,
         name: 'react-native-debug-toolkit-hub',
-        protocolVersion: 1,
+        protocolVersion: 2,
       }),
     }));
     expect(compatible).toMatchObject({ kind: 'compatible', httpStatus: 200 });

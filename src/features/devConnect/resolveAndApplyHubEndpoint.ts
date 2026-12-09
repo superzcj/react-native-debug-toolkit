@@ -1,5 +1,5 @@
 import { Platform } from 'react-native';
-import type { HubClient } from '../../utils/HubClient';
+import { isHubForeground, type HubClient } from '../../utils/HubClient';
 import {
   probeHubReady,
   resolveHubEndpoint,
@@ -15,7 +15,7 @@ export async function resolveAndApplyHubEndpoint(
 ): Promise<string | null> {
   const client = options.client;
   const manual = client.getRuntimeEndpoint();
-  const current = () => !options.signal?.aborted && (options.isCurrent?.() ?? true)
+  const current = () => isHubForeground() && !options.signal?.aborted && (options.isCurrent?.() ?? true)
     && manual === client.getRuntimeEndpoint();
   if (!current()) { return null; }
   const result = await resolveHubEndpoint({

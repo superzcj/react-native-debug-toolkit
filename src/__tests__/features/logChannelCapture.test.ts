@@ -42,7 +42,7 @@ test('capture preserves original data and timestamp while summary remains separa
     summary: '已发送',
     data: { frame: { plaintextPdu: '00 01 ff' } },
   });
-  (snapshot[0]!.data as typeof data).frame.plaintextPdu = 'subscriber';
+  expect(() => { (snapshot[0]!.data as typeof data).frame.plaintextPdu = 'subscriber'; }).toThrow(TypeError);
   expect((f.getSnapshot()[0]!.data as typeof data).frame.plaintextPdu).toBe(
     '00 01 ff',
   );
@@ -83,7 +83,7 @@ test('history restores raw records and watermarks after clear', async () => {
     next.record({ message: 'replay', source: { id: 'sdk', sequence: 7 } }),
   ).toBe('duplicate');
   next.record({ message: 'next', source: { id: 'sdk', sequence: 8 } });
-  jest.advanceTimersByTime(1000);
+  jest.advanceTimersByTime(2000);
   await Promise.resolve();
   const stored = await r.sessionManager.loadSessionLogs(
     r.sessionManager.getCurrentSession().id,
@@ -170,7 +170,7 @@ test('many source IDs cannot grow a small channel envelope beyond its byte budge
       message: 'x',
       source: { id: String(i).padEnd(160, 'x'), sequence: 1 },
     });}
-  jest.advanceTimersByTime(1000);
+  jest.advanceTimersByTime(2000);
   await Promise.resolve();
   const raw = await disk.getItem(
     r.sessionManager.getLogStorageKey('channel.ble'),
@@ -194,7 +194,7 @@ test('entry budget reserves UTF-8 title and source envelope space, including res
       data: 'x'.repeat(15800),
     }),
   ).toBe('recorded');
-  jest.advanceTimersByTime(1000);
+  jest.advanceTimersByTime(2000);
   await Promise.resolve();
   expect(first.getSnapshot()[0]!.truncated).toBe(true);
   const key = r.sessionManager.getLogStorageKey('channel.ble');

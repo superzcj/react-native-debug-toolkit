@@ -156,6 +156,7 @@ function channelEvent(sequence, category) {
 function liveChannel(events, selectedType = 'channel.ble') {
   const state = {
     eventBuckets: buckets(events),
+    session: { device: { logChannels: [...buckets(events).keys()].filter(Boolean).map(id => ({ id })) } },
     selectedType,
     selectedCategory: '',
     search: '',
@@ -202,6 +203,7 @@ function liveChannel(events, selectedType = 'channel.ble') {
   const elements = { '#logMount': mount, '#channelCategories': categories, '#liveUpdateButton': {} };
   const renderers = html.slice(html.indexOf('function stringify('), html.indexOf('function showToast('));
   const liveList = html.slice(html.indexOf('function windowEvents('), html.indexOf('function renderDetail('));
+  let frame;
   const actions = vm.runInNewContext(
     renderers + liveList + '({ updateChannelCategories, refreshLogList, appendLiveEvent })',
     {
@@ -217,13 +219,17 @@ function liveChannel(events, selectedType = 'channel.ble') {
       app: { querySelectorAll: () => [] },
       document: { createElement: element },
       updateSearchNav() {},
+      window: { scrollY: 0 }, requestAnimationFrame(callback) { frame = callback; return 1; },
     },
   );
   actions.updateChannelCategories();
   const tx = categories.children.find(button => button.dataset.category === 'TX');
   if (tx) {tx.click();}
   else {actions.refreshLogList();}
-  return { state, categories, get markup() { return rendered; }, updateChannelCategories: actions.updateChannelCategories, get rows() { return rows; }, refreshLogList: actions.refreshLogList, appendLiveEvent: actions.appendLiveEvent };
+  return { state, categories, get markup() { return rendered; }, updateChannelCategories: actions.updateChannelCategories, get rows() { return rows; }, refreshLogList: actions.refreshLogList, appendLiveEvent(event) {
+    actions.appendLiveEvent(event);
+    const render = frame; frame = undefined; render?.();
+  } };
 }
 
 test('level switches admit diagnostic capsules and reset a capsule that becomes invisible', () => {
@@ -287,7 +293,7 @@ test('SSE eviction is local to the bucket receiving the entry', () => {
   expect(view.state.eventBuckets.get('')[0].sequence).toBe(4);
 });
 
-test('aligned terminal details render the raw message and Copy without exposing structured fields', () => {
+test('collapsed channel rows defer raw markup and Copy until opened', () => {
   const start = html.indexOf('function channelLevel(');
   const end = html.indexOf('function renderLogEntry(', start);
   const render = vm.runInNewContext(html.slice(start, end) + 'renderChannelEntry', {
@@ -301,8 +307,21 @@ test('aligned terminal details render the raw message and Copy without exposing 
   expect(output).toContain('12:01:02.003<small>+90ms</small>');
   expect(output).toContain('grid-column:3');
   expect(output).toContain('<details class="channel-details"><summary>');
-  expect(output).toContain('<pre class="channel-body">&lt;raw>\nBody {}</pre>');
-  expect(output).toContain('data-copy-kind="channel-message" data-copy-sequence="7"');
+  expect(output).not.toContain('channel-body');
+  const item = { sequence: 7, data: { message: '<raw>\nBody {}' } };
+  const insertAdjacentHTML = jest.fn();
+  const details = { open: false, insertAdjacentHTML, querySelector: () => null,
+    addEventListener(_type, callback) { this.toggle = callback; } };
+  const bind = fn('bindLogEntry', 'updateLiveUpdateButton', {
+    windowEvents: () => [item], t: key => key, esc: text => String(text).replace(/</g, '&lt;'),
+  });
+  bind({ id: 'entry-7', querySelector: name => name === '.channel-details' ? details : null, addEventListener() {} });
+  details.toggle();
+  expect(insertAdjacentHTML).not.toHaveBeenCalled();
+  details.open = true;
+  details.toggle();
+  expect(insertAdjacentHTML).toHaveBeenCalledWith('beforeend', expect.stringContaining('<pre class="channel-body">&lt;raw>\nBody {}</pre>'));
+  expect(insertAdjacentHTML.mock.calls[0][1]).toContain('data-copy-kind="channel-message"');
   expect(output).toContain('channel-error');
   expect(output).not.toMatch(/requestId|00 01 ff|log-detail|badge-/);
   expect(html).toContain('--channel-columns:104px repeat(var(--module-count),minmax(0,1fr))');
@@ -479,8 +498,8 @@ test('opening a session requests independent descending channel tails and an ord
   expect(state.selectedCategory).toBe('');
   expect(api.mock.calls.map(([url]) => url.split('?')[1])).toEqual([
     'window=ordinary&limit=1000',
-    'type=channel.ble&order=desc&limit=1000',
-    'type=channel.cloud&order=desc&limit=1000',
+    'type=channel.ble&order=desc&limit=1000&through=450',
+    'type=channel.cloud&order=desc&limit=1000&through=450',
   ]);
   expect([...state.eventBuckets.keys()]).toEqual(['network', 'channel.ble', 'channel.cloud']);
   expect(state.maxSequence).toBe(450);
@@ -516,58 +535,50 @@ test('raw channel errors participate in Failed only even when their severity is 
   expect(failed({ type: 'channel.vehicle', severity: 'warn', data: { data: { status: 399, outcome: 'unavailable' } } })).toBe(false);
 });
 
-test.each([[1, 0], [2, 204]])('SSE reconnect fills the gap and updates the new-log count on page %i', async (page, pendingCount) => {
-  const state = { appId: 'app', sessionId: 'session', maxSequence: 1, stream: null, page, pendingLiveUpdates: 0 };
-  const retained = [];
-  const appendLiveEvent = jest.fn();
-  const updateLiveButton = jest.fn();
-  const refreshLogList = jest.fn();
-  const showToast = jest.fn();
-  const setTimeout = jest.fn();
-  const api = jest.fn();
-  const end = html.indexOf('function closeStream(');
+test('SSE reconnect uses the applied cursor and pauses during backoff', async () => {
+  const state = { appId: 'app', sessionId: 'session', maxSequence: 1, stream: null, streamStatus: 'paused', streamGeneration: 0 };
+  let scheduled;
+  let onScheduled = new Promise(resolve => { scheduled = resolve; });
+  const api = jest.fn(async () => ({ events: [] }));
+  const streams = [];
+  const later = jest.fn(() => { scheduled(); return 1; });
+  const cancel = jest.fn();
+  const end = html.indexOf('function copyText(');
   const start = html.indexOf('function startStream(');
-  const connect = vm.runInNewContext('(' + html.slice(start, end).trim() + ')', {
-    state, api, BASE: '', updateLiveButton, appendLiveEvent,
-    retainEvent: event => retained.push(event.sequence),
-    updateChannelCategories() {}, refreshLogList, updateLiveUpdateButton() {}, newestPage: () => 1,
-    showToast, setTimeout, t: key => key, LIST_POLL_MS: 3000,
-    EventSource: class { addEventListener(_, listener) { this.receive = listener; } },
+  const { startStream, closeStream } = vm.runInNewContext(html.slice(start, end) + '({ startStream, closeStream })', {
+    state, api, BASE: '', updateLiveButton() {},
+    appendLiveEvent(event) { state.maxSequence = event.sequence; },
+    showToast: jest.fn(), setTimeout: later, clearTimeout: cancel, AbortController, t: key => key,
+    EventSource: class {
+      constructor(url) { this.url = url; this.close = jest.fn(); streams.push(this); }
+      addEventListener(type, listener) { expect(type).toBe('events'); this.receive = listener; }
+    },
   });
-  connect();
+  startStream();
+  const first = streams[0];
+  first.onopen();
+  first.receive({ data: JSON.stringify([{ sequence: 2 }, { sequence: 4 }]) });
+  await onScheduled;
+  expect(first.close).toHaveBeenCalledTimes(1);
+  expect(api.mock.calls[0][0]).toMatch(/\/events\?limit=1$/);
+  expect(state.maxSequence).toBe(2);
   expect(state.streamStatus).toBe('reconnecting');
-  api.mockResolvedValueOnce({ ackThrough: 1, events: [], hasMore: false });
-  await state.stream.onopen();
-  expect(state.streamStatus).toBe('live');
-  state.stream.onerror();
-  expect(state.streamStatus).toBe('reconnecting');
-
-  let finish, requested;
-  const secondPage = new Promise(resolve => { finish = resolve; });
-  const nextPage = new Promise(resolve => { requested = resolve; });
-  api.mockResolvedValueOnce({ ackThrough: 204, events: Array.from({ length: 200 }, (_, i) => ({ sequence: i + 2 })), hasMore: true });
-  api.mockImplementationOnce(() => { requested(); return secondPage; });
-  const caughtUp = state.stream.onopen();
-  state.stream.receive({ data: '{"sequence":205}' });
-  await nextPage;
-  expect(api.mock.calls.map(([url]) => new URL('http://test' + url).searchParams.get('sinceSequence'))).toEqual(['1', '1', '201']);
-  expect(state.streamStatus).toBe('reconnecting');
-  finish({ ackThrough: 205, events: [202, 203, 204, 205].map(sequence => ({ sequence })), hasMore: false });
-  await caughtUp;
-  expect(retained).toEqual(Array.from({ length: 204 }, (_, i) => i + 2));
-  expect(state.streamStatus).toBe('live');
-  expect(state.maxSequence).toBe(205);
-  expect(state.pendingLiveUpdates).toBe(pendingCount);
-  expect(refreshLogList).toHaveBeenCalledTimes(1);
-
-  api.mockResolvedValueOnce({ ackThrough: 205, events: [], hasMore: false });
-  await state.stream.onopen();
-  expect(state.streamStatus).toBe('live');
-  expect(showToast).not.toHaveBeenCalled();
-  expect(setTimeout).not.toHaveBeenCalled();
-
-  state.stream.receive({ data: '{"sequence":206}' });
-  expect(appendLiveEvent).toHaveBeenCalledWith({ sequence: 206 });
+  later.mock.calls[0][0]();
+  const second = streams[1];
+  expect(second.url).toMatch(/\?sinceSequence=2$/);
+  second.onopen();
+  second.receive({ data: JSON.stringify([{ sequence: 3 }, { sequence: 4 }]) });
+  expect(state.maxSequence).toBe(4);
+  onScheduled = new Promise(resolve => { scheduled = resolve; });
+  await second.onerror();
+  await onScheduled;
+  closeStream();
+  expect(cancel).toHaveBeenCalledWith(1);
+  later.mock.calls[1][0]();
+  second.receive({ data: '[{"sequence":5}]' });
+  expect(state.maxSequence).toBe(4);
+  expect(state.streamStatus).toBe('paused');
+  expect(streams).toHaveLength(2);
 });
 
 test('detail copy extracts IDs from channel fields and case-insensitive request headers', () => {
@@ -594,41 +605,38 @@ test('same-millisecond channel events use transport sequence as recency tie-brea
   const filter = filterEvents({ state });
   expect(filter().map((e) => e.sequence)).toEqual([34, 21]);
 });
-test('export includes live arrivals beyond the stale session-list acknowledgement', async () => {
+test('export keeps declared channels and the first page watermark after switching sessions', async () => {
   const state = {
-    appId: 'app',
-    sessionId: 'session',
-    selectedType: 'channel.ble',
-    selectedCategory: 'TX',
-    session: { ackThrough: 10 },
-    maxSequence: 20,
+    appId: 'app', sessionId: 'session', selectedType: 'channel.ble',
+    session: { ackThrough: 10, device: { logChannels: [{ id: 'channel.ble' }] } },
   };
-  let exported;
-  const start = html.indexOf('async function exportChannelLogs('),
-    end = html.indexOf('async function openSession(', start);
-  const run = vm.runInNewContext('(' + html.slice(start, end).trim() + ')', {
-    state,
-    $: () => ({ disabled: false }),
-    isChannelType: (t) => t.startsWith('channel.'),
-    api: async () => ({
-      events: Array.from({ length: 20 }, (_, i) => ({
-        sequence: i + 1,
-        type: 'channel.ble',
-        data: { message: 'raw', category: i % 2 ? 'RX' : 'TX' },
-      })),
-      hasMore: false,
-      ackThrough: 20,
-      nextSequence: 20,
-    }),
-    downloadChannelLogs(content, extension) {
-      expect(extension).toBe('json');
-      exported = JSON.parse(content);
-    },
-    t: (key) => key,
+  const events = Array.from({ length: 20 }, (_, i) => ({
+    sequence: i + 1, type: 'channel.ble', data: { message: 'raw' },
+  }));
+  const api = jest.fn().mockImplementationOnce(async () => {
+    state.sessionId = null;
+    state.session = null;
+    return { events: events.slice(0, 10), hasMore: true, ackThrough: 20, nextSequence: 10 };
+  }).mockResolvedValueOnce({
+    events: [...events.slice(10), { sequence: 20, type: 'channel.undeclared' }],
+    hasMore: false, ackThrough: 30, nextSequence: 20,
   });
+  const downloadChannelLogs = jest.fn();
+  const showToast = jest.fn();
+  const start = html.indexOf('async function exportChannelLogs(');
+  const end = html.indexOf('async function openSession(', start);
+  const run = vm.runInNewContext('(' + html.slice(start, end).trim() + ')', {
+    state, api, Blob, downloadChannelLogs, showToast,
+    $: () => ({ disabled: false }),
+    channelDescriptors: () => state.session?.device.logChannels ?? [],
+  });
+
   await run();
-  expect(exported.throughSequence).toBe(20);
-  expect(exported.events).toHaveLength(20);
+  expect(showToast).not.toHaveBeenCalled();
+  expect(api.mock.calls[1][0]).toBe('/api/v1/apps/app/sessions/session/events?limit=200&sinceSequence=10&type=channel.ble&through=20');
+  const [parts, extension, type, sessionId] = downloadChannelLogs.mock.calls[0];
+  expect([extension, type, sessionId]).toEqual(['json', 'channel.ble', 'session']);
+  expect(JSON.parse(await new Blob(parts).text())).toMatchObject({ throughSequence: 20, events });
 });
 
 test('filtered text exports original channel bodies across pages, oldest first', () => {
@@ -826,22 +834,28 @@ test.each([['4G', 'App4GLog'], ['BLE', 'AppBleLog'], ['ECU', 'TFTLog'], ['', 'Al
 test('channel entries render clickable correlationId/commandId chips and filterByIdentifier jumps across tabs', () => {
   const start = html.indexOf('function channelLevel(');
   const end = html.indexOf('function renderLogEntry(', start);
-  const render = vm.runInNewContext(html.slice(start, end) + 'renderChannelEntry', {
-    eventIdentifiers,
-    esc: value => String(value).replace(/</g, '&lt;'), t: key => key,
-  });
-  const multiLine = render({
+  const { renderChannelEntry: render, renderChannelRaw } = vm.runInNewContext(
+    html.slice(start, end) + '({ renderChannelEntry, renderChannelRaw })',
+    {
+      eventIdentifiers,
+      esc: value => String(value).replace(/</g, '&lt;'), t: key => key,
+    },
+  );
+  const multiLineEvent = {
     type: 'channel.vehicle', sequence: 11, timestamp: 1000,
     data: {
       category: '4G', level: 'info',
       message: '12-09 12:00:00.000 [Info] App4GLog: App->Cloud POST /seat\n12-09 12:00:00.050 [Info] App4GLog: Cloud->App 200',
       data: { correlationId: 'corr-seat-1', commandId: 'CMD1234567890ABCDEF' },
     },
-  }, ['4G', 'BLE', 'ECU'], null);
-  expect(multiLine).toContain('data-filter-id="corr-seat-1"');
-  expect(multiLine).toContain('data-filter-id-kind="correlationId"');
-  expect(multiLine).toContain('data-filter-id="CMD1234567890ABCDEF"');
-  expect(multiLine).toContain('cmdId: CMD12345…CDEF ↗');
+  };
+  const multiLine = render(multiLineEvent, ['4G', 'BLE', 'ECU'], null);
+  expect(multiLine).not.toContain('channel-body');
+  const multiLineRaw = renderChannelRaw(multiLineEvent);
+  expect(multiLineRaw).toContain('data-filter-id="corr-seat-1"');
+  expect(multiLineRaw).toContain('data-filter-id-kind="correlationId"');
+  expect(multiLineRaw).toContain('data-filter-id="CMD1234567890ABCDEF"');
+  expect(multiLineRaw).toContain('cmdId: CMD12345…CDEF ↗');
 
   const singleLineCmd = render({
     type: 'channel.vehicle', sequence: 12, timestamp: 1050,

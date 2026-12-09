@@ -52,13 +52,13 @@ describe('SessionStore SQLite persistence', () => {
       expect(store.queryEvents({ text: sessionId, limit: 10 }).events).toEqual([]);
       expect(store.queryEvents({ text: 'console', limit: 10 }).events).toEqual([]);
       const page = store.queryEvents({ limit: 999 });
-      expect(page).toMatchObject({ hasMore: true, nextSequence: 200, total: 205 });
+      expect(page).toMatchObject({ hasMore: true, nextSequence: 200 });
       expect(page.events[0].sequence).toBe(1);
       expect(page.events).toHaveLength(200);
       const next = store.queryEvents({ cursor: page.nextSequence, limit: 10 });
       expect(next.events.map(e => e.sequence)).toEqual([201, 202, 203, 204, 205]);
-      expect(next).toMatchObject({ hasMore: false, nextSequence: 205, total: 5 });
-      expect(store.queryEvents({ limit: -1 })).toMatchObject({ events: [], total: 205 });
+      expect(next).toMatchObject({ hasMore: false, nextSequence: 205 });
+      expect(store.queryEvents({ limit: -1 })).toMatchObject({ events: [], hasMore: true });
     } finally {
       store.close();
       fs.rmSync(dir, { recursive: true, force: true });
@@ -69,12 +69,12 @@ describe('SessionStore SQLite persistence', () => {
     const { dir, store } = makeStore();
     try {
       await open(store);
-      expect(store.queryEvents({ limit: -1 })).toMatchObject({ events: [], hasMore: false, total: 0 });
+      expect(store.queryEvents({ limit: -1 })).toMatchObject({ events: [], hasMore: false });
 
       await store.appendEvents(1, [wireEvent(1), wireEvent(2)]);
       const page = store.queryEvents({ limit: 1.5 });
       expect(page.events.map(e => e.sequence)).toEqual([1, 2]);
-      expect(page).toMatchObject({ hasMore: false, total: 2 });
+      expect(page).toMatchObject({ hasMore: false });
     } finally {
       store.close();
       fs.rmSync(dir, { recursive: true, force: true });
@@ -92,11 +92,11 @@ describe('SessionStore SQLite persistence', () => {
 
       const page = store.queryEvents({ limit: 1 });
       expect(page.events.map(e => e.sequence)).toEqual([1]);
-      expect(page.total).toBe(2);
+      expect(page.hasMore).toBe(true);
       const eventPage = store.queryEvents({ timeBasis: 'event' });
       expect(eventPage.events.map(e => e.sequence)).toEqual([1]);
-      expect(eventPage.total).toBe(1);
-      expect(store.getEventWindowSummary().matchedEventCount).toBe(1);
+      expect(eventPage.hasMore).toBe(false);
+      expect((store.getEventWindowSummary()).matchedEventCount).toBe(1);
       expect(store.selectContext({ throughSequence: 1 }).events.map(e => e.sequence)).toEqual([1]);
     } finally {
       store.close();
@@ -104,22 +104,58 @@ describe('SessionStore SQLite persistence', () => {
     }
   });
 
-  it('deletes uncommitted rows past manifest ackThrough on load', async () => {
+  it('rolls back both event rows and the ACK when a batch fails', async () => {
     const { dir, store } = makeStore();
-    await open(store);
-    await store.appendEvents(1, [wireEvent(1), wireEvent(2)]);
-    store.close();
+    try {
+      await open(store);
+      await store.appendEvents(1, [wireEvent(1)]);
+      const db = new DatabaseSync(path.join(dir, 'session.db'));
+      db.exec("CREATE TRIGGER reject_test BEFORE INSERT ON events WHEN NEW.sequence = 3 BEGIN SELECT RAISE(ABORT, 'test failure'); END");
+      db.close();
 
-    const db = new DatabaseSync(path.join(dir, 'session.db'));
-    db.prepare('INSERT INTO events(session_id, sequence, ts, received_at, type, severity, data_json) VALUES (?, ?, ?, ?, ?, ?, ?)')
-      .run(sessionId, 3, 1700000000003, new Date().toISOString(), 'console', 'info', JSON.stringify({ sequence: 3 }));
-    db.close();
+      expect(() => store.appendEvents(2, [wireEvent(2), wireEvent(3)])).toThrow('test failure');
+      expect(store.getSessionInfo().ackThrough).toBe(1);
+      store.close();
 
-    const restarted = new SessionStore(dir, 'com.example.sqlite', sessionId);
-    restarted.initialize();
-    expect(restarted.queryEvents({ limit: 10 }).events.map(e => e.sequence)).toEqual([1, 2]);
-    restarted.close();
-    fs.rmSync(dir, { recursive: true, force: true });
+      const restarted = new SessionStore(dir, 'com.example.sqlite', sessionId);
+      restarted.initialize();
+      expect(restarted.getSessionInfo().ackThrough).toBe(1);
+      expect(restarted.queryEvents({ limit: 10 }).events.map(e => e.sequence)).toEqual([1]);
+      expect(restarted.open({ device: { platform: 'ios' }, clientAckThrough: 2 }, '127.0.0.1'))
+        .toMatchObject({ ok: false, code: 'SESSION_EXPIRED' });
+      restarted.close();
+    } finally {
+      store.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('uses one read-only connection per archived diagnostic and preserves the bounded SQL results', async () => {
+    const { dir, store } = makeStore();
+    try {
+      await open(store);
+      await store.appendEvents(1, [
+        wireEvent(1), wireEvent(2), wireEvent(3), wireEvent(4), wireEvent(5),
+      ]);
+      store.archive();
+      const read = jest.spyOn(store, '_read');
+      const window = { sinceMs: 1700000000002, untilMs: 1700000000005, throughSequence: 4 };
+      expect(store.getEventWindowSummary(window)).toMatchObject({
+        matchedEventCount: 3, nearestEventTimestamp: new Date(1700000000002).toISOString(),
+      });
+      expect(read).toHaveBeenCalledTimes(1);
+      read.mockClear();
+      const selected = store.selectContext({ ...window, maxEvents: 2, errorLimit: 1, adjacent: 1 });
+      expect(selected.events.map(event => event.sequence)).toEqual([2, 3]);
+      expect(selected.completeness).toMatchObject({
+        matched: 3, omitted: 1, totalByType: { console: 1, network: 2 },
+      });
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(store._db).toBeNull();
+    } finally {
+      store.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('purges the database and reports a damaged database explicitly', () => {

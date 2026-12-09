@@ -25,6 +25,7 @@ export interface TrackFeature extends DebugFeature<TrackLogEntry[]>, FeatureDriv
 export const createTrackFeature = (
   config: TrackFeatureConfig | undefined,
   runtime: LogRuntimeContext,
+  onAppend?: (entry: TrackLogEntry) => void,
 ): TrackFeature => {
   const channel = createEventChannel<TrackLogPayload>();
   let active = false;
@@ -38,6 +39,7 @@ export const createTrackFeature = (
       label: 'Track',
       renderContent: TrackLogTab,
       maxLogs: config?.maxLogs,
+      onAppend,
       beforePush: payload => current() ? payload : null,
       persist: {
         storage: runtime.logStorage,

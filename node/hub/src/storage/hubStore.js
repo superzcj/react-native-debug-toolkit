@@ -54,55 +54,37 @@ class HubStore {
     this._cleanupTimer = null;
     this._initialized = false;
     this._advertiseUrl = null;
+    this._storageBytes = 0;
   }
 
   async initialize() {
     fs.mkdirSync(this._dataDir, { recursive: true });
     this._loadExistingSessions();
-    this._cleanupTimer = setInterval(() => this.runCleanup().catch(() => {}), 60 * 60 * 1000);
     await this.runCleanup();
+    this._cleanupTimer = setInterval(() => this.runCleanup().catch(error => console.error(error)), 60 * 60 * 1000);
     this._initialized = true;
   }
 
   _loadExistingSessions() {
-    let appDirs = [];
-    try {
-      appDirs = fs.readdirSync(this._dataDir).filter(d => {
-        const full = path.join(this._dataDir, d);
-        return fs.statSync(full).isDirectory();
-      });
-    } catch {
-      return;
-    }
-
-    for (const appDir of appDirs) {
-      const appPath = path.join(this._dataDir, appDir);
-      let sessionDirs = [];
-      try {
-        sessionDirs = fs.readdirSync(appPath).filter(d =>
-          fs.statSync(path.join(appPath, d)).isDirectory()
-        );
-      } catch {
-        continue;
-      }
-
-      for (const sessionId of sessionDirs) {
-        const sessionPath = path.join(appPath, sessionId);
-        const manifestPath = path.join(sessionPath, 'manifest.json');
-        const dbPath = path.join(sessionPath, 'session.db');
-        if (!fs.existsSync(dbPath)) continue;
-        let data;
-        try {
-          const raw = fs.readFileSync(manifestPath, 'utf8');
-          data = JSON.parse(raw);
-        } catch {
-          continue;
+    for (const app of fs.readdirSync(this._dataDir, { withFileTypes: true })) {
+      if (!app.isDirectory()) continue;
+      const appPath = path.join(this._dataDir, app.name);
+      for (const dir of fs.readdirSync(appPath, { withFileTypes: true })) {
+        if (!dir.isDirectory()) continue;
+        const sessionPath = path.join(appPath, dir.name);
+        if (fs.existsSync(path.join(sessionPath, 'manifest.json'))) {
+          throw new Error('Old Hub data at ' + sessionPath + '. Start with a fresh --data-dir.');
         }
+        if (!fs.existsSync(path.join(sessionPath, 'session.db'))) continue;
+        const store = new SessionStore(sessionPath, app.name, dir.name);
+        this._measure(store);
         try {
-          const store = new SessionStore(sessionPath, data.appId || appDir, sessionId);
           store.initialize();
-          this._sessions.set(sessionId, store);
+          this._sessions.set(dir.name, store);
         } catch (error) {
+          if (error.cause?.message.includes('no such table: session_state')) {
+            throw new Error('Old Hub data at ' + sessionPath + '. Start with a fresh --data-dir.', { cause: error });
+          }
           console.error(error.message);
         }
       }
@@ -121,27 +103,46 @@ class HubStore {
 
   setAdvertiseUrl(advertiseUrl) { this._advertiseUrl = advertiseUrl; }
 
-  async openSession(appId, sessionId, params, sourceIp) {
-    let store = this._sessions.get(sessionId);
-    if (!store) {
-      const sessionDir = path.join(this._dataDir, safeAppDir(appId), sessionId);
-      if (!fs.existsSync(path.join(sessionDir, 'session.db'))
-          && fs.existsSync(path.join(sessionDir, 'manifest.json'))) {
-        return {
-          ok: false,
-          code: 'SESSION_ID_CONFLICT',
-          message: 'Session has no SQLite history. Reload the app to start a new session.',
-        };
-      }
-      store = new SessionStore(sessionDir, appId, sessionId);
-      store.initialize();
-      this._sessions.set(sessionId, store);
+  openSession(appId, sessionId, params, sourceIp) {
+    let store = this.getSession(sessionId);
+    if (store) return store.open({ ...params, appId }, sourceIp);
+    if (params.clientAckThrough > 0) {
+      return { ok: false, code: 'SESSION_EXPIRED', message: 'Previously acknowledged session is missing. Start a new session.' };
     }
-    return store.open(params, sourceIp);
+    if (this.isStorageFull()) return { ok: false, code: 'STORAGE_FULL', message: 'Hub storage is full' };
+
+    const sessionDir = path.join(this._dataDir, safeAppDir(appId), sessionId);
+    if (fs.existsSync(path.join(sessionDir, 'session.db'))) {
+      return { ok: false, code: 'SESSION_EXPIRED', message: 'The saved session is unreadable. Start a new session.' };
+    }
+    store = new SessionStore(sessionDir, appId, sessionId);
+    try {
+      store.initialize();
+      const result = store.open(params, sourceIp);
+      this._sessions.set(sessionId, store);
+      this._measure(store);
+      return result;
+    } catch (error) {
+      try { store.purge(); } catch (cleanupError) { console.error(cleanupError); }
+      throw error;
+    }
+  }
+
+  appendEvents(session, firstSequence, events) {
+    try {
+      return session.appendEvents(firstSequence, events, this.isStorageFull());
+    } finally {
+      this._measure(session);
+    }
   }
 
   getSession(sessionId) {
-    return this._sessions.get(sessionId) || null;
+    const store = this._sessions.get(sessionId);
+    if (store?.getSessionInfo().connectionState === 'stale') {
+      store.archive();
+      this._measure(store);
+    }
+    return store || null;
   }
 
   listAppIds() {
@@ -207,19 +208,15 @@ class HubStore {
       })
       : null;
 
-    const mapped = page.map((info) => {
-      if (!eventWindow) {
-        return info;
+    if (eventWindow) {
+      for (const info of page) {
+        const store = storesById.get(info.sessionId);
+        info.observation = store.getEventWindowSummary({ ...eventWindow, throughSequence: info.ackThrough });
       }
-      const store = storesById.get(info.sessionId);
-      return {
-        ...info,
-        observation: store.getEventWindowSummary(eventWindow),
-      };
-    });
+    }
 
     return {
-      sessions: mapped,
+      sessions: page,
       total,
       omitted,
       hasMore,
@@ -227,31 +224,33 @@ class HubStore {
     };
   }
 
+  _measure(store) {
+    const previous = store.storageBytes ?? 0;
+    store.storageBytes = store.getTotalBytes();
+    this._storageBytes += store.storageBytes - previous;
+  }
+
   getStorageUsage() {
-    let total = 0;
-    for (const [, store] of this._sessions) {
-      total += store.getTotalBytes();
-    }
-    return total;
+    return this._storageBytes;
   }
 
   isStorageFull() {
-    return this.getStorageUsage() >= MAX_STORAGE_BYTES;
+    return this._storageBytes >= MAX_STORAGE_BYTES;
   }
 
   async runCleanup() {
     const now = Date.now();
-    for (const [sessionId, store] of [...this._sessions.entries()]) {
+    for (const [sessionId, store] of this._sessions) {
       const info = store.getSessionInfo();
-      const lastSeen = info.lastSeenAt ? new Date(info.lastSeenAt).getTime() : 0;
-      if (lastSeen && now - lastSeen > RETENTION_MS) {
+      if (now - Date.parse(info.lastSeenAt) > RETENTION_MS) {
+        store.purge();
         this._sessions.delete(sessionId);
-        try { store.purge(); } catch { /* ignore */ }
-        // Remove empty app directory if possible
-        try {
-          const sessionDir = path.join(this._dataDir, safeAppDir(info.appId), sessionId);
-          fs.rmSync(path.dirname(sessionDir), { recursive: false, force: false });
-        } catch { /* not empty */ }
+        this._measure(store);
+        try { fs.rmdirSync(path.join(this._dataDir, safeAppDir(info.appId))); }
+        catch (error) { if (!['ENOENT', 'ENOTEMPTY'].includes(error.code)) throw error; }
+      } else if (info.connectionState === 'stale') {
+        store.archive();
+        this._measure(store);
       }
     }
   }
@@ -265,6 +264,8 @@ class HubStore {
       store.close();
     }
     this._sessions.clear();
+    this._storageBytes = 0;
+    this._initialized = false;
   }
 }
 

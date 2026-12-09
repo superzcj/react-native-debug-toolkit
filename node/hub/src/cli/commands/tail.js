@@ -92,7 +92,6 @@ async function tailCommand(options) {
 
       let buffer = '';
       let eventType = '';
-      let eventId = '';
       let eventData = '';
 
       res.setEncoding('utf8');
@@ -104,16 +103,19 @@ async function tailCommand(options) {
         for (const line of lines) {
           if (line.startsWith('event: ')) {
             eventType = line.slice(7).trim();
-          } else if (line.startsWith('id: ')) {
-            eventId = line.slice(4).trim();
           } else if (line.startsWith('data: ')) {
             eventData = line.slice(6);
           } else if (line === '') {
-            if (eventData && eventType === 'event') {
-              processEvent(eventData, eventId);
+            if (eventData && eventType === 'events') {
+              let page;
+              try { page = JSON.parse(eventData); } catch { page = null; }
+              if (!Array.isArray(page)) { finish('error'); return; }
+              for (const event of page) {
+                processEvent(event);
+                if (finished) return;
+              }
             }
             eventType = '';
-            eventId = '';
             eventData = '';
           }
         }
@@ -121,9 +123,11 @@ async function tailCommand(options) {
 
       res.on('end', () => finish('disconnect'));
       res.on('error', () => finish('error'));
+      res.on('close', () => finish('disconnect'));
     });
 
     req.on('error', (err) => {
+      if (finished) return;
       writeNdjson(output, { kind: 'error', contentTrust: 'trusted-control', error: { code: 'HUB_UNREACHABLE', message: err.message } });
       finish('error');
     });
@@ -139,6 +143,7 @@ async function tailCommand(options) {
       if (finished) return;
       try {
         const listed = await hubGet(endpoint, apiPath(appId, 'sessions'), 10000);
+        if (finished) return;
         const sessions = listed.body?.sessions || [];
         const selected = sessions.find(session => session.sessionId === sid);
         if (!selected) {
@@ -170,39 +175,24 @@ async function tailCommand(options) {
     const sigintHandler = () => finish('interrupted');
     process.on('SIGINT', sigintHandler);
 
-    function processEvent(data, id) {
-      if (checkBudget()) return;
-      try {
-        const event = JSON.parse(data);
-        const sequence = event.sequence || (id ? Number(id) : null);
-        const record = {
-          kind: 'event',
-          contentTrust: 'untrusted',
-          sessionId: sid,
-          sequence,
-          event,
-        };
-        const line = JSON.stringify(record);
-        const lineBytes = Buffer.byteLength(line + '\n');
-
-        if (totalBytes + lineBytes + TRAILER_RESERVE > MAX_BYTES) {
-          finish('limit');
-          return;
-        }
-
-        output.write(line + '\n');
-        eventCount++;
-        totalBytes += lineBytes;
-        lastSequence = sequence || lastSequence;
-
-        if (eventCount >= MAX_EVENTS) {
-          finish('limit');
-        }
-      } catch { /* ignore malformed */ }
-    }
-
-    function checkBudget() {
-      return eventCount >= MAX_EVENTS || totalBytes + TRAILER_RESERVE >= MAX_BYTES;
+    function processEvent(event) {
+      const sequence = event?.sequence;
+      if (!Number.isSafeInteger(sequence) || sequence < 1) {
+        finish('error');
+        return;
+      }
+      const record = { kind: 'event', contentTrust: 'untrusted', sessionId: sid, sequence, event };
+      const line = JSON.stringify(record) + '\n';
+      const lineBytes = Buffer.byteLength(line);
+      if (totalBytes + lineBytes + TRAILER_RESERVE > MAX_BYTES) {
+        finish('limit');
+        return;
+      }
+      output.write(line);
+      eventCount++;
+      totalBytes += lineBytes;
+      lastSequence = sequence;
+      if (eventCount >= MAX_EVENTS) finish('limit');
     }
 
     let finished = false;

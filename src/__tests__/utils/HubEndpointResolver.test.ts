@@ -53,7 +53,7 @@ describe('HubEndpointResolver', () => {
     expect(isCompatibleHubReadyPayload({
       ok: true,
       name: 'react-native-debug-toolkit-hub',
-      protocolVersion: 1,
+      protocolVersion: 2,
     })).toBe(true);
 
     expect(isCompatibleHubReadyPayload({ ok: true, name: 'something-else' })).toBe(false);
@@ -64,7 +64,7 @@ describe('HubEndpointResolver', () => {
   it('probes candidates until a compatible Hub answers', async () => {
     const probeReady = jest.fn(async (endpoint: string) => {
       if (endpoint === 'http://10.0.2.2:3800') {
-        return { ok: true, name: 'react-native-debug-toolkit-hub', protocolVersion: 1 };
+        return { ok: true, name: 'react-native-debug-toolkit-hub', protocolVersion: 2 };
       }
       return null;
     });

@@ -1,5 +1,4 @@
 import { createObservableStore, type ObservableStore } from './createObservableStore';
-import { sanitizeDebugLogEntry } from './deviceReport';
 import type { StorageAdapter } from './StorageAdapter';
 
 export interface PersistedStoreOptions<T> {
@@ -23,7 +22,7 @@ export interface PersistedObservableStore<T> extends ObservableStore<T> {
 export function createPersistedObservableStore<T extends { id?: string }>(
   options: PersistedStoreOptions<T>,
 ): PersistedObservableStore<T> {
-  const { storage, storageKey, maxPersist, debounceMs = 2000, serialize } = options;
+  const { storage, storageKey, maxPersist, debounceMs = 2000, maxWaitMs = 10_000, serialize } = options;
   const store = createObservableStore<T>();
   let writeTimer: ReturnType<typeof setTimeout> | null = null;
   let maxWaitTimer: ReturnType<typeof setTimeout> | null = null;
@@ -67,7 +66,7 @@ export function createPersistedObservableStore<T extends { id?: string }>(
       clearTimeout(writeTimer);
     }
     writeTimer = setTimeout(flush, debounceMs);
-    if (options.maxWaitMs !== undefined && maxWaitTimer === null) maxWaitTimer = setTimeout(flush, options.maxWaitMs);
+    if (maxWaitTimer === null) maxWaitTimer = setTimeout(flush, maxWaitMs);
   }
 
   function cancelTimers(): void {
@@ -88,13 +87,13 @@ export function createPersistedObservableStore<T extends { id?: string }>(
     push: (item, maxEntries) => {
       if (!active()) { return; }
       revision += 1;
-      store.push(sanitizeDebugLogEntry(item) as T, maxEntries);
+      store.push(item, maxEntries);
       scheduleWrite();
     },
     pushBatch: items => {
       if (!active()) { return; }
       revision += 1;
-      items.forEach(item => store.push(sanitizeDebugLogEntry(item) as T, options.maxEntries));
+      items.forEach(item => store.push(item, options.maxEntries));
       scheduleWrite();
     },
     clear: () => {

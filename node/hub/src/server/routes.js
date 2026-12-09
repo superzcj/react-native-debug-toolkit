@@ -3,12 +3,12 @@
 const {
   PROTOCOL_VERSION, CANONICAL_VERSION, API_PREFIX,
   HUB_NAME, HUB_VERSION, MAX_BATCH_EVENTS, MAX_BATCH_BYTES,
-  MAX_STORAGE_BYTES,
+  MAX_STORAGE_BYTES, CONTEXT_DEFAULT_WINDOW_MS,
 } = require('../protocol/constants');
 const { createErrorResponse, getHttpStatus } = require('../protocol/errors');
 const {
   isValidAppId, isValidSessionId, validateDeviceMetadata,
-  isValidEventType, isValidSequence, validateWireEvent,
+  isValidEventType, isValidSequence,
 } = require('../protocol/validation');
 const { sendJson, readJsonBody, sendError, getSourceIp } = require('./httpUtils');
 const { parseIsoInstant, toIsoInstant } = require('../protocol/time');
@@ -83,8 +83,8 @@ async function handleSessionOpen(req, res, hub, appId) {
     return sendError(res, 'INVALID_ARGUMENT', deviceError);
   }
 
-  if (hub.isStorageFull()) {
-    return sendError(res, 'STORAGE_FULL', 'Hub storage is full');
+  if (body.clientAckThrough != null && body.clientAckThrough !== 0 && !isValidSequence(body.clientAckThrough)) {
+    return sendError(res, 'INVALID_ARGUMENT', 'Invalid clientAckThrough');
   }
 
   const sourceIp = getSourceIp(req);
@@ -123,8 +123,6 @@ async function handleEvents(req, res, hub, appId, sessionId) {
   const info = session.getSessionInfo();
   if (info.appId !== appId) return sendError(res, 'INVALID_ARGUMENT', 'Session does not belong to this appId');
 
-  if (hub.isStorageFull()) return sendError(res, 'STORAGE_FULL', 'Hub storage is full');
-
   const body = await readJsonBody(req, MAX_BATCH_BYTES);
   if (!body) return sendError(res, 'INVALID_ARGUMENT', 'Request body required');
   if (!Array.isArray(body.events) || body.events.length === 0) {
@@ -134,19 +132,12 @@ async function handleEvents(req, res, hub, appId, sessionId) {
     return sendError(res, 'INVALID_ARGUMENT', `Batch exceeds ${MAX_BATCH_EVENTS} event limit`);
   }
 
-  for (const event of body.events) {
-    const err = validateWireEvent(event);
-    if (err) return sendError(res, 'INVALID_ARGUMENT', err);
+  if (!isValidSequence(body.firstSequence) || body.events.some((event, i) =>
+    !isValidSequence(event?.sequence) || event.sequence !== body.firstSequence + i)) {
+    return sendError(res, 'INVALID_ARGUMENT', 'Batch must have contiguous safe integer sequences');
   }
 
-  if (!isValidSequence(body.firstSequence)) {
-    return sendError(res, 'INVALID_ARGUMENT', 'Invalid firstSequence');
-  }
-  if (body.events[0].sequence !== body.firstSequence) {
-    return sendError(res, 'INVALID_ARGUMENT', 'firstSequence does not match first event');
-  }
-
-  const result = await session.appendEvents(body.firstSequence, body.events);
+  const result = hub.appendEvents(session, body.firstSequence, body.events);
 
   if (!result.ok) {
     const status = getHttpStatus(result.code);
@@ -231,8 +222,8 @@ function handleSessionsList(req, res, hub, appId) {
   let eventWindow = null;
   if (includeEventSummary) {
     eventWindow = {
-      sinceMs: since.value == null ? -Infinity : since.value,
-      untilMs: until.value == null ? Infinity : until.value,
+      sinceMs: since.value ?? (until.value ?? Date.now()) - CONTEXT_DEFAULT_WINDOW_MS,
+      untilMs: until.value ?? Date.now(),
       timeBasis: timeBasis || 'event',
     };
   }
@@ -291,9 +282,9 @@ function handleContext(req, res, hub, appId, sessionId) {
   const throughSequence = parseThroughSequence(url, info.ackThrough);
   const capturedAt = new Date().toISOString();
   const capturedAtMs = new Date(capturedAt).getTime();
-  const windowMs = 10 * 60 * 1000;
-  const sinceMs = since.value != null ? since.value : capturedAtMs - windowMs;
-  const untilMs = until.value != null ? until.value : capturedAtMs;
+  const windowMs = CONTEXT_DEFAULT_WINDOW_MS;
+  const untilMs = until.value ?? capturedAtMs;
+  const sinceMs = since.value ?? untilMs - windowMs;
 
   const selected = session.selectContext({
     sinceMs,
@@ -429,6 +420,7 @@ function handleQueryEvents(req, res, hub, appId, sessionId) {
     text: url.searchParams.get('text'),
     limit: parseInt(url.searchParams.get('limit') || '200', 10),
     cursor: fromSequence,
+    through: parseThroughSequence(url, info.ackThrough),
     timeBasis,
   });
 
@@ -438,72 +430,86 @@ function handleQueryEvents(req, res, hub, appId, sessionId) {
     ackThrough: info.ackThrough,
     nextSequence: result.nextSequence ?? null,
     hasMore: result.hasMore,
-    total: result.total,
   });
 }
 
-function handleStream(req, res, hub, appId, sessionId) {
+function handleStream(req, res, hub, appId, sessionId, streams) {
   if (!isValidAppId(appId)) return sendError(res, 'INVALID_ARGUMENT', 'Invalid appId');
   if (!isValidSessionId(sessionId)) return sendError(res, 'INVALID_ARGUMENT', 'Invalid sessionId');
 
   const session = hub.getSession(sessionId);
   if (!session) return sendError(res, 'NO_SESSION', 'Session not found');
-
-  const info = session.getSessionInfo();
-  if (info.appId !== appId) return sendError(res, 'INVALID_ARGUMENT', 'Session does not belong to this appId');
+  if (session.getSessionInfo().appId !== appId) {
+    return sendError(res, 'INVALID_ARGUMENT', 'Session does not belong to this appId');
+  }
 
   const url = new URL(req.url || '/', 'http://localhost');
-  let fromSequence = parseSinceSequence(url, req.headers);
-  if (fromSequence === undefined) fromSequence = 0;
+  let cursor = parseSinceSequence(url, req.headers) ?? 0;
+  let blocked;
+  let scheduled;
+  let closed = false;
+  const maxPageBytes = 128 * 1024;
 
+  function cleanup() {
+    if (closed) return;
+    closed = true;
+    clearTimeout(blocked);
+    clearImmediate(scheduled);
+    clearInterval(keepalive);
+    removeListener();
+    streams.delete(destroy);
+    res.removeListener('drain', drain);
+  }
+
+  function destroy() {
+    cleanup();
+    res.destroy();
+  }
+
+  function schedule() {
+    if (closed || blocked || scheduled) return;
+    scheduled = setImmediate(pump);
+  }
+
+  function drain() {
+    clearTimeout(blocked);
+    blocked = undefined;
+    schedule();
+  }
+
+  function write(chunk) {
+    if (!res.write(chunk)) blocked = setTimeout(destroy, 5000);
+  }
+
+  function pump() {
+    scheduled = undefined;
+    if (closed || blocked || cursor >= session.getSessionInfo().ackThrough) return;
+    try {
+      const rows = session.streamRows(cursor, maxPageBytes - 64);
+      if (!rows.length) return destroy();
+      cursor = rows.at(-1).sequence;
+      write('id: ' + cursor + '\nevent: events\ndata: [' + rows.map(row => row.data_json).join(',') + ']\n\n');
+      if (cursor < session.getSessionInfo().ackThrough) schedule();
+    } catch (error) {
+      console.error(error);
+      destroy();
+    }
+  }
+
+  const removeListener = session.addListener(purged => purged ? destroy() : schedule());
+  const keepalive = setInterval(() => {
+    if (!blocked && !scheduled) write(':keepalive\n\n');
+  }, 30000);
+  streams.add(destroy);
+  res.on('drain', drain);
+  res.once('close', cleanup);
   res.writeHead(200, {
     'content-type': 'text/event-stream',
     'cache-control': 'no-cache',
     'connection': 'keep-alive',
   });
   res.flushHeaders();
-
-  let bufferBytes = 0;
-  const maxBuffer = 512 * 1024;
-  let replaying = true;
-  let lastEmittedSequence = fromSequence;
-  const replayBuffer = [];
-  const emit = (envelope) => {
-    if (envelope.sequence <= lastEmittedSequence) return;
-    lastEmittedSequence = envelope.sequence;
-    const data = JSON.stringify(envelope);
-    const chunk = `id: ${envelope.sequence}\nevent: event\ndata: ${data}\n\n`;
-    bufferBytes += Buffer.byteLength(chunk);
-    if (bufferBytes > maxBuffer) {
-      removeListener();
-      res.end();
-      return;
-    }
-    try { res.write(chunk); } catch { removeListener(); }
-  };
-
-  const removeListener = session.addListener((envelopes) => {
-    for (const envelope of envelopes) {
-      if (envelope.sequence <= fromSequence) continue;
-      if (replaying) replayBuffer.push(envelope);
-      else emit(envelope);
-    }
-  });
-
-  const replay = session.queryEvents({ cursor: fromSequence, limit: 200 });
-  for (const event of replay.events) emit(event);
-  replaying = false;
-  replayBuffer.sort((a, b) => a.sequence - b.sequence).forEach(emit);
-
-  const keepalive = setInterval(() => {
-    try { res.write(':keepalive\n\n'); }
-    catch { clearInterval(keepalive); removeListener(); }
-  }, 30000);
-
-  req.on('close', () => {
-    clearInterval(keepalive);
-    removeListener();
-  });
+  schedule();
 }
 
 module.exports = {

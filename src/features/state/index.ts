@@ -13,7 +13,7 @@ export interface StateFeature extends DebugFeature<StateLogEntry[]>, FeatureDriv
   record(id: string, event: StateEvent): void;
 }
 
-export function createStateFeature(config: StateFeatureConfig = {}): StateFeature {
+export function createStateFeature(config: StateFeatureConfig = {}, onAppend?: (entry: StateLogEntry) => void): StateFeature {
   const store = createObservableStore<StateLogEntry>();
   const issues: ConfigIssue[] = [];
   let context: FeatureContext | undefined;
@@ -29,7 +29,10 @@ export function createStateFeature(config: StateFeatureConfig = {}): StateFeatur
   const record = (storeId: string, event: StateEvent) => {
     if (!current()) {return;}
     const snapshot = sanitizeDebugLogEntry(event) as StateEvent;
-    store.push({ ...snapshot, storeId, id: String(nextId++), timestamp: Date.now() }, config.maxLogs ?? 200);
+    const entry = { ...snapshot, storeId, id: String(nextId++), timestamp: Date.now() };
+    store.push(entry, config.maxLogs ?? 200);
+    onAppend?.({ ...entry, storeName: storeId, prevState: entry.before, nextState: entry.after } as StateLogEntry);
+
     status();
   };
   const dispose = () => {

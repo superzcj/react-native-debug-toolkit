@@ -13,7 +13,7 @@ const RFC1918_RE = /^(10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{
 const LOOPBACK_RE = /^(127\.\d{1,3}\.\d{1,3}\.\d{1,3}|localhost|::1)$/i;
 
 function isValidAppId(value) {
-  return typeof value === 'string' && APP_ID_PATTERN.test(value);
+  return typeof value === 'string' && value !== '.' && value !== '..' && APP_ID_PATTERN.test(value);
 }
 
 function isValidSessionId(value) {
@@ -135,7 +135,7 @@ function isLoopback(host) {
   return LOOPBACK_RE.test(host);
 }
 
-function validateWireEvent(event) {
+function validateWireEvent(event, declaredChannels) {
   if (!event || typeof event !== 'object') return 'event must be an object';
 
   if (!isValidSequence(event.sequence))
@@ -144,6 +144,8 @@ function validateWireEvent(event) {
     return 'invalid timestamp';
   if (!isValidEventType(event.type))
     return 'invalid event type';
+  if (event.type === 'event_rejected' || (event.type.startsWith('channel.') && declaredChannels && !declaredChannels.has(event.type)))
+    return 'reserved event type or undeclared log channel';
 
   const severity = normalizeSeverity(event.severity);
   if (!severity) return 'invalid severity';
