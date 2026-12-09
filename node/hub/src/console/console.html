@@ -13,32 +13,36 @@ body::after{content:'';position:fixed;inset:0;pointer-events:none;z-index:9999;b
 header{display:flex;align-items:center;justify-content:space-between;padding:0 24px;height:56px;background:linear-gradient(180deg,var(--bg2),rgba(13,18,32,.95));border-bottom:1px solid var(--border);position:sticky;top:0;z-index:100;backdrop-filter:blur(12px)}
 .header-left,.header-right{display:flex;align-items:center;gap:12px}.pulse{width:8px;height:8px;border-radius:50%;background:var(--cyan);box-shadow:0 0 8px var(--cyan),0 0 20px rgba(0,229,255,.3);animation:pulse 2s ease-in-out infinite}.pulse.off{background:var(--red);box-shadow:0 0 8px var(--red);animation:none}@keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.5;transform:scale(.85)}}
 header h1{font-size:15px;font-weight:600;letter-spacing:-.01em}header h1 span,.header-meta{font-family:var(--font-mono);font-size:11px;color:var(--text3);font-weight:400}.header-select{width:220px;max-width:26vw}
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:6px 14px;font:500 12px var(--font-sans);border:1px solid var(--border2);border-radius:var(--radius);background:var(--surface2);color:var(--text2);cursor:pointer;transition:all .15s;white-space:nowrap}.btn:hover{background:var(--surface3);color:var(--text);border-color:var(--cyan-mid)}.btn:active{transform:scale(.97)}.btn.on{background:var(--cyan-dim);color:var(--cyan);border-color:var(--cyan-mid)}
-select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:var(--radius);outline:none}select:focus,input:focus{border-color:var(--cyan)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:32px;padding:0 12px;font:500 12px var(--font-sans);border:1px solid var(--border2);border-radius:var(--radius);background:var(--surface2);color:var(--text2);cursor:pointer;transition:all .15s;white-space:nowrap}.btn:hover:not(:disabled){background:var(--surface3);color:var(--text);border-color:var(--cyan-mid)}.btn:active:not(:disabled){transform:scale(.97)}.btn:disabled{opacity:.42;cursor:not-allowed}.btn.on{background:var(--cyan-dim);color:var(--cyan);border-color:var(--cyan-mid)}
+select,input[type=text]{width:100%;height:32px;padding:0 10px;font:12px var(--font-sans);background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:var(--radius);outline:none;transition:border-color .15s,background-color .15s,color .15s}select:focus,input:focus{border-color:var(--cyan)}input::placeholder{color:var(--text3)}
 .container{max-width:1160px;margin:0 auto;padding:28px 24px}.empty{text-align:center;padding:80px 20px;color:var(--text3)}.empty-icon{font:40px var(--font-mono);margin-bottom:16px;opacity:.3}.empty p{font-size:14px;line-height:1.8}
-.section-title{font-size:13px;font-weight:600;color:var(--text2);text-transform:uppercase;letter-spacing:.08em;margin-bottom:16px;display:flex;align-items:center;gap:8px}.section-title::after{content:'';flex:1;height:1px;background:var(--border)}
-.device-grid{display:flex;flex-direction:column;gap:6px}.device-card{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(170px,.8fr) auto 20px;align-items:center;gap:16px;width:100%;padding:14px 18px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);color:var(--text);font-family:var(--font-sans);text-align:left;cursor:pointer;transition:all .15s}.device-card:hover{background:var(--surface2);border-color:var(--border2);transform:translateX(3px);box-shadow:0 0 0 1px var(--cyan-dim),0 4px 16px rgba(0,0,0,.3)}.device-title{font-size:13px;font-weight:600;line-height:1.45;word-break:break-word}.device-subtitle,.device-meta-line{font:11px var(--font-mono);color:var(--text2);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.device-meta-line{color:var(--text3)}.device-meta-line strong{font-family:var(--font-sans);font-weight:600;color:var(--text2);margin-right:5px}.device-tags{display:flex;gap:6px;flex-wrap:wrap}.tag,.badge{font:500 10px var(--font-mono);padding:2px 8px;border-radius:3px}.tag{background:var(--cyan-dim);color:var(--cyan);border:1px solid rgba(0,229,255,.1)}.tag-live{background:var(--green-dim);color:var(--green)}.tag-paused{background:var(--amber-dim);color:var(--amber)}.tag-offline{background:var(--surface3);color:var(--text3)}.device-arrow{color:var(--text3);font-size:16px}.device-card:hover .device-arrow{color:var(--cyan)}
+.section-title{font-size:13px;font-weight:600;color:var(--text2);text-transform:uppercase;letter-spacing:.08em;margin-bottom:12px;display:flex;align-items:center;gap:8px}.section-title::after{content:'';flex:1;height:1px;background:var(--border)}.session-toolbar{display:flex;align-items:center;gap:10px;margin-bottom:14px;padding:8px 12px;background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius);flex-wrap:wrap}
+.device-grid{display:flex;flex-direction:column;gap:6px}.device-card{display:grid;grid-template-columns:minmax(0,1.6fr) auto auto 20px;align-items:center;gap:14px;width:100%;padding:14px 18px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);color:var(--text);font-family:var(--font-sans);text-align:left;cursor:pointer;transition:all .15s}.device-card:hover{background:var(--surface2);border-color:var(--border2);transform:translateX(3px);box-shadow:0 0 0 1px var(--cyan-dim),0 4px 16px rgba(0,0,0,.3)}.device-card:focus-visible{outline:1px solid var(--cyan);outline-offset:2px}.device-note{font-size:13.5px;font-weight:600;color:var(--cyan);line-height:1.4;margin-bottom:3px;word-break:break-word}.device-title{font-size:13px;font-weight:600;line-height:1.45;word-break:break-word}.device-card.has-note .device-title{font-size:11.5px;font-weight:500;color:var(--text2);font-family:var(--font-mono)}.device-subtitle,.device-meta-line{font:11px var(--font-mono);color:var(--text2);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.device-sid{color:var(--text3);font-family:var(--font-mono);font-weight:500}.device-meta-line{color:var(--text3)}.device-meta-line strong{font-family:var(--font-sans);font-weight:600;color:var(--text2);margin-right:5px}.device-tags{display:flex;gap:6px;flex-wrap:wrap}.note-edit-btn,.detail-note-btn{display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 10px;font:500 11px var(--font-sans);border:1px solid var(--border2);border-radius:4px;background:var(--surface2);color:var(--text2);cursor:pointer;transition:all .15s;white-space:nowrap;max-width:340px;overflow:hidden;text-overflow:ellipsis}.note-edit-btn:hover,.detail-note-btn:hover{border-color:var(--cyan-mid);color:var(--cyan);background:var(--surface3)}.detail-note-btn.has-note{border-color:var(--cyan-mid);background:var(--cyan-dim);color:var(--cyan)}.note-dialog{margin:auto;padding:0;border:1px solid var(--border2);border-radius:8px;background:var(--surface);color:var(--text);width:min(460px,calc(100vw - 32px));box-shadow:0 16px 48px rgba(0,0,0,.6)}.note-dialog::backdrop{background:rgba(4,8,18,.68);backdrop-filter:blur(4px)}.note-dialog-form{padding:18px 20px;display:flex;flex-direction:column;gap:12px}.note-dialog-title{font-size:14px;font-weight:600;color:var(--text)}.note-dialog-sub{font:11px var(--font-mono);color:var(--text3);margin-top:-6px}.note-dialog-counter{font:11px var(--font-mono);color:var(--text3);text-align:right;margin-top:-6px}.note-dialog-actions{display:flex;align-items:center;gap:8px;justify-content:flex-end;margin-top:4px}.note-dialog-clear{margin-right:auto}.tag,.badge{font:500 10px var(--font-mono);padding:2px 8px;border-radius:3px}.tag{background:var(--cyan-dim);color:var(--cyan);border:1px solid rgba(0,229,255,.1)}.tag-live{background:var(--green-dim);color:var(--green)}.tag-paused{background:var(--amber-dim);color:var(--amber)}.tag-offline{background:var(--surface3);color:var(--text3)}.device-arrow{color:var(--text3);font-size:16px}.device-card:hover .device-arrow{color:var(--cyan)}
 .back-link{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text3);margin-bottom:0;padding:6px 0;cursor:pointer;background:none;border:0}.back-link:hover{color:var(--cyan)}.detail-chrome{position:sticky;top:56px;z-index:90;background:var(--bg);padding:4px 0 12px;margin-bottom:8px}.detail-bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:4px 0 10px}.detail-bar-meta{font:11px var(--font-mono);color:var(--text3);flex:1;min-width:0}.detail-header{background:var(--surface);border:1px solid var(--border);border-left:3px solid var(--cyan);border-radius:var(--radius);padding:20px 24px;margin-bottom:20px}.detail-meta{display:flex;gap:20px;flex-wrap:wrap}.detail-meta-item{font:11px var(--font-mono);color:var(--text3)}.detail-meta-item strong{color:var(--text2);font-weight:500}.device-info{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px;padding-top:10px;border-top:1px solid var(--border)}.device-badge{font:11px var(--font-mono);padding:3px 10px;border:1px solid var(--border);border-radius:4px;background:var(--surface2);color:var(--text2)}.live-badge{font:11px var(--font-mono);padding:3px 10px;border:1px solid rgba(0,229,255,.15);border-radius:4px;background:var(--cyan-dim);color:var(--cyan)}
-.tabs{display:flex;gap:2px;margin-bottom:18px;padding:3px;background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius);overflow-x:auto}.tab{padding:7px 16px;font:500 12px var(--font-sans);border:0;border-radius:4px;background:transparent;color:var(--text3);cursor:pointer;white-space:nowrap}.tab:hover{color:var(--text2);background:var(--surface)}.tab.active{background:var(--cyan);color:var(--bg);font-weight:600;box-shadow:0 0 12px rgba(0,229,255,.25)}.tab .count{font-weight:400;opacity:.7;margin-left:3px;font-size:11px}
-  .toolbar{display:flex;align-items:center;gap:14px;margin-bottom:18px;padding:10px 16px;background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius);flex-wrap:wrap}.search-wrap{flex:1;min-width:160px;position:relative}.search-input{padding-left:28px;font-family:var(--font-mono)}.search-icon{position:absolute;left:8px;top:50%;transform:translateY(-50%);color:var(--text3);pointer-events:none}.toggle-label{font:12px var(--font-mono);color:var(--text2);display:flex;align-items:center;gap:6px;cursor:pointer;background:none;border:0;padding:0}.toggle{position:relative;width:32px;height:18px;background:var(--surface3);border:1px solid var(--border2);border-radius:9px}.toggle.on{background:var(--red);border-color:var(--red)}.toggle::after{content:'';position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:#fff;transition:transform .15s}.toggle.on::after{transform:translateX(14px)}
+.tabs{display:flex;gap:2px;margin-bottom:18px;padding:3px;background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius);overflow-x:auto}.tab{padding:7px 16px;font:500 12px var(--font-sans);border:0;border-radius:4px;background:transparent;color:var(--text3);cursor:pointer;white-space:nowrap}.tab:hover{color:var(--text2);background:var(--surface)}.tab.active{background:var(--cyan);color:var(--bg);font-weight:600;box-shadow:0 0 12px rgba(0,229,255,.25)}.tab .count{font-weight:400;opacity:.7;margin-left:3px;font-size:11px}.tab .tab-err{color:var(--red);font-weight:600;margin-left:4px;font-size:11px}.tab.active .tab-err{color:#fff;background:rgba(255,23,68,.85);padding:0 5px;border-radius:9px}.tab .tab-err[hidden]{display:none}
+  .toolbar{display:flex;align-items:center;gap:10px;margin-bottom:10px;padding:8px 12px;background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius);flex-wrap:wrap}.search-wrap{flex:1;min-width:180px;position:relative;display:flex;align-items:center}input[type=text].search-input{padding:0 30px 0 32px;font-family:var(--font-mono)}.search-icon{position:absolute;left:10px;top:50%;transform:translateY(-50%);width:14px;height:14px;display:inline-flex;align-items:center;justify-content:center;color:var(--text3);pointer-events:none}.search-clear{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:20px;height:20px;display:inline-flex;align-items:center;justify-content:center;background:none;border:0;border-radius:4px;color:var(--text3);cursor:pointer;font-size:14px;line-height:1}.search-clear:hover{color:var(--text);background:var(--surface2)}.search-clear[hidden]{display:none}.time-window-wrap{position:relative;display:inline-flex;align-items:center;flex:0 0 auto}.time-window-icon,.time-window-caret{position:absolute;top:50%;transform:translateY(-50%);display:inline-flex;align-items:center;justify-content:center;color:var(--text3);pointer-events:none}.time-window-icon{left:10px;width:13px;height:13px}.time-window-caret{right:9px;width:12px;height:12px}select.time-window-select{width:auto;min-width:124px;padding:0 26px 0 28px;font:500 12px var(--font-sans);background:var(--surface2);color:var(--text2);border:1px solid var(--border2);cursor:pointer;appearance:none;-webkit-appearance:none}select.time-window-select:hover:not(:disabled){background:var(--surface3);color:var(--text);border-color:var(--cyan-mid)}select.time-window-select.on{background:var(--cyan-dim);color:var(--cyan);border-color:var(--cyan-mid)}.time-window-wrap.on .time-window-icon,.time-window-wrap.on .time-window-caret{color:var(--cyan)}.custom-time-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 10px;padding:8px 12px;background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius);font:12px var(--font-mono);color:var(--text2)}.custom-time-bar[hidden],.history-banner[hidden]{display:none}.custom-time-bar input[type=datetime-local]{width:auto;height:30px;padding:0 8px;font:12px var(--font-mono);background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:var(--radius);color-scheme:dark}.history-banner{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 10px;padding:7px 12px;background:var(--cyan-dim);border:1px solid var(--cyan-mid);border-radius:var(--radius);font:12px var(--font-mono);color:var(--cyan)}.history-banner .history-note{color:var(--amber);font-size:11px}.history-banner .btn{margin-left:auto;height:26px;padding:0 10px;font-size:11px}.newer-session-banner{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 10px;padding:8px 14px;background:var(--green-dim);border:1px solid rgba(0,230,118,.32);border-radius:var(--radius);font:12px var(--font-sans);color:var(--green)}.newer-session-banner[hidden]{display:none}.newer-session-banner .banner-actions{display:flex;align-items:center;gap:6px;margin-left:auto}.newer-session-banner .btn{height:26px;padding:0 10px;font-size:11px}mark.search-hit{background:rgba(255,171,0,.32);color:var(--text);border-radius:2px;padding:0 1px}mark.search-hit.active{background:var(--amber);color:var(--bg);box-shadow:0 0 0 2px rgba(255,171,0,.45);font-weight:600}.search-nav{display:inline-flex;align-items:center;gap:4px;flex:0 0 auto}.search-nav[hidden]{display:none}.search-hit-count{font:11px var(--font-mono);color:var(--text2);padding:0 4px;white-space:nowrap}.search-nav-btn{height:32px;padding:0 9px;font-size:11px}.state-diff-table{width:100%;border-collapse:collapse;font:11px/1.5 var(--font-mono)}.state-diff-table th,.state-diff-table td{padding:6px 8px;text-align:left;vertical-align:top;border-top:1px solid rgba(30,45,74,.5);word-break:break-word}.state-diff-table thead th{border-top:0;color:var(--text3);font-weight:600;font-size:10px;text-transform:uppercase}.state-diff-key{color:var(--cyan);font-weight:600;white-space:nowrap}.state-diff-before{color:var(--red);background:rgba(255,23,68,.06)}.state-diff-after{color:var(--green);background:rgba(0,230,118,.06)}.toggle-label{font:12px var(--font-mono);color:var(--text2);display:flex;align-items:center;gap:6px;cursor:pointer;background:none;border:0;padding:0}.toggle{position:relative;width:32px;height:18px;background:var(--surface3);border:1px solid var(--border2);border-radius:9px}.toggle.on{background:var(--red);border-color:var(--red)}.toggle::after{content:'';position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:#fff;transition:transform .15s}.toggle.on::after{transform:translateX(14px)}
 .log-list{display:flex;flex-direction:column;gap:2px}.log-entry{background:var(--surface);border:1px solid transparent;border-radius:var(--radius);overflow:hidden;cursor:pointer;transition:all .15s}.log-entry:hover{background:var(--surface2);border-color:var(--border2);box-shadow:0 2px 8px rgba(0,0,0,.2)}.log-entry.expanded{border-color:var(--cyan-mid);background:var(--surface2)}.log-entry.is-failed{border-color:rgba(255,23,68,.28);background:rgba(255,23,68,.04)}.log-entry.is-failed .log-summary{color:var(--red)}.log-row{display:grid;grid-template-columns:56px 1fr auto auto auto 28px;align-items:center;min-height:46px}.log-type{height:100%;display:flex;align-items:center;justify-content:center;padding:0 12px;font:600 10px var(--font-mono);text-transform:uppercase;letter-spacing:.06em;text-align:center}.log-type-console{color:var(--green)}.log-type-network{color:var(--cyan)}.log-type-native{color:var(--amber)}.log-type-navigation{color:var(--purple)}.log-type-track{color:var(--orange)}.log-type-zustand,.log-type-state{color:var(--pink)}.log-type-unknown{color:var(--text3)}.log-summary-col{padding:8px 12px;min-width:0}.log-summary{font:12px var(--font-mono);color:var(--text);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.5;word-break:break-all}.log-timestamp{font:10px var(--font-mono);color:var(--text3);margin-top:2px}.log-status{padding:0 8px}.log-duration{padding:0 8px;font:10px var(--font-mono);color:var(--text3);min-width:48px;text-align:right}.log-duration.slow{color:var(--amber)}.log-type.method-get{color:#60a5fa}.log-type.method-post{color:#35c759}.log-type.method-put{color:#f5a524}.log-type.method-delete{color:#ff6b6b}.log-type.method-patch{color:#a78bfa}.method-badge.method-get{background:rgba(96,165,250,.12);color:#60a5fa}.method-badge.method-post{background:rgba(53,199,89,.12);color:#35c759}.method-badge.method-put{background:rgba(245,165,36,.12);color:#f5a524}.method-badge.method-delete{background:rgba(255,107,107,.12);color:#ff6b6b}.method-badge.method-patch{background:rgba(167,139,250,.12);color:#a78bfa}.network-hero .copy-btn{margin-left:auto;opacity:.45}.network-hero:hover .copy-btn{opacity:1;color:var(--cyan)}.detail-section-header .copy-btn,.detail-section-collapsed>summary .copy-btn{opacity:.45}.detail-section-header:hover .copy-btn,.detail-section-collapsed>summary:hover .copy-btn{opacity:1;color:var(--cyan)}.detail-section-collapsed>summary{justify-content:space-between}.badge-error{background:var(--red-dim);color:var(--red)}.badge-warn{background:var(--amber-dim);color:var(--amber)}.badge-info{background:var(--cyan-dim);color:var(--cyan)}.log-copy{padding:0 4px;opacity:0;transition:opacity .15s}.log-entry:hover .log-copy{opacity:1}.copy-btn{background:none;border:0;color:var(--text3);cursor:pointer;font-size:13px;padding:2px 4px}.copy-btn:hover{color:var(--cyan)}.log-expand{background:none;border:0;cursor:pointer;min-width:28px;min-height:28px;padding:0 8px;color:var(--text3);font-size:10px;transition:transform .2s}.log-entry.expanded .log-expand{transform:rotate(90deg);color:var(--cyan)}.log-detail{display:none;border-top:1px solid var(--border)}.log-entry.expanded .log-detail{display:block}.log-detail-inner{padding:16px 18px}.detail-sections{display:flex;flex-direction:column;gap:10px}.detail-section{border:1px solid var(--border);border-radius:var(--radius);background:var(--bg);overflow:hidden}.detail-section-header{display:flex;align-items:center;justify-content:space-between;padding:9px 14px 9px 18px;border-bottom:1px solid var(--border);background:linear-gradient(135deg,rgba(0,229,255,.07),rgba(0,229,255,.02));position:relative}.detail-section-header::before{content:'';position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--cyan)}.detail-section-title{font:700 11px var(--font-mono);color:var(--cyan);text-transform:uppercase;letter-spacing:.1em}.detail-section-body{padding:10px 14px 10px 18px}#liveUpdateButton[hidden]{display:none}.value-with-copy{display:flex;align-items:center;gap:8px}.value-with-copy .copy-btn{min-width:28px;min-height:28px}.detail-table{width:100%;border-collapse:collapse}.detail-table tr+tr{border-top:1px solid rgba(30,45,74,.5)}.detail-table th,.detail-table td{padding:8px 0;text-align:left;vertical-align:top;font:12px var(--font-mono);line-height:1.6}.detail-table th{width:112px;color:var(--text3);font-weight:500;white-space:nowrap}.detail-table td{color:var(--text2);word-break:break-word}.value-pill{display:block;padding:8px 10px;border:1px solid rgba(42,63,102,.6);border-radius:4px;background:rgba(0,0,0,.1);font:12px/1.6 var(--font-mono);color:var(--text2);word-break:break-word}.value-list{display:flex;flex-direction:column;gap:6px}.detail-section-collapsed>summary{display:flex;align-items:center;padding:9px 14px 9px 18px;background:linear-gradient(135deg,rgba(0,229,255,.07),rgba(0,229,255,.02));cursor:pointer;font:700 11px var(--font-mono);color:var(--cyan);text-transform:uppercase;letter-spacing:.1em}.detail-section-collapsed>summary::marker{color:var(--cyan)}.network-hero{display:flex;align-items:flex-start;gap:10px;padding:10px 14px;background:rgba(0,0,0,.1);font:12px/1.5 var(--font-mono);word-break:break-all}.method-badge{flex:0 0 auto;padding:3px 8px;border-radius:3px;background:var(--cyan-dim);color:var(--cyan);font:700 11px var(--font-mono)}.network-meta{display:flex;gap:10px;flex-wrap:wrap;padding:8px 14px;border-top:1px solid rgba(30,45,74,.5);font:11px var(--font-mono);color:var(--text3)}.json-block{margin:0;padding:12px 14px;max-height:480px;overflow:auto;background:rgba(0,0,0,.16);font:11px/1.7 var(--font-mono);color:var(--text2);white-space:pre;word-break:normal}.json-key{color:#8cc8ff}.json-string{color:#b8f3c6}.json-number{color:#c4b5fd}.json-boolean{color:#8cc8ff}.json-null{color:#ff6b6b}.pager{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:14px;color:var(--text3);font:11px var(--font-mono);flex-wrap:wrap}.page-btn{padding:4px 9px;border:1px solid var(--border2);border-radius:4px;background:var(--surface);color:var(--text2);font:11px var(--font-mono);cursor:pointer}.page-btn:disabled{opacity:.4;cursor:not-allowed}.page-btn:hover:not(:disabled){color:var(--cyan);border-color:var(--cyan-mid)}.toast{position:fixed;right:24px;bottom:24px;padding:10px 20px;background:var(--cyan);color:var(--bg);border-radius:var(--radius);font:600 13px var(--font-sans);box-shadow:0 4px 20px rgba(0,229,255,.3);transform:translateY(80px);opacity:0;transition:all .3s;z-index:1000}.toast.show{transform:translateY(0);opacity:1}
 @media(max-width:700px){header{height:auto;min-height:56px;padding:10px 16px;align-items:flex-start;gap:10px}.header-right{flex-wrap:wrap;justify-content:flex-end}.header-select{width:150px;max-width:46vw}.container{padding:16px}.device-card{grid-template-columns:1fr;gap:8px}.log-row{grid-template-columns:52px 1fr auto auto 28px}.log-duration{display:none}.log-copy{display:none}.toolbar{gap:8px}.search-wrap{min-width:120px;flex-basis:100%}.detail-header{padding:14px 16px}}
 .channel-body{margin:0;max-height:480px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.6 var(--font-mono);color:var(--text)}
 
 .channel-aligned .channel-cell:has(details[open]){grid-column-end:-1!important}
-.channel-bar{margin:8px 0;padding:7px 10px;gap:10px;flex-wrap:wrap}
+.channel-bar{margin:8px 0;padding:7px 12px;gap:10px;flex-wrap:wrap}
 .channel-bar [hidden],.channel-error-count[hidden],#failedToggle[hidden]{display:none}
-.channel-bar select{width:auto}
 .channel-bar #channelCategories:empty{display:none}
-.channel-bar #channelCategories:not(:empty),.channel-levels{display:inline-flex;flex:0 0 auto;gap:0}
-.channel-bar #channelCategories .btn,.channel-levels .btn{border-radius:0;margin-right:-1px}
-.channel-bar #channelCategories .btn:first-child,.channel-levels .btn:first-child{border-radius:var(--radius) 0 0 var(--radius)}
-.channel-bar #channelCategories .btn:last-child,.channel-levels .btn:last-child{border-radius:0 var(--radius) var(--radius) 0}
-.channel-bar .btn.on,#channelFold[aria-pressed="true"]{color:var(--text);background:var(--surface3);border-color:var(--border2)}
-.channel-modules{display:flex;flex-wrap:wrap;gap:12px;margin-left:auto}
-.channel-module{display:flex;align-items:center;gap:6px;font:12px var(--font-mono)}
-.channel-module label{display:flex;align-items:center;gap:4px}
-.channel-module input{accent-color:var(--text2)}
+.channel-bar #channelCategories:not(:empty),.channel-modules,.channel-levels{display:inline-flex;flex:0 0 auto;gap:0}
+.channel-bar #channelCategories .btn,.channel-modules .btn,.channel-levels .btn{border-radius:0;margin-right:-1px}
+.channel-bar #channelCategories .btn:first-child,.channel-modules .btn:first-child,.channel-levels .btn:first-child{border-radius:var(--radius) 0 0 var(--radius)}
+.channel-bar #channelCategories .btn:last-child,.channel-modules .btn:last-child,.channel-levels .btn:last-child{border-radius:0 var(--radius) var(--radius) 0;margin-right:0}
+.channel-toggle.on::before{content:'✓ ';font-weight:700}
+.channel-bar .btn.on,#channelFold[aria-pressed="true"]{color:var(--cyan);background:var(--cyan-dim);border-color:var(--cyan-mid);position:relative;z-index:1}
+.channel-actions{display:flex;align-items:center;gap:8px;margin-left:auto}
+.channel-export{position:relative}
+.channel-export>summary{list-style:none}
+.channel-export>summary::-webkit-details-marker{display:none}
+.channel-export-panel{position:absolute;right:0;top:calc(100% + 6px);z-index:120;min-width:220px;padding:12px;background:var(--surface2);border:1px solid var(--border2);border-radius:var(--radius);box-shadow:0 8px 24px rgba(0,0,0,.45);display:flex;flex-direction:column;gap:10px}
+.channel-export-field{display:flex;flex-direction:column;gap:4px;font:11px var(--font-sans);color:var(--text2)}
+.channel-export-actions{display:flex;flex-direction:column;gap:6px}
+.channel-export-actions .btn{width:100%}
 .channel-terminal{--channel-columns:88px 48px minmax(0,1fr);min-width:0}
 .channel-aligned{--channel-columns:104px repeat(var(--module-count),minmax(0,1fr))}
 .channel-head,.channel-entry{display:grid;grid-template-columns:var(--channel-columns,88px 48px minmax(0,1fr));gap:10px;align-items:start;padding:7px 8px;border-bottom:1px solid var(--border);font:12px/1.55 var(--font-mono);font-variant-numeric:tabular-nums}
@@ -55,7 +59,12 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
 .channel-details[open] summary::after{content:'−'}
 .channel-details summary:focus-visible{outline:1px solid var(--text2);outline-offset:2px}
 .channel-raw{background:var(--surface);border-radius:var(--radius);padding:8px;margin-top:6px}
-.channel-raw .channel-copy{display:flex;margin:0 0 4px auto}
+.channel-raw-bar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px}
+.channel-raw .channel-copy{display:flex;margin:0 0 0 auto}
+.channel-ids{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}
+.channel-ids-inline{margin-left:8px;vertical-align:middle}
+.id-chip{display:inline-flex;align-items:center;gap:4px;padding:2px 7px;font:11px var(--font-mono);border:1px solid var(--cyan-mid);border-radius:4px;background:var(--cyan-dim);color:var(--cyan);cursor:pointer;transition:all .15s;white-space:nowrap}
+.id-chip:hover{background:rgba(0,229,255,.22);border-color:var(--cyan)}
 .channel-error .channel-preview,.channel-error-count{color:var(--red)}
 @media(max-width:640px){.channel-aligned{min-width:650px}#logMount:has(.channel-aligned){overflow:auto}}
 
@@ -72,6 +81,19 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
 </header>
 <main class="container" id="app"></main>
 <div class="toast" id="toast"></div>
+<dialog class="note-dialog" id="noteDialog">
+  <form class="note-dialog-form" id="noteForm" method="dialog">
+    <div class="note-dialog-title" id="noteDialogTitle"></div>
+    <div class="note-dialog-sub" id="noteDialogSub"></div>
+    <input type="text" id="noteInput" maxlength="120" autocomplete="off">
+    <div class="note-dialog-counter" id="noteCounter">0 / 120</div>
+    <div class="note-dialog-actions">
+      <button type="button" class="btn note-dialog-clear" id="noteClearBtn" hidden></button>
+      <button type="button" class="btn" id="noteCancelBtn"></button>
+      <button type="submit" class="btn on" id="noteSaveBtn"></button>
+    </div>
+  </form>
+</dialog>
 <!-- DT_HUB_CONFIG -->
 <script>
 (() => {
@@ -111,20 +133,47 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
   const BASE = window.location.origin;
   const PAGE_SIZE = 200;
   const LIST_POLL_MS = 3000;
-  const state = { appId: '', sessions: [], sessionId: null, session: null, eventBuckets: new Map(), selectedType: '', selectedCategory: '', failedOnly: false, channelMinLevel: 'info', search: '', page: 1, stream: null, streamStatus: 'paused', maxSequence: 0, pendingLiveUpdates: 0, didAutoOpen: false, listPollTimer: null, sessionsLoaded: false, loadedAppId: null };
+  const SESSION_WATCH_MS = 5000;
+  const SEARCH_DEBOUNCE_MS = 150;
+  const state = { appId: '', sessions: [], sessionFilter: { search: '', notedOnly: false, onlineOnly: false }, sessionId: null, session: null, newerSession: null, dismissedNewerSessionId: null, sessionWatchTimer: null, searchTimer: null, activeHitIndex: -1, eventBuckets: new Map(), historyEvents: null, historyCapped: false, timeWindow: { preset: '', since: '', until: '' }, sortOrder: null, selectedType: '', selectedCategory: '', failedOnly: false, channelLevels: ['info', 'error'], disabledModules: [], foldChannels: true, search: '', idKind: null, page: 1, stream: null, streamStatus: 'paused', maxSequence: 0, pendingLiveUpdates: 0, didAutoOpen: false, listPollTimer: null, sessionsLoaded: false, loadedAppId: null };
   const EVENT_WINDOW = 1000;
-  const VEHICLE_MODULES = { '4G': 'AppLog', BLE: 'AppBleLog', ECU: 'TFTLog' };
+  const MAX_HISTORY_QUERY = 5000;
+  const VEHICLE_MODULES = { '4G': 'App4GLog', BLE: 'AppBleLog', ECU: 'TFTLog' };
   const $ = selector => document.querySelector(selector);
   const app = $('#app');
   $('#appSelect').setAttribute('aria-label', t('web.app'));
   $('#appSelect option').textContent = t('web.loading');
   $('#refreshBtn').textContent = '↻ ' + t('web.refresh');
 
-  function esc(value) { const node = document.createElement('div'); node.textContent = String(value ?? ''); return node.innerHTML; }
+  function esc(value) {
+    return String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
   function stringify(value) { try { return JSON.stringify(value, null, 2); } catch { return String(value); } }
   function formatJson(value) { if (typeof value === 'string') { try { return JSON.stringify(JSON.parse(value), null, 2); } catch { return value; } } if (value === undefined) return ''; return stringify(value); }
-  function highlightJson(text) { return esc(text).replace(/("(?:\\u[a-fA-F0-9]{4}|\\[^u]|[^\\"])*"(?:\s*:)?|\b(?:true|false|null)\b|-?\d+(?:\.\d+)?(?:[eE][+\-]?\d+)?)/g, match => { let cls = 'json-number'; if (match[0] === '"') cls = /:\s*$/.test(match) ? 'json-key' : 'json-string'; else if (match === 'true' || match === 'false') cls = 'json-boolean'; else if (match === 'null') cls = 'json-null'; return '<span class="' + cls + '">' + match + '</span>'; }); }
-  function api(path) { return fetch(BASE + path, { cache: 'no-store' }).then(async response => { const body = await response.json().catch(() => null); if (!response.ok) throw new Error(body?.error?.message || response.statusText); return body; }); }
+  function highlightJson(text) {
+    const tokens = text.split(/("(?:\\u[a-fA-F0-9]{4}|\\[^u]|[^\\"])*"(?:\s*:)?|\b(?:true|false|null)\b|-?\d+(?:\.\d+)?(?:[eE][+\-]?\d+)?)/g);
+    return tokens.map((token, index) => {
+      if (index % 2 === 0) return esc(token);
+      let cls = 'json-number';
+      if (token.startsWith('"')) cls = token.endsWith(':') ? 'json-key' : 'json-string';
+      else if (token === 'true' || token === 'false') cls = 'json-boolean';
+      else if (token === 'null') cls = 'json-null';
+      return '<span class="' + cls + '">' + esc(token) + '</span>';
+    }).join('');
+  }
+  function api(path, options) {
+    const init = { cache: 'no-store' };
+    if (options?.method) init.method = options.method;
+    if (options?.body !== undefined) {
+      init.headers = { 'content-type': 'application/json' };
+      init.body = JSON.stringify(options.body);
+    }
+    return fetch(BASE + path, init).then(async response => {
+      const body = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(body?.error?.message || response.statusText);
+      return body;
+    });
+  }
   function formatTime(value) { if (!value) return '-'; const date = new Date(value); return Number.isNaN(date.getTime()) ? '-' : date.toLocaleString(LOCALE, { hour12: false }); }
   function formatTimeShort(value) { if (!value) return ''; const date = new Date(value); return Number.isNaN(date.getTime()) ? '' : date.toLocaleTimeString(LOCALE, { hour12: false }); }
   function formatAge(value) { const ms = Date.now() - new Date(value).getTime(); if (!Number.isFinite(ms)) return ''; const seconds = Math.max(0, Math.floor(ms / 1000)); if (seconds < 60) return t('web.secondsAgo', { count: seconds }); if (seconds < 3600) return t('web.minutesAgo', { count: Math.floor(seconds / 60) }); if (seconds < 86400) return t('web.hoursAgo', { count: Math.floor(seconds / 3600) }); return t('web.daysAgo', { count: Math.floor(seconds / 86400) }); }
@@ -137,6 +186,7 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
   function typeLabel(type) { const channel = channelDescriptors().find(item => item.id === type); if (channel) return channel.title; const entry = state.eventBuckets.get(type)?.find(event => typeof event.data?.channelTitle === 'string'); if (entry) return entry.data.channelTitle; const key = type ? 'web.type.' + type : ''; return type && (DICTIONARIES[LOCALE]?.[key] || DICTIONARIES.en?.[key]) ? t(key) : (type ? type.charAt(0).toUpperCase() + type.slice(1) : t('web.unknown')); }
   function typeClass(type) { return String(type || 'unknown').replace(/[^a-z0-9_-]/gi, '_').toLowerCase(); }
   function deviceLabel(session) { const device = session.device || {}; const parts = []; if (device.platform) parts.push(device.platform === 'ios' ? 'iOS' : device.platform === 'android' ? 'Android' : device.platform); const model = [device.manufacturer, device.model].filter(Boolean).join(' '); if (model) parts.push(model); if (session.sourceIp) parts.push(session.sourceIp); if (device.osVersion) parts.push('OS ' + device.osVersion); if (device.appVersion) parts.push('v' + device.appVersion + (device.buildNumber ? ' (' + device.buildNumber + ')' : '')); return parts.join(' · ') || t('web.unknownDevice'); }
+  function shortSessionId(sessionId) { const id = String(sessionId || '').trim(); return id ? '#' + id.slice(-4) : ''; }
   function formatUrlParts(url) { try { const parsed = new URL(url); return { host: parsed.host, path: parsed.pathname + parsed.search }; } catch { return { host: '', path: url || '—' }; } }
   function quoteCurl(value) { return String(value).replace(/'/g, "'\\''"); }
   function buildCurl(request) { let command = "curl -X " + (request.method || 'GET') + " '" + quoteCurl(request.url || '') + "'"; if (request.headers) Object.entries(request.headers).forEach(([key, value]) => { command += " \\\n  -H '" + quoteCurl(key) + ': ' + quoteCurl(value) + "'"; }); if (request.body != null && request.body !== '') { command += " \\\n  -d '" + quoteCurl(typeof request.body === 'string' ? request.body : stringify(request.body)) + "'"; } return command; }
@@ -146,11 +196,12 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
     const headerId = Object.entries(headers || {}).find(([name]) => name.toLowerCase() === 'x-correlation-id')?.[1];
     return {
       correlationId: data.data?.correlationId ?? data.correlationId ?? headerId,
-      commandId: data.data?.commandId ?? data.commandId,
+      commandId: data.data?.commandId ?? data.commandId ?? data.data?.cmdId ?? data.cmdId ?? data.response?.data?.commandId,
     };
   }
   function copyPayload(event, kind) { if (!event) return ''; const data = isRecord(event.data) ? event.data : { value: event.data }; const request = isRecord(data.request) ? data.request : data; const response = isRecord(data.response) ? data.response : null; if (kind === 'correlationId' || kind === 'commandId') return String(eventIdentifiers(event)[kind] ?? ''); if (kind === 'url') return request.url || ''; if (kind === 'request') return request.body == null ? '' : formatJson(request.body); if (kind === 'response') return response && response.data != null ? formatJson(response.data) : data.error ? String(data.error) : ''; if (kind === 'curl') return buildCurl(request); if (kind === 'channel-message') return data.message ?? ''; if (kind === 'message') { const messages = Array.isArray(data.data) ? data.data : data.data !== undefined ? [data.data] : [data.message]; return messages.filter(value => value !== undefined).map(value => typeof value === 'string' ? value : formatJson(value)).join('\n'); } return stringify(event); }
   function copyButton(kind, sequence, label) { const title = esc(t('common.copy') + ' ' + label); return '<button type="button" class="copy-btn" data-copy-kind="' + esc(kind) + '" data-copy-sequence="' + sequence + '" title="' + title + '" aria-label="' + title + '">⧉</button>'; }
+  function filterIdButton(key, value) { const text = String(value ?? '').trim(); if (!text) return ''; const title = esc(t('web.filterByIdHint', { key, value: text })); return '<button type="button" class="id-chip" data-filter-id="' + esc(text) + '" data-filter-id-kind="' + esc(key) + '" title="' + title + '">' + esc(t('web.filterById')) + ' ↗</button>'; }
   function summary(event) { const data = event.data || {}; if (isChannelType(event.type)) return data.summary || data.message || '';  if (event.type === 'network') { const request = data.request || data; if (request.method || request.url) return formatUrlParts(request.url || '').path; } if (event.type === 'console') { const values = Array.isArray(data.data) ? data.data : data.data !== undefined ? [data.data] : [data.message]; return values.filter(value => value !== undefined).map(value => typeof value === 'string' ? value : stringify(value)).join(' ').slice(0, 240); } if (event.type === 'navigation') return [data.from || data.path, data.to].filter(Boolean).join(' → '); if (event.type === 'track') return data.eventName || data.event || data.name || t('web.event'); if (event.type === 'zustand') return data.action || data.storeName || t('web.stateChange'); if (event.type === 'native') return [data.tag, data.message].filter(Boolean).join(': ') || t('web.nativeLog'); return data.message || data.text || stringify(data).slice(0, 240); }
   function isFailed(event) {
     const data = event.data || {};
@@ -171,13 +222,13 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
   function isRecord(value) { return value !== null && typeof value === 'object' && !Array.isArray(value); }
   function renderValue(value) {
     if (value === undefined || value === null) return '<span class="value-pill">—</span>';
-    if (typeof value === 'number' || typeof value === 'boolean') return '<span class="value-pill">' + esc(value) + '</span>';
+    if (typeof value === 'number' || typeof value === 'boolean') return '<span class="value-pill">' + highlightSearch(value) + '</span>';
     const formatted = formatJson(value);
     if (typeof value === 'string' && formatted === value) {
-      if (value.length > 120) return '<pre class="json-block">' + esc(value) + '</pre>';
-      return '<span class="value-pill">' + esc(value) + '</span>';
+      if (value.length > 120) return '<pre class="json-block">' + highlightSearch(value) + '</pre>';
+      return '<span class="value-pill">' + highlightSearch(value) + '</span>';
     }
-    return '<pre class="json-block">' + highlightJson(formatted) + '</pre>';
+    return '<pre class="json-block">' + (state.search ? highlightSearch(formatted) : highlightJson(formatted)) + '</pre>';
   }
   function renderRows(rows) {
     const visibleRows = rows.filter(row => row[1] !== undefined && row[1] !== null && row[1] !== '');
@@ -207,7 +258,7 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
     const method = String(request.method || 'GET').toUpperCase();
     const sequence = event ? event.sequence : '';
     const copy = kind => sequence === '' ? '' : copyButton(kind, sequence, t('web.' + kind));
-    let html = '<section class="detail-section"><div class="network-hero"><span class="method-badge method-' + method.toLowerCase() + '">' + esc(method) + '</span><span>' + esc(request.url || '—') + '</span>' + copy('url') + '</div>';
+    let html = '<section class="detail-section"><div class="network-hero"><span class="method-badge method-' + esc(method.toLowerCase()) + '">' + esc(method) + '</span><span>' + esc(request.url || '—') + '</span>' + copy('url') + '</div>';
     const metadata = [];
     if (response && response.status !== undefined) metadata.push(response.status + (typeof response.statusText === 'string' && response.statusText ? ' ' + response.statusText : ''));
     if (data.duration !== undefined) metadata.push(data.duration + 'ms');
@@ -231,10 +282,31 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
     Object.entries(data).forEach(([key, value]) => { if (!['id', 'timestamp', 'eventName', 'event', 'name'].includes(key)) properties[key] = value; });
     return renderSection(t('web.event'), renderRows([[t('web.name'), data.eventName || data.event || data.name]])) + renderSection(t('web.properties'), renderValue(properties));
   }
+  function findStateChanges(prev, next) {
+    if (!isRecord(prev) || !isRecord(next)) return [];
+    const keys = [...new Set([...Object.keys(prev), ...Object.keys(next)])];
+    const serialize = value => {
+      if (value === undefined) return '__undefined__';
+      try { return JSON.stringify(value); } catch { return String(value); }
+    };
+    return keys.filter(key => serialize(prev[key]) !== serialize(next[key]));
+  }
+  function formatDiffCell(value) {
+    if (value === undefined) return 'undefined';
+    if (typeof value === 'string') return JSON.stringify(value);
+    try { return JSON.stringify(value); } catch { return String(value); }
+  }
   function renderZustandData(data) {
+    const changes = findStateChanges(data.prevState, data.nextState);
+    const diffSection = changes.length ? renderSection(
+      t('web.changedFields', { count: changes.length }),
+      '<table class="state-diff-table"><thead><tr><th>' + esc(t('web.field')) + '</th><th>' + esc(t('web.before')) + '</th><th>' + esc(t('web.after')) + '</th></tr></thead><tbody>'
+        + changes.map(key => '<tr><td class="state-diff-key">' + esc(key) + '</td><td class="state-diff-before">' + esc(formatDiffCell(data.prevState?.[key])) + '</td><td class="state-diff-after">' + esc(formatDiffCell(data.nextState?.[key])) + '</td></tr>').join('')
+        + '</tbody></table>',
+    ) : '';
     return renderSection(t('web.stateChange'), renderRows([
       [t('common.store'), data.storeName], [t('common.action'), data.action], [t('web.duration'), data.actionCompleteTime !== undefined ? data.actionCompleteTime + 'ms' : undefined],
-    ])) + renderCollapsedSection(t('web.previousState'), renderValue(data.prevState)) + renderSection(t('web.nextState'), renderValue(data.nextState));
+    ])) + diffSection + renderCollapsedSection(t('web.previousState'), renderValue(data.prevState)) + renderSection(t('web.nextState'), renderValue(data.nextState));
   }
   function renderEventData(event) {
     const data = isRecord(event.data) ? event.data : { value: event.data };
@@ -253,39 +325,199 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
       [t('web.type'), typeLabel(event.type)], [t('web.severity'), event.severity], [t('web.sequence'), event.sequence],
       [t('web.eventTime'), Number.isNaN(date.getTime()) ? '-' : date.toLocaleString(LOCALE, { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', fractionalSecondDigits: 3, hour12: false })],
       [t('web.received'), formatTime(event.receivedAt)],
-      ...Object.entries(ids).map(([key, value]) => [key, value, copyButton(key, event.sequence, key)]),
+      ...Object.entries(ids).map(([key, value]) => [key, value, copyButton(key, event.sequence, key) + filterIdButton(key, value)]),
     ]);
     return '<div class="detail-sections">' + renderEventData(event) + renderCollapsedSection(t('web.eventMetadata'), metadata) + renderCollapsedSection(t('web.rawEvent'), renderValue(event)) + '</div>';
   }
   function showToast(message) { const toast = $('#toast'); toast.textContent = message; toast.classList.add('show'); setTimeout(() => toast.classList.remove('show'), 1800); }
 
-  function renderList() {
-    closeStream();
-    stopListPolling();
-    state.sessionId = null; state.session = null; state.eventBuckets.clear(); state.pendingLiveUpdates = 0;
-    writeHash(state.appId, '');
-    if (!state.appId) { app.innerHTML = '<div class="empty"><div class="empty-icon">_</div><p>' + esc(t('web.noApps')) + '</p></div>'; scheduleListPolling(); return; }
-    if (!state.sessions.length) { app.innerHTML = '<div class="empty"><div class="empty-icon">_</div><p>' + esc(t('web.noDeviceLogs')) + '</p><p style="margin-top:12px;font-size:13px">' + esc(t('web.openAppHint')) + '</p></div>'; scheduleListPolling(); return; }
-    const sessions = state.sessions.slice().sort((a, b) => {
+  function filterSessions(sessions, filter = state.sessionFilter) {
+    const term = String(filter?.search || '').trim().toLowerCase();
+    const notedOnly = Boolean(filter?.notedOnly);
+    const onlineOnly = Boolean(filter?.onlineOnly);
+    return (sessions || []).filter(session => {
+      if (notedOnly && !String(session.note || '').trim()) return false;
+      if (onlineOnly && session.connectionState !== 'active') return false;
+      if (!term) return true;
+      const sid = String(session.sessionId || '').trim();
+      const shortId = shortSessionId(sid);
+      const haystack = [session.note, deviceLabel(session), session.sourceIp, sid, shortId]
+        .filter(Boolean).join(' ').toLowerCase();
+      return haystack.includes(term);
+    }).sort((a, b) => {
       if (a.connectionState === 'active' && b.connectionState !== 'active') return -1;
       if (b.connectionState === 'active' && a.connectionState !== 'active') return 1;
       return new Date(b.lastSeenAt || 0) - new Date(a.lastSeenAt || 0);
     });
-    let html = '<div class="section-title">' + esc(t('web.devices')) + ' <span style="color:var(--text3);font-weight:400">(' + sessions.length + ')</span></div><div class="device-grid">';
+  }
+
+  function refreshSessionList() {
+    const mount = $('#deviceGridMount');
+    if (!mount) return;
+    const filter = state.sessionFilter || { search: '', notedOnly: false, onlineOnly: false };
+    const total = state.sessions.length;
+    const sessions = filterSessions(state.sessions, filter);
+    const filtering = Boolean(filter.search.trim() || filter.notedOnly || filter.onlineOnly);
+    const countLabel = $('#deviceCountLabel');
+    if (countLabel) countLabel.textContent = filtering ? '(' + sessions.length + ' / ' + total + ')' : '(' + total + ')';
+    const notedBtn = $('#sessionNotedOnly');
+    if (notedBtn) { notedBtn.classList.toggle('on', filter.notedOnly); notedBtn.setAttribute('aria-pressed', String(filter.notedOnly)); }
+    const onlineBtn = $('#sessionOnlineOnly');
+    if (onlineBtn) { onlineBtn.classList.toggle('on', filter.onlineOnly); onlineBtn.setAttribute('aria-pressed', String(filter.onlineOnly)); }
+    const clearSearch = $('#clearSessionSearchBtn');
+    if (clearSearch) clearSearch.hidden = !filter.search;
+    if (!sessions.length) {
+      mount.innerHTML = '<div class="empty" style="padding:48px 20px"><p>' + esc(t('web.noMatchingSessions')) + '</p><button type="button" class="btn" id="clearSessionFiltersBtn" style="margin-top:12px">' + esc(t('web.clearFilters')) + '</button></div>';
+      $('#clearSessionFiltersBtn')?.addEventListener('click', () => {
+        state.sessionFilter = { search: '', notedOnly: false, onlineOnly: false };
+        const input = $('#sessionSearchInput');
+        if (input) input.value = '';
+        refreshSessionList();
+      });
+      return;
+    }
+    const term = filter.search.trim();
+    let html = '<div class="device-grid">';
     sessions.forEach(session => {
       const status = sessionStatus(session);
       const age = formatAge(session.lastSeenAt);
       const count = Number(session.ackThrough) || 0;
-      const meta = [age || formatTime(session.lastSeenAt), t(count === 1 ? 'web.logCountSingular' : 'web.logCountPlural', { count })].filter(Boolean).join(' · ');
-      html += '<button type="button" class="device-card" data-session-id="' + esc(session.sessionId) + '"><div><div class="device-title">' + esc(deviceLabel(session)) + '</div><div class="device-subtitle">' + esc(meta) + '</div></div><div></div><div class="device-tags"><span class="tag tag-' + status.cls + '">' + esc(status.label) + '</span></div><div class="device-arrow">›</div></button>';
+      const shortId = shortSessionId(session.sessionId);
+      const shortIdHtml = shortId ? '<span class="device-sid" title="' + esc(session.sessionId) + '">' + highlightSearch(shortId, term) + '</span>' : '';
+      const metaParts = [shortIdHtml, esc(age || formatTime(session.lastSeenAt)), esc(t(count === 1 ? 'web.logCountSingular' : 'web.logCountPlural', { count }))].filter(Boolean).join(' · ');
+      const noteHtml = session.note ? '<div class="device-note">' + highlightSearch(session.note, term) + '</div>' : '';
+      const noteBtn = '<button type="button" class="note-edit-btn" data-edit-note="' + esc(session.sessionId) + '" title="' + esc(t('web.editNote')) + '">✎ ' + esc(t(session.note ? 'web.editNote' : 'web.addNote')) + '</button>';
+      html += '<div class="device-card' + (session.note ? ' has-note' : '') + '" role="button" tabindex="0" data-session-id="' + esc(session.sessionId) + '"><div>' + noteHtml + '<div class="device-title">' + highlightSearch(deviceLabel(session), term) + '</div><div class="device-subtitle">' + metaParts + '</div></div><div>' + noteBtn + '</div><div class="device-tags"><span class="tag tag-' + status.cls + '">' + esc(status.label) + '</span></div><div class="device-arrow">›</div></div>';
     });
-    app.innerHTML = html + '</div>';
-    app.querySelectorAll('[data-session-id]').forEach(card => card.addEventListener('click', () => openSession(card.dataset.sessionId)));
+    mount.innerHTML = html + '</div>';
+    mount.querySelectorAll('[data-session-id]').forEach(card => {
+      card.addEventListener('click', event => {
+        if (event.target.closest('[data-edit-note]')) return;
+        openSession(card.dataset.sessionId);
+      });
+      card.addEventListener('keydown', event => {
+        if (event.target.closest('[data-edit-note]')) return;
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          openSession(card.dataset.sessionId);
+        }
+      });
+    });
+    mount.querySelectorAll('[data-edit-note]').forEach(button => button.addEventListener('click', event => {
+      event.preventDefault();
+      event.stopPropagation();
+      openNoteEditor(button.dataset.editNote);
+    }));
+  }
+
+  function renderList() {
+    closeStream();
+    stopListPolling();
+    if (typeof stopSessionWatch === 'function') stopSessionWatch();
+    if (state.searchTimer) { clearTimeout(state.searchTimer); state.searchTimer = null; }
+    state.sessionId = null; state.session = null; state.newerSession = null; state.dismissedNewerSessionId = null; state.activeHitIndex = -1; state.eventBuckets.clear(); state.historyEvents = null; state.historyCapped = false; state.timeWindow = { preset: '', since: '', until: '' }; state.sortOrder = null; state.pendingLiveUpdates = 0;
+    writeHash(state.appId, '');
+    if (!state.appId) { app.innerHTML = '<div class="empty"><div class="empty-icon">_</div><p>' + esc(t('web.noApps')) + '</p></div>'; scheduleListPolling(); return; }
+    if (!state.sessions.length) { app.innerHTML = '<div class="empty"><div class="empty-icon">_</div><p>' + esc(t('web.noDeviceLogs')) + '</p><p style="margin-top:12px;font-size:13px">' + esc(t('web.openAppHint')) + '</p></div>'; scheduleListPolling(); return; }
+    if ($('#deviceGridMount')) {
+      refreshSessionList();
+      scheduleListPolling();
+      return;
+    }
+    const filter = state.sessionFilter || (state.sessionFilter = { search: '', notedOnly: false, onlineOnly: false });
+    const searchIcon = '<span class="search-icon" aria-hidden="true"><svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="7" cy="7" r="4.6"/><path d="M10.6 10.6L14 14"/></svg></span>';
+    const placeholder = esc(t('web.sessionSearchPlaceholder'));
+    app.innerHTML = '<div class="section-title">' + esc(t('web.devices')) + ' <span id="deviceCountLabel" style="color:var(--text3);font-weight:400"></span></div>'
+      + '<div class="session-toolbar">'
+      + '<div class="search-wrap">' + searchIcon + '<input class="search-input" id="sessionSearchInput" type="text" value="' + esc(filter.search) + '" placeholder="' + placeholder + '" aria-label="' + placeholder + '" autocomplete="off"><button type="button" class="search-clear" id="clearSessionSearchBtn" aria-label="' + esc(t('common.clear')) + '"' + (filter.search ? '' : ' hidden') + '>×</button></div>'
+      + '<button type="button" class="btn channel-toggle' + (filter.notedOnly ? ' on' : '') + '" id="sessionNotedOnly" aria-pressed="' + filter.notedOnly + '">' + esc(t('web.sessionNotedOnly')) + '</button>'
+      + '<button type="button" class="btn channel-toggle' + (filter.onlineOnly ? ' on' : '') + '" id="sessionOnlineOnly" aria-pressed="' + filter.onlineOnly + '">' + esc(t('web.sessionOnlineOnly')) + '</button>'
+      + '</div><div id="deviceGridMount"></div>';
+    $('#sessionSearchInput').addEventListener('input', event => {
+      state.sessionFilter.search = event.target.value;
+      refreshSessionList();
+    });
+    $('#clearSessionSearchBtn').addEventListener('click', () => {
+      state.sessionFilter.search = '';
+      const input = $('#sessionSearchInput');
+      if (input) { input.value = ''; input.focus(); }
+      refreshSessionList();
+    });
+    $('#sessionNotedOnly').addEventListener('click', () => {
+      state.sessionFilter.notedOnly = !state.sessionFilter.notedOnly;
+      refreshSessionList();
+    });
+    $('#sessionOnlineOnly').addEventListener('click', () => {
+      state.sessionFilter.onlineOnly = !state.sessionFilter.onlineOnly;
+      refreshSessionList();
+    });
+    refreshSessionList();
     scheduleListPolling();
   }
 
-  function windowEvents() { return [...state.eventBuckets.values()].flat(); }
+  function windowEvents() { return Array.isArray(state.historyEvents) ? state.historyEvents : [...state.eventBuckets.values()].flat(); }
   function countsByType() { return windowEvents().reduce((counts, event) => { counts[event.type] = (counts[event.type] || 0) + 1; return counts; }, Object.create(null)); }
+  function failedCountsByType() {
+    const counts = Object.create(null);
+    let total = 0;
+    for (const event of windowEvents()) {
+      if (isChannelType(event.type) || !isFailed(event)) continue;
+      counts[event.type] = (counts[event.type] || 0) + 1;
+      total += 1;
+    }
+    counts[''] = total;
+    return counts;
+  }
+  const ORDINARY_TAB_ORDER = ['network', 'console', 'native', 'zustand', 'navigation', 'track'];
+  function orderedTypes(counts) {
+    const descriptorIds = (typeof channelDescriptors === 'function' ? channelDescriptors() : []).map(channel => channel.id);
+    const all = [...new Set([...Object.keys(counts || {}), ...descriptorIds])];
+    const channels = [];
+    const ordinary = [];
+    for (const type of all) {
+      if (isChannelType(type)) channels.push(type);
+      else ordinary.push(type);
+    }
+    channels.sort((a, b) => {
+      if (a === 'channel.vehicle') return -1;
+      if (b === 'channel.vehicle') return 1;
+      const ai = descriptorIds.indexOf(a);
+      const bi = descriptorIds.indexOf(b);
+      if (ai >= 0 && bi >= 0) return ai - bi;
+      if (ai >= 0) return -1;
+      if (bi >= 0) return 1;
+      return a.localeCompare(b);
+    });
+    ordinary.sort((a, b) => {
+      const ai = ORDINARY_TAB_ORDER.indexOf(a);
+      const bi = ORDINARY_TAB_ORDER.indexOf(b);
+      if (ai >= 0 && bi >= 0) return ai - bi;
+      if (ai >= 0) return -1;
+      if (bi >= 0) return 1;
+      return a.localeCompare(b);
+    });
+    return [...channels, ...ordinary];
+  }
+  function tabStorageKey(appId) { return 'dt-hub:tab:' + appId; }
+  function readSavedTab(appId) {
+    if (!appId || typeof localStorage === 'undefined') return null;
+    try {
+      const value = localStorage.getItem(tabStorageKey(appId));
+      return value === null ? null : value === '__all__' ? '' : value;
+    } catch { return null; }
+  }
+  function saveTab(appId, type) {
+    if (!appId || typeof localStorage === 'undefined') return;
+    try { localStorage.setItem(tabStorageKey(appId), type || '__all__'); } catch {}
+  }
+  function resolveInitialTab(appId, counts) {
+    const types = orderedTypes(counts);
+    const saved = readSavedTab(appId);
+    if (saved === '') return '';
+    if (saved && types.includes(saved)) return saved;
+    if (saved === null && types.includes('channel.vehicle')) return 'channel.vehicle';
+    return '';
+  }
   function channelLevel(data, vehicle = false) {
     switch (data?.level) {
       case 'trace':
@@ -306,11 +538,32 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
     const category = String(data?.category || '').trim().toUpperCase();
     return vehicle && category === 'CMD' ? (data?.data?.channel === 'ble' ? 'BLE' : '4G') : category;
   }
-  function channelMeetsLevel(data, vehicle = false) {
+  function activeChannelLevels(filters = state) {
+    return Array.isArray(filters.channelLevels) ? filters.channelLevels : ['info', 'error'];
+  }
+  function enabledVehicleModules() {
+    return Object.keys(VEHICLE_MODULES).filter(module => !state.disabledModules?.includes(module));
+  }
+  function isChannelFilterDirty() {
+    const levels = activeChannelLevels();
+    const defaultLevels = levels.length === 2 && levels.includes('info') && levels.includes('error');
+    return !defaultLevels || Boolean(state.disabledModules?.length) || Boolean(state.selectedCategory)
+      || state.foldChannels === false || Boolean(state.search)
+      || Boolean(state.sortOrder) || Boolean(state.timeWindow?.preset);
+  }
+  function isVehicleAligned() {
+    return state.selectedType === 'channel.vehicle' && enabledVehicleModules().length !== 1;
+  }
+  function effectiveSortOrder() {
+    if (state.sortOrder === 'asc' || state.sortOrder === 'desc') return state.sortOrder;
+    return isVehicleAligned() ? 'asc' : 'desc';
+  }
+  function channelMeetsLevel(data, vehicle = false, ignoreDisabled = false, filters = state) {
     const module = channelCategory(data, vehicle);
-    if (vehicle && state.disabledModules?.includes(module)) return false;
-    const level = (vehicle && state.moduleLevels?.[module]) || state.channelMinLevel || 'info';
-    return level === 'debug' || channelLevel(data, vehicle) === level;
+    if (vehicle && !ignoreDisabled && filters.disabledModules?.includes(module)) return false;
+    const level = channelLevel(data, vehicle);
+    const effective = !vehicle && level === 'warn' ? 'error' : level;
+    return activeChannelLevels(filters).includes(effective);
   }
   function channelTime(timestamp) {
     const date = new Date(timestamp);
@@ -328,33 +581,39 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
     return data?.summary?.includes('\n') ? data.summary
       : [lines[0], lines.find(line => line.startsWith('Cloud->App')) ?? lines[1]].join('\n');
   }
-  function matchesEventFilters(event, selectedCategory = state.selectedCategory, term = state.search.trim().toLowerCase()) {
-    if (state.selectedType && event.type !== state.selectedType) return false;
+  function matchesEventFilters(event, selectedCategory = state.selectedCategory, term = state.search.trim().toLowerCase(), filters = state) {
+    if (filters.selectedType && event.type !== filters.selectedType) return false;
     const vehicle = event.type === 'channel.vehicle';
-    if (isChannelType(event.type) && (state.selectedType || !vehicle)) {
-      if (!channelMeetsLevel(event.data, vehicle)) return false;
+    if (isChannelType(event.type) && (filters.selectedType || !vehicle)) {
+      const explicitModule = vehicle && Boolean(selectedCategory);
+      if (!channelMeetsLevel(event.data, vehicle, explicitModule, filters)) return false;
       if (selectedCategory && channelCategory(event.data, vehicle) !== selectedCategory) return false;
     }
-    return (!state.failedOnly || isChannelType(state.selectedType) || isFailed(event)) &&
-      (!term || (summary(event) + ' ' + stringify(event.data)).toLowerCase().includes(term));
+    if (filters.failedOnly && !isChannelType(filters.selectedType) && !isFailed(event)) return false;
+    if (filters.idKind) return String(eventIdentifiers(event)[filters.idKind] ?? '') === filters.search;
+    return !term || (summary(event) + ' ' + stringify(event.data)).toLowerCase().includes(term);
   }
   function filteredEvents(selectedCategory = state.selectedCategory) {
-    const term = state.search.trim().toLowerCase();
-    const events = isChannelType(state.selectedType) ? state.eventBuckets.get(state.selectedType) || []
-      : state.selectedType ? state.eventBuckets.get('') || [] : windowEvents();
+    const term = (state.search || '').trim().toLowerCase();
+    const events = Array.isArray(state.historyEvents)
+      ? (state.selectedType ? state.historyEvents.filter(event => event.type === state.selectedType) : state.historyEvents)
+      : isChannelType(state.selectedType) ? state.eventBuckets.get(state.selectedType) || []
+        : state.selectedType ? state.eventBuckets.get('') || [] : windowEvents();
+    const asc = state.sortOrder === 'asc';
     return events.filter(event => matchesEventFilters(event, selectedCategory, term))
-      .sort((a, b) => eventTime(b) - eventTime(a) || b.sequence - a.sequence);
+      .sort((a, b) => asc
+        ? (eventTime(a) - eventTime(b) || a.sequence - b.sequence)
+        : (eventTime(b) - eventTime(a) || b.sequence - a.sequence));
   }
   function eventTime(event) {
     return new Date(event.timestamp ?? event.receivedAt).getTime();
   }
   function channelFoldAvailable() {
-    return state.channelMinLevel === 'debug' || (state.selectedType === 'channel.vehicle'
-      && Object.values(state.moduleLevels || {}).includes('debug'));
+    return activeChannelLevels().includes('debug');
   }
   function channelDisplayRows(events) {
     if (state.foldChannels === false || !channelFoldAvailable()) return events;
-    const aligned = state.selectedType === 'channel.vehicle' && !state.selectedCategory;
+    const aligned = isVehicleAligned();
     const rows = [];
     const foldKey = event => {
       const vehicle = event.type === 'channel.vehicle';
@@ -374,8 +633,9 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
       return event.type + ':' + channelCategory(event.data, vehicle) + ':' + key;
     };
     let previousKey = '';
+    const flipForFold = aligned && state.sortOrder !== 'asc';
     // Fold the aligned timeline around the first occurrence, then restore newest-page-first paging.
-    for (const event of aligned ? [...events].reverse() : events) {
+    for (const event of flipForFold ? [...events].reverse() : events) {
       const key = foldKey(event);
       const previous = rows[rows.length - 1];
       if (key && key === previousKey) {
@@ -385,7 +645,22 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
       }
       previousKey = key;
     }
-    return aligned ? rows.reverse() : rows;
+    return flipForFold ? rows.reverse() : rows;
+  }
+  function highlightSearch(text, term) {
+    const raw = String(text ?? '');
+    const needle = String(term ?? (typeof state !== 'undefined' ? state.search : '') ?? '').trim();
+    if (!needle) return esc(raw);
+    const pattern = new RegExp(needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+    let result = '';
+    let last = 0;
+    let match;
+    while ((match = pattern.exec(raw)) !== null) {
+      if (match.index > last) result += esc(raw.slice(last, match.index));
+      result += '<mark class="search-hit">' + esc(match[0]) + '</mark>';
+      last = match.index + match[0].length;
+    }
+    return last ? result + esc(raw.slice(last)) : esc(raw);
   }
   function renderChannelEntry(event, columns, delta) {
     const vehicle = event.type === 'channel.vehicle';
@@ -395,16 +670,26 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
     const preview = channelPreview(event.data);
     const truncated = event.data?.truncated ? '<span class="channel-muted">' + esc(t('web.channelTruncated', {bytes:event.data.originalBytes})) + '</span>' : '';
     const folded = event.folded ? '<span class="channel-muted">×' + event.folded + ' · ' + channelTime(Math.min(time, event.foldedThrough)) + '–' + channelTime(Math.max(time, event.foldedThrough)) + '</span>' : '';
-    const timeCell = '<span class="channel-time">' + channelTime(time) + (delta == null ? '' : '<small>+' + delta + 'ms</small>') + '</span>';
+    const deltaText = delta == null ? '' : '<small>' + (delta >= 0 ? '+' : '') + delta + 'ms</small>';
+    const timeCell = '<span class="channel-time">' + channelTime(time) + deltaText + '</span>';
     const moduleCell = columns ? '' : '<span class="channel-muted">' + esc(category) + '</span>';
     const moduleIndex = columns?.indexOf(category);
     const col = moduleIndex === undefined ? 3 : moduleIndex < 0 ? '2 / -1' : moduleIndex + 2;
-    const raw = esc(message);
+    const raw = highlightSearch(message);
     const copy = '<button type="button" class="btn channel-copy" data-copy-kind="channel-message" data-copy-sequence="' + event.sequence + '">' + esc(t('common.copy')) + '</button>';
-    const previewHtml = '<span class="channel-preview">' + esc(preview) + '</span>';
+    const rawIds = eventIdentifiers(event);
+    const idChips = [['correlationId', 'corrId'], ['commandId', 'cmdId']].map(([key, label]) => {
+      const value = rawIds?.[key];
+      if (value === undefined || value === null || String(value).trim() === '') return '';
+      const text = String(value).trim();
+      const short = text.length > 16 ? text.slice(0, 8) + '…' + text.slice(-4) : text;
+      const title = esc(t('web.filterByIdHint', { key, value: text }));
+      return '<button type="button" class="id-chip" data-filter-id="' + esc(text) + '" data-filter-id-kind="' + esc(key) + '" title="' + title + '">' + label + ': ' + esc(short) + ' ↗</button>';
+    }).filter(Boolean).join('');
+    const previewHtml = '<span class="channel-preview">' + highlightSearch(preview) + '</span>';
     const content = /[\r\n]/.test(message)
-      ? '<details class="channel-details"><summary>' + previewHtml + '</summary><div class="channel-raw">' + copy + '<pre class="channel-body">' + raw + '</pre></div></details>'
-      : previewHtml;
+      ? '<details class="channel-details"><summary>' + previewHtml + '</summary><div class="channel-raw"><div class="channel-raw-bar">' + (idChips ? '<div class="channel-ids">' + idChips + '</div>' : '') + copy + '</div><pre class="channel-body">' + raw + '</pre></div></details>'
+      : previewHtml + (idChips ? '<span class="channel-ids channel-ids-inline">' + idChips + '</span>' : '');
     return '<article class="channel-entry' + (channelLevel(event.data, vehicle) === 'error' ? ' channel-error' : '') + '" id="entry-' + event.sequence + '">'
       + timeCell + moduleCell + '<div class="channel-cell" style="grid-column:' + col + '">' + content + folded + truncated + '</div></article>';
   }
@@ -421,17 +706,34 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
       const request = isRecord(data.request) ? data.request : data;
       const method = String(request.method || 'GET').toUpperCase();
       const parts = formatUrlParts(request.url || '');
-      typeHtml = '<div class="log-type log-type-network method-' + method.toLowerCase() + '">' + esc(method) + '</div>';
+      typeHtml = '<div class="log-type log-type-network method-' + esc(method.toLowerCase()) + '">' + esc(method) + '</div>';
       if (parts.host) meta = parts.host + (meta ? ' · ' + meta : '');
       if (data.duration != null) durationHtml = '<div class="log-duration' + (Number(data.duration) >= 1000 ? ' slow' : '') + '">' + esc(data.duration) + 'ms</div>';
       copyKind = (data.response && data.response.data != null) || data.error ? 'response' : 'url';
     }
-    return '<article class="log-entry' + (failed ? ' is-failed' : '') + '" id="entry-' + event.sequence + '"><div class="log-row">' + typeHtml + '<div class="log-summary-col"><div class="log-summary">' + esc(summary(event)) + '</div><div class="log-timestamp">' + esc(meta) + '</div></div><div class="log-status">' + badge + '</div>' + durationHtml + '<div class="log-copy"><button type="button" class="copy-btn" data-copy-kind="' + copyKind + '" data-copy-sequence="' + event.sequence + '" title="' + esc(t('common.copy')) + '">⧉</button></div><button type="button" class="log-expand" aria-expanded="false" aria-controls="detail-' + event.sequence + '" aria-label="' + esc(t('web.toggleDetails')) + '">›</button></div><div class="log-detail" id="detail-' + event.sequence + '"><div class="log-detail-inner">' + renderEventDetails(event) + '</div></div></article>';
+    return '<article class="log-entry' + (failed ? ' is-failed' : '') + '" id="entry-' + event.sequence + '"><div class="log-row">' + typeHtml + '<div class="log-summary-col"><div class="log-summary">' + highlightSearch(summary(event)) + '</div><div class="log-timestamp">' + esc(meta) + '</div></div><div class="log-status">' + badge + '</div>' + durationHtml + '<div class="log-copy"><button type="button" class="copy-btn" data-copy-kind="' + copyKind + '" data-copy-sequence="' + event.sequence + '" title="' + esc(t('common.copy')) + '">⧉</button></div><button type="button" class="log-expand" aria-expanded="false" aria-controls="detail-' + event.sequence + '" aria-label="' + esc(t('web.toggleDetails')) + '">›</button></div><div class="log-detail" id="detail-' + event.sequence + '"><div class="log-detail-inner">' + renderEventDetails(event) + '</div></div></article>';
+  }
+  function filterByIdentifier(id, kind) {
+    const term = String(id ?? '').trim();
+    if (!term) return;
+    if (state.searchTimer) { clearTimeout(state.searchTimer); state.searchTimer = null; }
+    state.search = term;
+    state.idKind = kind;
+    state.activeHitIndex = -1;
+    state.selectedType = '';
+    state.selectedCategory = '';
+    state.failedOnly = false;
+    state.channelLevels = ['info', 'error', 'debug'];
+    state.disabledModules = [];
+    state.page = 1;
+    renderDetail();
+    showToast(t('web.filteredByIdToast', { key: kind || 'ID' }));
+    if (typeof window !== 'undefined' && window.scrollTo) window.scrollTo({ top: 0, behavior: 'smooth' });
   }
   function bindLogEntry(entry) {
     const toggle = entry.querySelector('.log-expand');
     entry.querySelector('.log-row')?.addEventListener('click', event => {
-      if (event.target.closest('[data-copy-kind]')) return;
+      if (event.target.closest('[data-copy-kind], [data-filter-id]')) return;
       toggle.setAttribute('aria-expanded', String(entry.classList.toggle('expanded')));
     });
     entry.querySelectorAll('[data-copy-kind]').forEach(button => button.addEventListener('click', event => {
@@ -440,9 +742,46 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
       const item = windowEvents().find(value => String(value.sequence) === button.dataset.copySequence);
       copyText(copyPayload(item, button.dataset.copyKind));
     }));
+    entry.querySelectorAll('[data-filter-id]').forEach(button => button.addEventListener('click', event => {
+      event.preventDefault();
+      event.stopPropagation();
+      filterByIdentifier(button.dataset.filterId, button.dataset.filterIdKind);
+    }));
   }
   function updateLiveUpdateButton() { const button = $('#liveUpdateButton'); if (!button) return; button.hidden = state.pendingLiveUpdates === 0; button.textContent = t(state.pendingLiveUpdates === 1 ? 'web.newLogsSingular' : 'web.newLogsPlural', { count: state.pendingLiveUpdates }); }
-  function updateLiveCounters() { const counts = countsByType(); const total = Object.values(counts).reduce((a, b) => a + b, 0); const filtered = channelDisplayRows(filteredEvents()); const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE)); const start = (state.page - 1) * PAGE_SIZE; const entries = $('#entryCount'); if (entries) entries.textContent = total; app.querySelectorAll('.tab').forEach(tab => { const count = tab.querySelector('.count'); if (count) count.textContent = tab.dataset.type ? (counts[tab.dataset.type] || 0) : total; }); const range = $('#pagerRange'); if (range) range.textContent = t('web.pageRange', { start: filtered.length ? start + 1 : 0, end: Math.min(start + PAGE_SIZE, filtered.length), total: filtered.length }); const page = $('#pagerPage'); if (page) page.textContent = t('web.page', { current: state.page, total: pages }); const previous = $('#previousPage'); if (previous) { previous.disabled = state.page <= 1; previous.dataset.page = state.page - 1; } const next = $('#nextPage'); if (next) { next.disabled = state.page >= pages; next.dataset.page = state.page + 1; } }
+  function newestPage() {
+    if (state.sortOrder !== 'asc') return 1;
+    return Math.max(1, Math.ceil(channelDisplayRows(filteredEvents()).length / PAGE_SIZE));
+  }
+  function updateLiveCounters() {
+    const counts = countsByType();
+    const failedCounts = failedCountsByType();
+    const total = Object.values(counts).reduce((a, b) => a + b, 0);
+    const filtered = channelDisplayRows(filteredEvents());
+    const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+    const start = (state.page - 1) * PAGE_SIZE;
+    const entries = $('#entryCount');
+    if (entries) entries.textContent = total;
+    app.querySelectorAll('.tab').forEach(tab => {
+      const type = tab.dataset.type || '';
+      const count = tab.querySelector('.count');
+      if (count) count.textContent = type ? (counts[type] || 0) : total;
+      const err = tab.querySelector('.tab-err');
+      if (err) {
+        const failed = failedCounts[type] || 0;
+        err.hidden = !failed;
+        err.textContent = failed ? '· ' + failed : '';
+      }
+    });
+    const range = $('#pagerRange');
+    if (range) range.textContent = t('web.pageRange', { start: filtered.length ? start + 1 : 0, end: Math.min(start + PAGE_SIZE, filtered.length), total: filtered.length });
+    const page = $('#pagerPage');
+    if (page) page.textContent = t('web.page', { current: state.page, total: pages });
+    const previous = $('#previousPage');
+    if (previous) { previous.disabled = state.page <= 1; previous.dataset.page = state.page - 1; }
+    const next = $('#nextPage');
+    if (next) { next.disabled = state.page >= pages; next.dataset.page = state.page + 1; }
+  }
   function refreshLogList() {
     const mount = $('#logMount');
     if (!mount) return;
@@ -459,28 +798,29 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
     const start = (state.page - 1) * PAGE_SIZE;
     const visible = filtered.slice(start, start + PAGE_SIZE);
     if (!visible.length) {
-      const count = state.eventBuckets.get(state.selectedType)?.length || 0;
+      const count = Array.isArray(state.historyEvents)
+        ? state.historyEvents.filter(event => event.type === state.selectedType).length
+        : (state.eventBuckets.get(state.selectedType)?.length || 0);
       const channel = isChannelType(state.selectedType);
       const message = channel ? (count ? t('web.channelHiddenLogs', { count }) : t('web.channelNoLogs')) : t('web.noLogsMatch');
       const action = channel && count ? '<button type="button" class="btn" id="showAllChannelLogs">' + esc(t('web.channelShowAll')) + '</button>' : '';
       mount.innerHTML = '<div class="empty" style="padding:40px"><p>' + esc(message) + '</p>' + action + '</div>';
       $('#showAllChannelLogs')?.addEventListener('click', () => {
-        state.channelMinLevel = 'debug';
-        state.moduleLevels = {};
+        state.channelLevels = ['info', 'error', 'debug'];
         state.disabledModules = [];
         state.selectedCategory = '';
         state.search = '';
+        state.idKind = null;
         state.page = 1;
         renderDetail();
         $('#searchInput').focus();
       });
     } else {
-      const vehicle = state.selectedType === 'channel.vehicle';
-      const aligned = vehicle && !state.selectedCategory;
-      const columns = aligned ? Object.keys(VEHICLE_MODULES).filter(module => !state.disabledModules?.includes(module)) : null;
+      const aligned = isVehicleAligned();
+      const columns = aligned ? enabledVehicleModules() : null;
       const head = aligned ? '<div class="channel-head"><span>' + esc(t('web.eventTime')) + '</span>' + (columns.length ? columns.map(module =>
         '<span>' + module + ' <small>· ' + VEHICLE_MODULES[module] + '</small></span>').join('') : '<span>LOG</span>') + '</div>' : '';
-      const ordered = aligned ? [...visible].reverse() : visible;
+      const ordered = aligned && state.sortOrder == null ? [...visible].reverse() : visible;
       const body = ordered.map((event, index) => aligned
         ? renderChannelEntry(event, columns, index ? eventTime(event) - eventTime(ordered[index - 1]) : null)
         : renderLogEntry(event)).join('');
@@ -503,6 +843,7 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
     }
     updateChannelControls();
     updateLiveCounters();
+    if (typeof updateSearchNav === 'function') updateSearchNav();
   }
   function insertVisibleLiveRow(event) { if (state.page !== 1) return false; const visible = filteredEvents().slice(0, PAGE_SIZE); const position = visible.findIndex(value => value.sequence === event.sequence); if (position < 0) return false; const mount = $('#logMount'); if (!mount) return false; let list = mount.querySelector('.log-list'); if (!list) { mount.innerHTML = '<div class="log-list"></div>'; list = mount.querySelector('.log-list'); } list.insertAdjacentHTML('beforeend', renderLogEntry(event)); const entry = $('#entry-' + event.sequence); const next = visible[position + 1]; list.insertBefore(entry, next ? $('#entry-' + next.sequence) : null); bindLogEntry(entry); if (entry.getBoundingClientRect().top < 0) window.scrollBy(0, entry.offsetHeight); while (list.children.length > visible.length) list.lastElementChild.remove(); return true; }
   function retainEvent(event) {
@@ -515,10 +856,11 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
   function appendLiveEvent(event) {
     const evicted = retainEvent(event);
     state.maxSequence = event.sequence;
+    if (Array.isArray(state.historyEvents)) return;
     if (state.selectedType === 'channel.vehicle') {
       const paused = state.streamStatus === 'paused';
       const matches = matchesEventFilters(event);
-      if ((state.page !== 1 || paused) && matches) state.pendingLiveUpdates += 1;
+      if (matches && (paused || state.page !== newestPage())) state.pendingLiveUpdates += 1;
       if (!paused && (matches || (evicted && matchesEventFilters(evicted)))) {
         refreshLogList();
       } else {
@@ -530,7 +872,13 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
     }
     if (event.type === state.selectedType && isChannelType(event.type) && channelFoldAvailable()) {
       refreshLogList();
-      if (state.page !== 1 || !$('#entry-' + event.sequence)) state.pendingLiveUpdates += 1;
+      if (state.page !== newestPage() || (state.sortOrder !== 'asc' && !$('#entry-' + event.sequence))) state.pendingLiveUpdates += 1;
+      updateLiveUpdateButton();
+      return;
+    }
+    if (state.sortOrder === 'asc') {
+      refreshLogList();
+      if (matchesEventFilters(event) && !$('#entry-' + event.sequence)) state.pendingLiveUpdates += 1;
       updateLiveUpdateButton();
       return;
     }
@@ -547,6 +895,7 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
       }
       updateChannelControls();
       updateLiveCounters();
+      updateSearchNav();
     }
     updateLiveUpdateButton();
   }
@@ -555,9 +904,7 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
     const mount = $('#channelCategories');
     if (!mount) return;
     const categories = new Set();
-    if (state.selectedType === 'channel.vehicle') {
-      Object.keys(VEHICLE_MODULES).forEach(module => categories.add(module));
-    } else if (isChannelType(state.selectedType)) {
+    if (isChannelType(state.selectedType) && state.selectedType !== 'channel.vehicle') {
       for (const event of state.eventBuckets.get(state.selectedType) || []) {
         if (event.type !== state.selectedType || !channelMeetsLevel(event.data)) continue;
         const category = channelCategory(event.data);
@@ -573,13 +920,11 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
         button.type = 'button';
         button.className = 'btn';
         button.dataset.category = category;
-        button.textContent = category || (state.selectedType === 'channel.vehicle' ? 'ALL (Aligned)' : t('common.all'));
+        button.textContent = category || t('common.all');
         button.addEventListener('click', () => {
           state.selectedCategory = category;
           state.page = 1;
           updateChannelCategories();
-          const exportModule = $('#channelExportModule');
-          if (exportModule) exportModule.value = category;
           refreshLogList();
         });
         return button;
@@ -596,38 +941,56 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
     if (!isChannelType(state.selectedType)) return '';
     const vehicle = state.selectedType === 'channel.vehicle';
     const levels = [['info', 'Info'], ['error', 'Error'], ['debug', 'Debug']];
+    const activeLevels = activeChannelLevels();
+    const allLevelsActive = levels.every(([value]) => activeLevels.includes(value));
     const enabled = module => !state.disabledModules?.includes(module);
-    const mixedLevels = vehicle && Object.values(state.moduleLevels || {}).some(level => level !== state.channelMinLevel);
-    const levelButtons = levels.map(([value, label]) => {
-      const selected = !mixedLevels && state.channelMinLevel === value;
+    const activeModules = vehicle ? enabledVehicleModules() : [];
+    const allModulesActive = vehicle && activeModules.length === Object.keys(VEHICLE_MODULES).length;
+    const defaultExportModule = activeModules.length === 1 ? activeModules[0] : '';
+    const allModuleButton = '<button type="button" class="btn' + (allModulesActive ? ' on' : '') + '" data-module-toggle="all" aria-pressed="' + allModulesActive + '">' + esc(t('common.all')) + '</button>';
+    const moduleGroup = vehicle ? '<div class="channel-modules" role="group" aria-label="' + esc(t('web.channelExportModule')) + '">'
+      + allModuleButton + Object.keys(VEHICLE_MODULES).map(module => {
+        const on = enabled(module);
+        return '<button type="button" class="btn channel-toggle' + (on ? ' on' : '') + '" data-module-toggle="' + module + '" aria-pressed="' + on + '" title="' + esc(t('web.channelModuleHint')) + '">' + module + '</button>';
+      }).join('') + '</div>' : '<div id="channelCategories"></div>';
+    const allLevelButton = '<button type="button" class="btn' + (allLevelsActive ? ' on' : '') + '" data-channel-level="all" aria-pressed="' + allLevelsActive + '">' + esc(t('common.all')) + '</button>';
+    const levelButtons = allLevelButton + levels.map(([value, label]) => {
+      const selected = activeLevels.includes(value);
       const badge = value === 'error' ? '<span id="channelErrorCount" class="channel-error-count" hidden></span>' : '';
-      return '<button class="btn' + (selected ? ' on' : '') + '" data-channel-level="' + value + '" aria-pressed="' + selected + '">' + label + badge + '</button>';
+      return '<button type="button" class="btn channel-toggle' + (selected ? ' on' : '') + '" data-channel-level="' + value + '" aria-pressed="' + selected + '">' + label + badge + '</button>';
     }).join('');
-    const moduleControls = vehicle ? '<div class="channel-modules">' + Object.keys(VEHICLE_MODULES).map(module => {
-      const current = state.moduleLevels?.[module] || state.channelMinLevel;
-      const enable = '<label><input type="checkbox" data-module-enable="' + module + '" aria-label="' + esc(t('web.channelEnable', {module})) + '"' + (enabled(module) ? ' checked' : '') + '> ' + module + '</label>';
-      const select = '<select data-module-level="' + module + '" aria-label="' + esc(module + ' ' + t('web.level')) + '"' + (enabled(module) ? '' : ' disabled') + '>'
-        + levels.map(([value, label]) => '<option value="' + value + '"' + (value === current ? ' selected' : '') + '>' + label + '</option>').join('') + '</select>';
-      return '<div class="channel-module">' + enable + select + '</div>';
-    }).join('') + '</div>' : '';
-    const exportModule = vehicle ? '<select id="channelExportModule" aria-label="' + esc(t('web.channelExportModule')) + '">'
+    const exportFields = vehicle ? '<label class="channel-export-field"><span>' + esc(t('web.channelExportModule')) + '</span><select id="channelExportModule" aria-label="' + esc(t('web.channelExportModule')) + '">'
       + Object.entries({ '': 'All', ...VEHICLE_MODULES }).map(([module, name]) =>
-        '<option value="' + module + '"' + (module === state.selectedCategory ? ' selected' : '') + '>' + name + '</option>').join('') + '</select>'
-      + '<select id="channelExportDay" aria-label="' + esc(t('web.channelExportDay')) + '"></select>' : '';
-    return '<div class="toolbar channel-bar"><div id="channelCategories"></div><div class="channel-levels" role="group" aria-label="' + esc(t('web.level')) + '">' + levelButtons + '</div>' + moduleControls + '</div>'
-      + '<div class="toolbar channel-bar"><button class="btn" id="channelFold" aria-pressed="' + (state.foldChannels !== false) + '"' + (channelFoldAvailable() ? '' : ' hidden') + '>Fold ×N</button>'
-      + exportModule + '<button class="btn" id="channelTextExport">' + esc(t('web.channelTextExport')) + '</button><button class="btn" id="channelRawExport">' + esc(t('web.channelRawExport')) + '</button></div>';
+        '<option value="' + module + '"' + (module === defaultExportModule ? ' selected' : '') + '>' + name + '</option>').join('') + '</select></label>'
+      + '<label class="channel-export-field"><span>' + esc(t('web.channelExportDay')) + '</span><select id="channelExportDay" aria-label="' + esc(t('web.channelExportDay')) + '"></select></label>' : '';
+    const exportMenu = '<details class="channel-export" id="channelExportMenu"><summary class="btn">' + esc(t('web.channelExport')) + ' ▾</summary><div class="channel-export-panel">'
+      + exportFields + '<div class="channel-export-actions"><button type="button" class="btn" id="channelTextExport">' + esc(t('web.channelTextExport')) + '</button><button type="button" class="btn" id="channelRawExport">' + esc(t('web.channelRawExport')) + '</button></div></div></details>';
+    return '<div class="toolbar channel-bar">' + moduleGroup
+      + '<div class="channel-levels" role="group" aria-label="' + esc(t('web.level')) + '">' + levelButtons + '</div>'
+      + '<div class="channel-actions"><button type="button" class="btn" id="channelFold" aria-pressed="' + (state.foldChannels !== false) + '"' + (channelFoldAvailable() ? '' : ' hidden') + '>Fold ×N</button><button type="button" class="btn" id="channelReset"' + (isChannelFilterDirty() ? '' : ' disabled') + '>' + esc(t('web.channelReset')) + '</button>' + exportMenu + '</div></div>';
   }
   function updateChannelControls() {
-    const scope = state.eventBuckets.get(state.selectedType) || [];
+    const reset = $('#channelReset');
+    if (reset) reset.disabled = !isChannelFilterDirty();
+    const sortBtn = $('#sortOrderBtn');
+    if (sortBtn) {
+      const asc = effectiveSortOrder() === 'asc';
+      sortBtn.textContent = (asc ? '↑ ' : '↓ ') + t(asc ? 'web.sortAsc' : 'web.sortDesc');
+      sortBtn.classList.toggle('on', Boolean(state.sortOrder));
+      sortBtn.setAttribute('aria-pressed', String(Boolean(state.sortOrder)));
+    }
+    const scope = Array.isArray(state.historyEvents)
+      ? state.historyEvents.filter(event => event.type === state.selectedType)
+      : (state.eventBuckets.get(state.selectedType) || []);
     const badge = $('#channelErrorCount');
     const vehicle = state.selectedType === 'channel.vehicle';
     if (badge) {
       const count = scope.filter(event => {
         const module = channelCategory(event.data, vehicle);
-        return !state.disabledModules?.includes(module)
-          && (!state.selectedCategory || module === state.selectedCategory)
-          && channelLevel(event.data, vehicle) === 'error';
+        const level = channelLevel(event.data, vehicle);
+        const isError = level === 'error' || (!vehicle && level === 'warn');
+        return isError && (!vehicle || !state.disabledModules?.includes(module))
+          && (vehicle || !state.selectedCategory || module === state.selectedCategory);
       }).length;
       badge.hidden = !count;
       badge.textContent = ' (' + count + ')';
@@ -649,71 +1012,310 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
     if (!session) return renderList();
     state.pendingLiveUpdates = 0;
     const counts = countsByType();
+    const failedCounts = failedCountsByType();
     const total = Object.values(counts).reduce((a, b) => a + b, 0);
-    const types = [...new Set([...Object.keys(counts), ...channelDescriptors().map(channel => channel.id)])].sort();
+    const types = orderedTypes(counts);
     const status = sessionStatus(session);
-    const barMeta = [esc(deviceLabel(session)), esc(formatAge(session.lastSeenAt) || formatTime(session.lastSeenAt)), '<span id="entryCount">' + total + '</span> ' + esc(t('web.logs'))].concat(session.sourceIp ? [esc(session.sourceIp)] : []).join(' · ');
-    let html = '<div class="detail-chrome"><div class="detail-bar"><button type="button" class="back-link" id="backButton">← ' + esc(t('web.backDevices')) + '</button><div class="detail-bar-meta">' + barMeta + '</div><span class="tag tag-' + status.cls + '">' + esc(status.label) + '</span></div>';
-    html += '<nav class="tabs"><button class="tab ' + (!state.selectedType ? 'active' : '') + '" data-type="">' + esc(t('common.all')) + '<span class="count">' + total + '</span></button>';
-    types.forEach(type => { html += '<button class="tab ' + (state.selectedType === type ? 'active' : '') + '" data-type="' + esc(type) + '">' + esc(typeLabel(type)) + '<span class="count">' + (counts[type] || 0) + '</span></button>'; });
-    html += '</nav><div class="toolbar"><div class="search-wrap"><span class="search-icon">⌕</span><input class="search-input" id="searchInput" type="text" value="' + esc(state.search) + '" placeholder="' + esc(t('panel.searchLogs')) + '" aria-label="' + esc(t('panel.searchLogs')) + '" autocomplete="off"></div><button type="button" class="toggle-label" id="failedToggle" aria-pressed="' + (state.failedOnly ? 'true' : 'false') + '">' + esc(t('web.failedOnly')) + ' <span class="toggle ' + (state.failedOnly ? 'on' : '') + '"></span></button><button type="button" class="btn" id="liveButton"></button><button type="button" class="btn" id="liveUpdateButton" hidden></button></div></div>';
+    const sid = shortSessionId(session.sessionId);
+    const barMeta = [
+      esc(deviceLabel(session)),
+      sid ? '<span class="device-sid" title="' + esc(session.sessionId) + '">' + esc(sid) + '</span>' : '',
+      esc(formatAge(session.lastSeenAt) || formatTime(session.lastSeenAt)),
+      '<span id="entryCount">' + total + '</span> ' + esc(t('web.logs')),
+    ].filter(Boolean).join(' · ');
+    const newerBanner = '<div class="newer-session-banner" id="newerSessionBanner"' + (state.newerSession ? '' : ' hidden') + '>'
+      + '<span id="newerSessionText">' + (state.newerSession ? esc(t('web.newerSessionBanner', { time: formatTimeShort(state.newerSession.startedAt || state.newerSession.lastSeenAt) })) : '') + '</span>'
+      + '<div class="banner-actions"><button type="button" class="btn" id="switchNewerSessionBtn">' + esc(t('web.switchNewerSession')) + '</button><button type="button" class="btn" id="dismissNewerSessionBtn" aria-label="' + esc(t('common.close')) + '">×</button></div></div>';
+    const noteButton = '<button type="button" class="detail-note-btn' + (session.note ? ' has-note' : '') + '" id="detailNoteBtn" title="' + esc(t(session.note ? 'web.editNote' : 'web.addNote')) + '">' + (session.note ? '✎ ' + esc(session.note) : '+ ' + esc(t('web.addNote'))) + '</button>';
+    let html = '<div class="detail-chrome"><div class="detail-bar"><button type="button" class="back-link" id="backButton">← ' + esc(t('web.backDevices')) + '</button><div class="detail-bar-meta">' + barMeta + '</div>' + noteButton + '<span class="tag tag-' + status.cls + '">' + esc(status.label) + '</span></div>' + newerBanner;
+    const errSpan = type => {
+      if (isChannelType(type)) return '';
+      const failed = failedCounts[type] || 0;
+      return '<span class="tab-err"' + (failed ? '' : ' hidden') + '>' + (failed ? '· ' + failed : '') + '</span>';
+    };
+    html += '<nav class="tabs"><button class="tab ' + (!state.selectedType ? 'active' : '') + '" data-type="">' + esc(t('common.all')) + '<span class="count">' + total + '</span>' + errSpan('') + '</button>';
+    types.forEach(type => { html += '<button class="tab ' + (state.selectedType === type ? 'active' : '') + '" data-type="' + esc(type) + '">' + esc(typeLabel(type)) + '<span class="count">' + (counts[type] || 0) + '</span>' + errSpan(type) + '</button>'; });
+    const timeWindow = state.timeWindow || { preset: '', since: '', until: '' };
+    const timeOptions = [
+      ['', 'web.timeWindowLive'],
+      ['5m', 'web.timeWindow5m'],
+      ['15m', 'web.timeWindow15m'],
+      ['1h', 'web.timeWindow1h'],
+      ['24h', 'web.timeWindow24h'],
+      ['custom', 'web.timeWindowCustom'],
+    ].map(([value, key]) => '<option value="' + value + '"' + (timeWindow.preset === value ? ' selected' : '') + '>' + esc(t(key)) + '</option>').join('');
+    const historyMode = Array.isArray(state.historyEvents);
+    const historyBanner = historyMode
+      ? '<div class="history-banner" id="historyBanner"><span>' + esc(t('web.timeWindowBanner', { since: formatTime(timeWindow.since), until: formatTime(timeWindow.until), count: state.historyEvents.length })) + '</span>'
+        + (state.historyCapped ? '<span class="history-note">' + esc(t('web.timeWindowCapped', { count: MAX_HISTORY_QUERY })) + '</span>' : '')
+        + '<button type="button" class="btn" id="exitHistoryBtn">' + esc(t('web.timeWindowBackLive')) + '</button></div>'
+      : '<div class="history-banner" id="historyBanner" hidden></div>';
+    const customBar = '<div class="custom-time-bar" id="customTimeBar"' + (timeWindow.preset === 'custom' ? '' : ' hidden') + '>'
+      + '<input type="datetime-local" id="timeSinceInput" aria-label="' + esc(t('web.timeWindow')) + ' start">'
+      + '<span>～</span>'
+      + '<input type="datetime-local" id="timeUntilInput" aria-label="' + esc(t('web.timeWindow')) + ' end">'
+      + '<button type="button" class="btn" id="applyTimeWindowBtn">' + esc(t('web.timeWindowApply')) + '</button>'
+      + '<button type="button" class="btn" id="clearTimeWindowBtn">' + esc(t('web.timeWindowBackLive')) + '</button>'
+      + '</div>';
+    const timeActive = Boolean(timeWindow.preset);
+    const searchIcon = '<span class="search-icon" aria-hidden="true"><svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="7" cy="7" r="4.6"/><path d="M10.6 10.6L14 14"/></svg></span>';
+    const clockIcon = '<span class="time-window-icon" aria-hidden="true"><svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="5.8"/><path d="M8 4.8V8l2.2 1.4"/></svg></span>';
+    const caretIcon = '<span class="time-window-caret" aria-hidden="true"><svg viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5L6 7.5L9 4.5"/></svg></span>';
+    const searchHint = esc(t('web.searchPlaceholder'));
+    const searchLabel = esc(t('panel.searchLogs'));
+    const searchNav = '<div class="search-nav" id="searchNav" hidden><span class="search-hit-count" id="searchHitCount">0 / 0</span><button type="button" class="btn search-nav-btn" id="prevHitBtn" title="' + esc(t('web.prevHit')) + '" aria-label="' + esc(t('web.prevHit')) + '">↑</button><button type="button" class="btn search-nav-btn" id="nextHitBtn" title="' + esc(t('web.nextHit')) + '" aria-label="' + esc(t('web.nextHit')) + '">↓</button><button type="button" class="btn search-nav-btn" id="expandHitsBtn">' + esc(t('web.expandHits')) + '</button></div>';
+    html += '</nav><div class="toolbar"><div class="search-wrap">' + searchIcon + '<input class="search-input" id="searchInput" type="text" value="' + esc(state.search) + '" placeholder="' + searchHint + '" aria-label="' + searchLabel + '" autocomplete="off"><button type="button" class="search-clear" id="clearSearchBtn" aria-label="' + esc(t('common.clear')) + '"' + (state.search ? '' : ' hidden') + '>×</button></div>' + searchNav + '<div class="time-window-wrap' + (timeActive ? ' on' : '') + '">' + clockIcon + '<select class="time-window-select' + (timeActive ? ' on' : '') + '" id="timeWindowSelect" aria-label="' + esc(t('web.timeWindow')) + '">' + timeOptions + '</select>' + caretIcon + '</div><button type="button" class="btn" id="sortOrderBtn" title="' + esc(t('web.sortToggleHint')) + '"></button><button type="button" class="toggle-label" id="failedToggle" aria-pressed="' + (state.failedOnly ? 'true' : 'false') + '">' + esc(t('web.failedOnly')) + ' <span class="toggle ' + (state.failedOnly ? 'on' : '') + '"></span></button><button type="button" class="btn" id="liveButton"></button><button type="button" class="btn" id="liveUpdateButton" hidden></button></div>' + customBar + historyBanner + '</div>';
     html += '<div id="channelControls">' + renderChannelControls() + '</div>';
     html += '<div id="logMount"></div>';
     html += '<div class="pager"><span id="pagerRange"></span><button class="page-btn" id="previousPage" data-page>' + esc(t('web.prev')) + '</button><span id="pagerPage"></span><button class="page-btn" id="nextPage" data-page>' + esc(t('web.next')) + '</button></div>';
     app.innerHTML = html;
+    function syncChannelControlState() {
+      const activeLevels = activeChannelLevels();
+      const allLevelsActive = ['info', 'error', 'debug'].every(level => activeLevels.includes(level));
+      app.querySelectorAll('[data-channel-level]').forEach(button => {
+        const level = button.dataset.channelLevel;
+        const selected = level === 'all' ? allLevelsActive : activeLevels.includes(level);
+        button.classList.toggle('on', selected);
+        button.setAttribute('aria-pressed', String(selected));
+      });
+      const allModulesActive = enabledVehicleModules().length === Object.keys(VEHICLE_MODULES).length;
+      app.querySelectorAll('[data-module-toggle]').forEach(button => {
+        const module = button.dataset.moduleToggle;
+        const on = module === 'all' ? allModulesActive : !state.disabledModules?.includes(module);
+        button.classList.toggle('on', on);
+        button.setAttribute('aria-pressed', String(on));
+      });
+      const fold = $('#channelFold');
+      if (fold) {
+        fold.hidden = !channelFoldAvailable();
+        fold.setAttribute('aria-pressed', String(state.foldChannels !== false));
+      }
+      const exportModule = $('#channelExportModule');
+      if (exportModule && state.selectedType === 'channel.vehicle') {
+        const activeModules = enabledVehicleModules();
+        exportModule.value = activeModules.length === 1 ? activeModules[0] : '';
+      }
+      updateChannelCategories();
+    }
     function bindChannelControls() {
       updateChannelCategories();
       $('#failedToggle').hidden = isChannelType(state.selectedType);
       app.querySelectorAll('[data-channel-level]').forEach(button => button.addEventListener('click', () => {
-        state.channelMinLevel = button.dataset.channelLevel;
-        state.moduleLevels = {};
-        updateControls('[data-channel-level="' + button.dataset.channelLevel + '"]');
+        const level = button.dataset.channelLevel;
+        const current = activeChannelLevels();
+        if (level === 'all') {
+          const allActive = ['info', 'error', 'debug'].every(item => current.includes(item));
+          state.channelLevels = allActive ? ['info', 'error'] : ['info', 'error', 'debug'];
+        } else {
+          state.channelLevels = current.includes(level)
+            ? current.filter(value => value !== level)
+            : [...current, level];
+        }
+        state.page = 1;
+        syncChannelControlState();
+        refreshLogList();
       }));
-      app.querySelectorAll('[data-module-enable]').forEach(input => input.addEventListener('change', () => {
-        const module = input.dataset.moduleEnable;
-        state.disabledModules = input.checked ? (state.disabledModules || []).filter(value => value !== module)
-          : [...(state.disabledModules || []), module];
-        updateControls('[data-module-enable="' + module + '"]');
-      }));
-      app.querySelectorAll('[data-module-level]').forEach(select => select.addEventListener('change', () => {
-        const module = select.dataset.moduleLevel;
-        (state.moduleLevels ||= {})[module] = select.value;
-        updateControls('[data-module-level="' + module + '"]');
-      }));
+      app.querySelectorAll('[data-module-toggle]').forEach(button => {
+        button.addEventListener('click', () => {
+          const module = button.dataset.moduleToggle;
+          if (module === 'all') {
+            state.disabledModules = [];
+          } else {
+            const disabled = state.disabledModules || [];
+            state.disabledModules = disabled.includes(module)
+              ? disabled.filter(value => value !== module)
+              : [...disabled, module];
+          }
+          state.page = 1;
+          syncChannelControlState();
+          refreshLogList();
+        });
+        if (button.dataset.moduleToggle !== 'all') {
+          button.addEventListener('dblclick', () => {
+            const module = button.dataset.moduleToggle;
+            const all = Object.keys(VEHICLE_MODULES);
+            const current = enabledVehicleModules();
+            state.disabledModules = current.length === 1 && current[0] === module
+              ? []
+              : all.filter(value => value !== module);
+            state.page = 1;
+            syncChannelControlState();
+            refreshLogList();
+          });
+        }
+      });
       $('#channelFold')?.addEventListener('click', event => {
         state.foldChannels = state.foldChannels === false;
         event.currentTarget.setAttribute('aria-pressed', String(state.foldChannels));
         state.page = 1;
         refreshLogList();
       });
-      $('#channelTextExport')?.addEventListener('click', exportChannelText);
-      $('#channelRawExport')?.addEventListener('click', exportChannelLogs);
+      $('#channelReset')?.addEventListener('click', () => {
+        const hadHistory = Array.isArray(state.historyEvents) || Boolean(state.timeWindow?.preset);
+        state.channelLevels = ['info', 'error'];
+        state.disabledModules = [];
+        state.selectedCategory = '';
+        state.foldChannels = true;
+        state.sortOrder = null;
+        if (state.searchTimer) { clearTimeout(state.searchTimer); state.searchTimer = null; }
+        state.search = '';
+        state.idKind = null;
+        state.activeHitIndex = -1;
+        state.historyEvents = null;
+        state.historyCapped = false;
+        state.timeWindow = { preset: '', since: '', until: '' };
+        const input = $('#searchInput');
+        if (input) input.value = '';
+        state.page = 1;
+        const clearButton = $('#clearSearchBtn');
+        if (clearButton) clearButton.hidden = true;
+        if (hadHistory) {
+          renderDetail();
+          return;
+        }
+        syncChannelControlState();
+        refreshLogList();
+      });
+      $('#channelTextExport')?.addEventListener('click', () => {
+        void exportChannelText();
+        const menu = $('#channelExportMenu');
+        if (menu) menu.open = false;
+      });
+      $('#channelRawExport')?.addEventListener('click', () => {
+        void exportChannelLogs();
+        const menu = $('#channelExportMenu');
+        if (menu) menu.open = false;
+      });
     }
-    function updateControls(focus) {
+    function updateControls() {
       state.page = 1;
-      const module = $('#channelExportModule')?.value;
-      const day = $('#channelExportDay')?.value;
       $('#channelControls').innerHTML = renderChannelControls();
       bindChannelControls();
       refreshLogList();
-      if (focus && module !== undefined) $('#channelExportModule').value = module;
-      if (focus && day && [...$('#channelExportDay').options].some(option => option.value === day)) $('#channelExportDay').value = day;
-      if (focus) $(focus)?.focus();
     }
     bindChannelControls();
     $('#backButton').addEventListener('click', renderList);
+    $('#detailNoteBtn')?.addEventListener('click', () => openNoteEditor(session.sessionId));
+    $('#switchNewerSessionBtn')?.addEventListener('click', () => {
+      if (state.newerSession) void openSession(state.newerSession.sessionId);
+    });
+    $('#dismissNewerSessionBtn')?.addEventListener('click', () => {
+      if (state.newerSession) state.dismissedNewerSessionId = state.newerSession.sessionId;
+      state.newerSession = null;
+      const banner = $('#newerSessionBanner');
+      if (banner) banner.hidden = true;
+    });
     app.querySelectorAll('.tab').forEach(tab => tab.addEventListener('click', () => {
       state.selectedType = tab.dataset.type || '';
       state.selectedCategory = '';
+      state.activeHitIndex = -1;
       state.page = 1;
+      saveTab(state.appId, state.selectedType);
       app.querySelectorAll('.tab').forEach(node => node.classList.toggle('active', node === tab));
       updateControls();
     }));
-    $('#searchInput').addEventListener('input', event => { state.search = event.target.value; state.page = 1; refreshLogList(); });
+    const toLocalDatetimeInput = ms => {
+      const date = new Date(ms);
+      if (Number.isNaN(date.getTime())) return '';
+      const pad = value => String(value).padStart(2, '0');
+      return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate()) + 'T' + pad(date.getHours()) + ':' + pad(date.getMinutes());
+    };
+    const sinceInput = $('#timeSinceInput');
+    const untilInput = $('#timeUntilInput');
+    if (sinceInput && untilInput) {
+      const now = Date.now();
+      sinceInput.value = state.timeWindow?.since ? toLocalDatetimeInput(state.timeWindow.since) : toLocalDatetimeInput(now - 15 * 60 * 1000);
+      untilInput.value = state.timeWindow?.until ? toLocalDatetimeInput(state.timeWindow.until) : toLocalDatetimeInput(now);
+    }
+    const clearTimeWindow = () => {
+      state.historyEvents = null;
+      state.historyCapped = false;
+      state.timeWindow = { preset: '', since: '', until: '' };
+      state.activeHitIndex = -1;
+      state.page = 1;
+      renderDetail();
+    };
+    $('#timeWindowSelect')?.addEventListener('change', event => {
+      const preset = event.target.value;
+      if (!preset) {
+        clearTimeWindow();
+        return;
+      }
+      if (preset === 'custom') {
+        state.timeWindow = { ...state.timeWindow, preset: 'custom' };
+        event.target.classList.add('on');
+        event.target.closest('.time-window-wrap')?.classList.add('on');
+        const bar = $('#customTimeBar');
+        if (bar) bar.hidden = false;
+        return;
+      }
+      const bar = $('#customTimeBar');
+      if (bar) bar.hidden = true;
+      const durations = { '5m': 5 * 60 * 1000, '15m': 15 * 60 * 1000, '1h': 60 * 60 * 1000, '24h': 24 * 60 * 60 * 1000 };
+      const untilMs = Date.now();
+      const sinceMs = untilMs - (durations[preset] || 15 * 60 * 1000);
+      void loadTimeWindow(preset, new Date(sinceMs).toISOString(), new Date(untilMs).toISOString());
+    });
+    $('#applyTimeWindowBtn')?.addEventListener('click', () => {
+      const sinceRaw = $('#timeSinceInput')?.value;
+      const untilRaw = $('#timeUntilInput')?.value;
+      const sinceMs = sinceRaw ? new Date(sinceRaw).getTime() : NaN;
+      const untilMs = untilRaw ? new Date(untilRaw).getTime() : NaN;
+      if (!Number.isFinite(sinceMs) || !Number.isFinite(untilMs) || sinceMs > untilMs) {
+        showToast(t('web.timeWindowInvalid'));
+        return;
+      }
+      void loadTimeWindow('custom', new Date(sinceMs).toISOString(), new Date(untilMs).toISOString());
+    });
+    $('#clearTimeWindowBtn')?.addEventListener('click', clearTimeWindow);
+    $('#exitHistoryBtn')?.addEventListener('click', clearTimeWindow);
+    $('#sortOrderBtn')?.addEventListener('click', () => {
+      state.sortOrder = effectiveSortOrder() === 'asc' ? 'desc' : 'asc';
+      state.page = 1;
+      refreshLogList();
+    });
+    const applySearch = value => {
+      if (state.searchTimer) { clearTimeout(state.searchTimer); state.searchTimer = null; }
+      state.search = value;
+      state.idKind = null;
+      state.activeHitIndex = -1;
+      const clearBtn = $('#clearSearchBtn');
+      if (clearBtn) clearBtn.hidden = !state.search;
+      state.page = 1;
+      refreshLogList();
+    };
+    $('#searchInput').addEventListener('input', event => {
+      const value = event.target.value;
+      const clearBtn = $('#clearSearchBtn');
+      if (clearBtn) clearBtn.hidden = !value;
+      if (state.searchTimer) clearTimeout(state.searchTimer);
+      state.searchTimer = setTimeout(() => applySearch(value), SEARCH_DEBOUNCE_MS);
+    });
+    $('#searchInput').addEventListener('keydown', event => {
+      if (event.key !== 'Enter') return;
+      event.preventDefault();
+      if (event.target.value !== state.search || state.searchTimer) {
+        applySearch(event.target.value);
+      }
+      if (state.search.trim()) stepSearchHit(event.shiftKey ? -1 : 1);
+    });
+    $('#prevHitBtn')?.addEventListener('click', () => stepSearchHit(-1));
+    $('#nextHitBtn')?.addEventListener('click', () => stepSearchHit(1));
+    $('#expandHitsBtn')?.addEventListener('click', toggleExpandSearchHits);
+    $('#clearSearchBtn')?.addEventListener('click', () => {
+      const input = $('#searchInput');
+      if (input) { input.value = ''; input.focus(); }
+      applySearch('');
+    });
     $('#failedToggle').addEventListener('click', () => { state.failedOnly = !state.failedOnly; state.page = 1; $('#failedToggle .toggle').classList.toggle('on', state.failedOnly); $('#failedToggle').setAttribute('aria-pressed', state.failedOnly ? 'true' : 'false'); refreshLogList(); });
     $('#liveButton').addEventListener('click', () => { if (state.stream) closeStream(); else startStream(); });
-    $('#liveUpdateButton').addEventListener('click', () => { state.pendingLiveUpdates = 0; state.page = 1; refreshLogList(); updateLiveUpdateButton(); });
-    app.querySelectorAll('[data-page]').forEach(button => button.addEventListener('click', () => { state.page = Number(button.dataset.page); refreshLogList(); }));
+    $('#liveUpdateButton').addEventListener('click', () => {
+      state.pendingLiveUpdates = 0;
+      state.page = newestPage();
+      refreshLogList();
+      updateLiveUpdateButton();
+    });
+    app.querySelectorAll('[data-page]').forEach(button => button.addEventListener('click', () => { state.page = Number(button.dataset.page); state.activeHitIndex = -1; refreshLogList(); }));
     updateLiveButton();
     refreshLogList();
   }
@@ -729,15 +1331,127 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
     URL.revokeObjectURL(url);
   }
 
+  async function fetchTimeWindowEvents(appId, sessionId, sinceIso, untilIso, options = {}) {
+    const type = options.type || '';
+    const limitCap = options.maxEvents ?? MAX_HISTORY_QUERY;
+    const base = '/api/v1/apps/' + encodeURIComponent(appId) + '/sessions/' + encodeURIComponent(sessionId) + '/events';
+    const fetchStream = async streamType => {
+      const collected = [];
+      let cursor = 0;
+      let capped = false;
+      while (collected.length < limitCap) {
+        const params = new URLSearchParams({ limit: '200', sinceSequence: String(cursor), timeBasis: 'event' });
+        if (sinceIso) params.set('since', sinceIso);
+        if (untilIso) params.set('until', untilIso);
+        if (streamType) params.set('type', streamType);
+        const result = await api(base + '?' + params.toString());
+        const batch = result.events || [];
+        for (const event of batch) {
+          collected.push(event);
+          if (collected.length >= limitCap) { capped = Boolean(result.hasMore); break; }
+        }
+        if (!result.hasMore || !result.nextSequence || result.nextSequence <= cursor) break;
+        cursor = result.nextSequence;
+      }
+      return { events: collected, capped };
+    };
+    const primary = await fetchStream(type);
+    if (!type && primary.capped && isChannelType(state.selectedType)) {
+      const channelOnly = await fetchStream(state.selectedType);
+      const bySeq = new Map(primary.events.map(event => [event.sequence, event]));
+      for (const event of channelOnly.events) bySeq.set(event.sequence, event);
+      return { events: [...bySeq.values()].sort((a, b) => a.sequence - b.sequence), capped: primary.capped || channelOnly.capped };
+    }
+    return primary;
+  }
+
+  async function loadTimeWindow(preset, sinceIso, untilIso) {
+    const appId = state.appId, sessionId = state.sessionId;
+    if (!appId || !sessionId) return;
+    const select = $('#timeWindowSelect');
+    const applyBtn = $('#applyTimeWindowBtn');
+    const current = () => state.appId === appId && state.sessionId === sessionId && $('#timeWindowSelect') === select;
+    if (select) select.disabled = true;
+    if (applyBtn) applyBtn.disabled = true;
+    try {
+      const result = await fetchTimeWindowEvents(appId, sessionId, sinceIso, untilIso);
+      if (!current()) return;
+      state.timeWindow = { preset, since: sinceIso, until: untilIso };
+      state.historyEvents = result.events;
+      state.historyCapped = result.capped;
+      state.activeHitIndex = -1;
+      state.page = 1;
+      renderDetail();
+    } catch (error) {
+      if (current()) showToast(t('web.failedLoadLogs', { error: error.message }));
+    } finally {
+      if (select) select.disabled = false;
+      if (applyBtn) applyBtn.disabled = false;
+    }
+  }
+
   function exportChannelText() {
     const vehicle = state.selectedType === 'channel.vehicle';
     const module = vehicle ? $('#channelExportModule').value : state.selectedCategory;
-    const day = vehicle ? ($('#channelExportDay').value || channelDay(Date.now())) : null;
-    const messages = filteredEvents(module).reverse()
-      .filter(event => isChannelType(event.type) && (!day || channelDay(eventTime(event)) === day))
-      .map(event => event.data?.message ?? '');
+    const day = vehicle ? ($('#channelExportDay').value || channelDay(state.timeWindow?.since || Date.now())) : null;
     const filename = vehicle ? (VEHICLE_MODULES[module] || 'All') + '_' + day + '.txt' : undefined;
-    downloadChannelLogs(messages.join('\n'), 'txt', state.selectedType, state.sessionId, filename);
+    if (!state.appId || !state.sessionId || typeof api !== 'function') {
+      const messages = filteredEvents(module).slice()
+        .sort((a, b) => (typeof eventTime === 'function' ? eventTime(a) - eventTime(b) : (a.timestamp || 0) - (b.timestamp || 0)) || a.sequence - b.sequence)
+        .filter(event => isChannelType(event.type) && (!day || channelDay(eventTime(event)) === day))
+        .map(event => event.data?.message ?? '');
+      downloadChannelLogs(messages.join('\n'), 'txt', state.selectedType, state.sessionId, filename);
+      return;
+    }
+    const appId = state.appId, sessionId = state.sessionId, selectedType = state.selectedType;
+    const filters = {
+      selectedType, search: state.search || '', idKind: state.idKind, failedOnly: state.failedOnly,
+      channelLevels: activeChannelLevels(), disabledModules: state.disabledModules,
+    };
+    const term = filters.search.trim().toLowerCase();
+    const button = $('#channelTextExport');
+    if (button) button.disabled = true;
+    let sinceIso = state.historyEvents ? state.timeWindow.since : '';
+    let untilIso = state.historyEvents ? state.timeWindow.until : '';
+    if (day) {
+      const start = new Date(Number(day.slice(0, 4)), Number(day.slice(4, 6)) - 1, Number(day.slice(6, 8)));
+      const end = new Date(start);
+      end.setHours(23, 59, 59, 999);
+      if (!sinceIso || start.getTime() > Date.parse(sinceIso)) sinceIso = start.toISOString();
+      if (!untilIso || end.getTime() < Date.parse(untilIso)) untilIso = end.toISOString();
+    }
+    return (async () => {
+      try {
+        const events = [];
+        let cursor = 0;
+        let through;
+        do {
+          const params = new URLSearchParams({ limit: '200', sinceSequence: String(cursor) });
+          if (isChannelType(selectedType)) params.set('type', selectedType);
+          if (sinceIso || untilIso) {
+            params.set('timeBasis', 'event');
+            if (sinceIso) params.set('since', sinceIso);
+            if (untilIso) params.set('until', untilIso);
+          }
+          const result = await api('/api/v1/apps/' + encodeURIComponent(appId) + '/sessions/' + encodeURIComponent(sessionId) + '/events?' + params.toString());
+          through ??= result.ackThrough;
+          for (const event of result.events || []) {
+            if (through != null && event.sequence > through) continue;
+            if (!isChannelType(event.type)) continue;
+            if (day && channelDay(eventTime(event)) !== day) continue;
+            if (matchesEventFilters(event, module, term, filters)) events.push(event);
+          }
+          if (!result.hasMore || !result.nextSequence || result.nextSequence <= cursor) break;
+          cursor = result.nextSequence;
+        } while (through == null || cursor < through);
+        events.sort((a, b) => eventTime(a) - eventTime(b) || a.sequence - b.sequence);
+        downloadChannelLogs(events.map(event => event.data?.message ?? '').join('\n'), 'txt', selectedType, sessionId, filename);
+      } catch (error) {
+        showToast(t('web.failedLoadLogs', { error: error.message }));
+      } finally {
+        if (button) button.disabled = false;
+      }
+    })();
   }
 
   async function exportChannelLogs() {
@@ -761,9 +1475,12 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
     const session = state.sessions.find(value => value.sessionId === sessionId);
     if (!session) return;
     closeStream(); stopListPolling();
+    if (typeof stopSessionWatch === 'function') stopSessionWatch();
+    if (state.searchTimer) { clearTimeout(state.searchTimer); state.searchTimer = null; }
     const buckets = new Map();
-    Object.assign(state, { sessionId, session, eventBuckets: buckets, selectedType: '', selectedCategory: '',
-      failedOnly: false, channelMinLevel: 'info', moduleLevels: {}, disabledModules: [], foldChannels: true, search: '', page: 1, pendingLiveUpdates: 0 });
+    Object.assign(state, { sessionId, session, newerSession: null, dismissedNewerSessionId: null, eventBuckets: buckets, historyEvents: null, historyCapped: false,
+      timeWindow: { preset: '', since: '', until: '' }, sortOrder: null, selectedType: '', selectedCategory: '',
+      failedOnly: false, channelLevels: ['info', 'error'], disabledModules: [], foldChannels: true, search: '', idKind: null, page: 1, pendingLiveUpdates: 0 });
     writeHash(state.appId, sessionId);
     app.innerHTML = '<div class="empty"><p>' + esc(t('web.loadingLogs')) + '</p></div>';
     const appId = state.appId;
@@ -792,8 +1509,12 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
         }
       }
       state.maxSequence = through;
+      if (typeof resolveInitialTab === 'function' && typeof countsByType === 'function') {
+        state.selectedType = resolveInitialTab(appId, countsByType());
+      }
       renderDetail();
       startStream();
+      if (typeof scheduleSessionWatch === 'function') scheduleSessionWatch();
     } catch (error) { if (current()) app.innerHTML = '<div class="empty" style="color:var(--red)">' + esc(t('web.failedLoadLogs', {error:error.message})) + '</div>'; }
   }
 
@@ -863,7 +1584,7 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
           }
         } finally {
           if (state.stream === stream && added) {
-            if (state.page !== 1) state.pendingLiveUpdates += matched;
+            if (!Array.isArray(state.historyEvents) && state.page !== newestPage()) state.pendingLiveUpdates += matched;
             updateChannelCategories();
             refreshLogList();
             updateLiveUpdateButton();
@@ -879,6 +1600,230 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
     state.streamStatus = 'paused';
     updateLiveButton();
   }
+  function findNewerDeviceSession(current, sessions) {
+    if (!current?.deviceId || !Array.isArray(sessions)) return null;
+    const currentStart = new Date(current.startedAt || 0).getTime() || 0;
+    const candidates = sessions.filter(candidate =>
+      candidate && candidate.sessionId !== current.sessionId
+      && candidate.connectionState === 'active'
+      && candidate.deviceId === current.deviceId
+      && (new Date(candidate.startedAt || candidate.lastSeenAt || 0).getTime() || 0) >= currentStart);
+    if (!candidates.length) return null;
+    candidates.sort((a, b) => (new Date(b.startedAt || b.lastSeenAt || 0).getTime() || 0) - (new Date(a.startedAt || a.lastSeenAt || 0).getTime() || 0));
+    return candidates[0];
+  }
+  function updateNewerSessionBanner() {
+    const banner = $('#newerSessionBanner');
+    if (!banner) return;
+    if (!state.newerSession) {
+      banner.hidden = true;
+      return;
+    }
+    const label = $('#newerSessionText');
+    if (label) label.textContent = t('web.newerSessionBanner', { time: formatTimeShort(state.newerSession.startedAt || state.newerSession.lastSeenAt) });
+    banner.hidden = false;
+  }
+  function stopSessionWatch() {
+    if (state.sessionWatchTimer) { clearTimeout(state.sessionWatchTimer); state.sessionWatchTimer = null; }
+  }
+  function scheduleSessionWatch() {
+    if (state.sessionWatchTimer || !state.sessionId || !state.appId) return;
+    const appId = state.appId, sessionId = state.sessionId;
+    state.sessionWatchTimer = setTimeout(async () => {
+      state.sessionWatchTimer = null;
+      if (state.sessionId !== sessionId || state.appId !== appId) return;
+      try {
+        if (!document.hidden) {
+          const nextSessions = await fetchSessions(appId);
+          if (state.sessionId !== sessionId || state.appId !== appId) return;
+          state.sessions = nextSessions;
+          const current = nextSessions.find(item => item.sessionId === sessionId) || state.session;
+          if (current) {
+            state.session = current;
+            updateDetailNoteButton();
+          }
+          const newer = findNewerDeviceSession(current, nextSessions);
+          state.newerSession = newer && newer.sessionId !== state.dismissedNewerSessionId ? newer : null;
+          updateNewerSessionBanner();
+        }
+      } catch {
+        // Transient watch failures should not disrupt the open session view.
+      } finally {
+        if (state.sessionId === sessionId && state.appId === appId) scheduleSessionWatch();
+      }
+    }, SESSION_WATCH_MS);
+  }
+  function collectSearchHits() {
+    const mount = $('#logMount');
+    if (!mount || !String(state.search || '').trim()) return [];
+    const all = Array.from(mount.querySelectorAll('mark.search-hit'));
+    return all.filter(mark => {
+      const details = mark.closest('summary')?.closest('.channel-details');
+      if (!details) return true;
+      return !details.querySelector('.channel-raw mark.search-hit');
+    });
+  }
+  function hitContainers(hits) {
+    const containers = new Set();
+    for (const mark of hits) {
+      const details = mark.closest('details');
+      const entry = mark.closest('.log-entry');
+      if (details) containers.add(details);
+      if (entry) containers.add(entry);
+    }
+    return [...containers];
+  }
+  function updateExpandHitsButton(hits = collectSearchHits()) {
+    const button = $('#expandHitsBtn');
+    if (!button) return;
+    const containers = hitContainers(hits);
+    button.hidden = !containers.length;
+    if (!containers.length) return;
+    const allOpen = containers.every(node => node.tagName === 'DETAILS' ? node.open : node.classList.contains('expanded'));
+    button.textContent = t(allOpen ? 'web.collapseHits' : 'web.expandHits');
+    button.classList.toggle('on', allOpen);
+  }
+  function updateSearchNav() {
+    const nav = $('#searchNav');
+    if (!nav) return;
+    const term = String(state.search || '').trim();
+    if (!term) {
+      nav.hidden = true;
+      state.activeHitIndex = -1;
+      return;
+    }
+    const hits = collectSearchHits();
+    nav.hidden = false;
+    const count = $('#searchHitCount');
+    if (state.activeHitIndex >= hits.length) state.activeHitIndex = hits.length ? 0 : -1;
+    if (count) count.textContent = hits.length ? (state.activeHitIndex >= 0 ? state.activeHitIndex + 1 : 0) + ' / ' + hits.length : '0 / 0';
+    const prev = $('#prevHitBtn');
+    const next = $('#nextHitBtn');
+    if (prev) prev.disabled = !hits.length;
+    if (next) next.disabled = !hits.length;
+    hits.forEach((mark, index) => mark.classList.toggle('active', index === state.activeHitIndex));
+    updateExpandHitsButton(hits);
+  }
+  function stepSearchHit(delta) {
+    const hits = collectSearchHits();
+    if (!hits.length) {
+      updateSearchNav();
+      return;
+    }
+    const nextIndex = state.activeHitIndex < 0
+      ? (delta < 0 ? hits.length - 1 : 0)
+      : (state.activeHitIndex + delta + hits.length) % hits.length;
+    state.activeHitIndex = nextIndex;
+    const target = hits[nextIndex];
+    const details = target.closest('details');
+    if (details) details.open = true;
+    const entry = target.closest('.log-entry');
+    if (entry && !entry.classList.contains('expanded')) {
+      entry.classList.add('expanded');
+      entry.querySelector('.log-expand')?.setAttribute('aria-expanded', 'true');
+    }
+    updateSearchNav();
+    if (typeof target.scrollIntoView === 'function') target.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }
+  function toggleExpandSearchHits() {
+    const hits = collectSearchHits();
+    const containers = hitContainers(hits);
+    if (!containers.length) return;
+    const allOpen = containers.every(node => node.tagName === 'DETAILS' ? node.open : node.classList.contains('expanded'));
+    for (const node of containers) {
+      if (node.tagName === 'DETAILS') {
+        node.open = !allOpen;
+      } else {
+        node.classList.toggle('expanded', !allOpen);
+        node.querySelector('.log-expand')?.setAttribute('aria-expanded', String(!allOpen));
+      }
+    }
+    updateExpandHitsButton(hits);
+  }
+  function updateDetailNoteButton() {
+    const button = $('#detailNoteBtn');
+    if (!button || !state.session) return;
+    const note = state.session.note || '';
+    button.classList.toggle('has-note', Boolean(note));
+    button.title = t(note ? 'web.editNote' : 'web.addNote');
+    button.textContent = note ? '✎ ' + note : '+ ' + t('web.addNote');
+  }
+  let editingNoteSessionId = null;
+  function updateNoteCounter() {
+    const input = $('#noteInput');
+    const counter = $('#noteCounter');
+    if (input && counter) counter.textContent = input.value.length + ' / 120';
+  }
+  function openNoteEditor(sessionId) {
+    const session = state.sessions.find(item => item.sessionId === sessionId)
+      || (state.session?.sessionId === sessionId ? state.session : null);
+    const dialog = $('#noteDialog');
+    if (!session || !dialog) return;
+    editingNoteSessionId = sessionId;
+    $('#noteDialogTitle').textContent = t('web.sessionNote');
+    const sid = typeof shortSessionId === 'function' ? shortSessionId(session.sessionId) : '';
+    $('#noteDialogSub').textContent = [deviceLabel(session), sid].filter(Boolean).join(' · ');
+    const input = $('#noteInput');
+    input.value = session.note || '';
+    input.placeholder = t('web.notePlaceholder');
+    $('#noteClearBtn').textContent = t('common.clear');
+    $('#noteClearBtn').hidden = !session.note;
+    $('#noteCancelBtn').textContent = t('web.cancel');
+    $('#noteSaveBtn').textContent = t('web.save');
+    updateNoteCounter();
+    if (typeof dialog.showModal === 'function') dialog.showModal();
+    else dialog.setAttribute('open', '');
+    input.focus();
+    input.select();
+  }
+  function closeNoteEditor() {
+    const dialog = $('#noteDialog');
+    editingNoteSessionId = null;
+    if (!dialog) return;
+    if (typeof dialog.close === 'function') dialog.close();
+    else dialog.removeAttribute('open');
+  }
+  async function saveSessionNote(sessionId, rawNote) {
+    const appId = state.appId;
+    if (!appId || !sessionId) return;
+    const saveBtn = $('#noteSaveBtn');
+    const clearBtn = $('#noteClearBtn');
+    if (saveBtn) saveBtn.disabled = true;
+    if (clearBtn) clearBtn.disabled = true;
+    try {
+      const result = await api('/api/v1/apps/' + encodeURIComponent(appId) + '/sessions/' + encodeURIComponent(sessionId), {
+        method: 'PATCH',
+        body: { note: rawNote },
+      });
+      const nextNote = result.note || null;
+      state.sessions = state.sessions.map(item => item.sessionId === sessionId ? { ...item, note: nextNote } : item);
+      if (state.session?.sessionId === sessionId) {
+        state.session = { ...state.session, note: nextNote };
+        updateDetailNoteButton();
+      } else if (!state.sessionId) {
+        renderList();
+      }
+      closeNoteEditor();
+      showToast(t(nextNote ? 'web.noteSaved' : 'web.noteCleared'));
+    } catch (error) {
+      showToast(t('web.saveNoteFailed', { error: error.message }));
+    } finally {
+      if (saveBtn) saveBtn.disabled = false;
+      if (clearBtn) clearBtn.disabled = false;
+    }
+  }
+  $('#noteInput')?.addEventListener('input', updateNoteCounter);
+  $('#noteCancelBtn')?.addEventListener('click', closeNoteEditor);
+  $('#noteClearBtn')?.addEventListener('click', () => {
+    if (editingNoteSessionId) void saveSessionNote(editingNoteSessionId, null);
+  });
+  $('#noteForm')?.addEventListener('submit', event => {
+    event.preventDefault();
+    if (editingNoteSessionId) void saveSessionNote(editingNoteSessionId, $('#noteInput').value);
+  });
+  $('#noteDialog')?.addEventListener('click', event => {
+    if (event.target === event.currentTarget) closeNoteEditor();
+  });
   function copyText(text) { if (!navigator.clipboard?.writeText) { showToast(t('web.copyUnavailable')); return; } navigator.clipboard.writeText(text).then(() => showToast(t('web.copiedClipboard'))).catch(() => showToast(t('web.copyUnavailable'))); }
 
   function stopListPolling() { if (state.listPollTimer) { clearTimeout(state.listPollTimer); state.listPollTimer = null; } }
@@ -894,12 +1839,71 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
 
   async function loadApps(preserveView) {
     try { const ready = await api('/ready'); $('#hubVersion').textContent = ready.version ? 'v' + ready.version : ''; $('#storageText').textContent = ready.storage ? formatBytes(ready.storage.usedBytes) + ' / ' + formatBytes(ready.storage.limitBytes) : ''; $('#pulseDot').classList.remove('off'); const apps = ready.apps || []; const select = $('#appSelect'); const hash = readHash(); const selected = hash.appId && apps.includes(hash.appId) ? hash.appId : apps.includes(state.appId) ? state.appId : apps[0] || ''; state.appId = selected; const optionValues = apps.length ? apps : ['']; const currentValues = [...select.options].map(option => option.value); if (currentValues.join('\0') !== optionValues.join('\0') || select.value !== selected) select.innerHTML = apps.length ? apps.map(appId => '<option value="' + esc(appId) + '" ' + (appId === selected ? 'selected' : '') + '>' + esc(appId) + '</option>').join('') : '<option value="">' + esc(t('web.noAppsOption')) + '</option>'; await loadSessions(preserveView); } catch (error) { state.sessionsLoaded = false; $('#pulseDot').classList.add('off'); app.innerHTML = '<div class="empty" style="color:var(--red)">' + esc(t('web.connectionFailed', { error: error.message })) + '</div>'; scheduleListPolling(); } }
-  async function loadSessions(preserveView) { if (state.loadedAppId !== state.appId) { state.loadedAppId = state.appId; state.sessionsLoaded = false; } if (!state.appId) { const changed = !state.sessionsLoaded || state.sessions.length > 0; state.sessions = []; state.sessionsLoaded = true; if (changed) renderList(); else scheduleListPolling(); return; } try { const result = await api('/api/v1/apps/' + encodeURIComponent(state.appId) + '/sessions'); const nextSessions = result.sessions || []; const sessionKey = value => JSON.stringify({ appId: value.appId, deviceId: value.deviceId, device: value.device, ackThrough: value.ackThrough, connectionState: value.connectionState, syncState: value.syncState, sourceIp: value.sourceIp, truncated: value.truncated }); const previousSessions = new Map(state.sessions.map(value => [value.sessionId, sessionKey(value)])); const changed = !state.sessionsLoaded || previousSessions.size !== nextSessions.length || nextSessions.some(value => previousSessions.get(value.sessionId) !== sessionKey(value)); state.sessions = nextSessions; state.sessionsLoaded = true; if (preserveView && state.sessionId) { const current = state.sessions.find(value => value.sessionId === state.sessionId); if (current) { state.session = current; return; } } const hash = readHash(); if (hash.sessionId && state.sessions.some(session => session.sessionId === hash.sessionId)) { openSession(hash.sessionId); return; } if (!changed) { scheduleListPolling(); return; } renderList(); if (!preserveView && !hash.appId && !state.didAutoOpen) { state.didAutoOpen = true; const pick = state.sessions.find(session => session.connectionState === 'active') || (state.sessions.length === 1 ? state.sessions[0] : null); if (pick) openSession(pick.sessionId); } } catch (error) { state.sessionsLoaded = false; app.innerHTML = '<div class="empty" style="color:var(--red)">' + esc(t('web.failedLoadDevices', { error: error.message })) + '</div>'; scheduleListPolling(); } }
+  async function fetchSessions(appId) {
+    const path = '/api/v1/apps/' + encodeURIComponent(appId) + '/sessions?order=sessionId&limit=50';
+    const sessions = [];
+    let cursor;
+    do {
+      const page = await api(path + (cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
+      sessions.push(...page.sessions);
+      cursor = page.nextCursor;
+    } while (cursor);
+    return sessions;
+  }
 
-  $('#appSelect').addEventListener('change', event => { state.appId = event.target.value; state.sessionId = null; writeHash(state.appId, ''); loadSessions(false); });
+  async function loadSessions(preserveView) {
+    const appId = state.appId;
+    if (state.loadedAppId !== appId) {
+      state.loadedAppId = appId;
+      state.sessionsLoaded = false;
+    }
+    if (!appId) {
+      const changed = !state.sessionsLoaded || state.sessions.length > 0;
+      state.sessions = [];
+      state.sessionsLoaded = true;
+      if (changed) renderList();
+      else scheduleListPolling();
+      return;
+    }
+    try {
+      const nextSessions = await fetchSessions(appId);
+      if (state.appId !== appId) return;
+      const sessionKey = value => JSON.stringify([value.appId, value.deviceId, value.device, value.ackThrough,
+        value.connectionState, value.syncState, value.sourceIp, value.truncated, value.note || '']);
+      const previousSessions = new Map(state.sessions.map(value => [value.sessionId, sessionKey(value)]));
+      const changed = !state.sessionsLoaded || previousSessions.size !== nextSessions.length
+        || nextSessions.some(value => previousSessions.get(value.sessionId) !== sessionKey(value));
+      state.sessions = nextSessions;
+      state.sessionsLoaded = true;
+      if (preserveView && state.sessionId) {
+        const current = nextSessions.find(value => value.sessionId === state.sessionId);
+        if (current) { state.session = current; return; }
+      }
+      const hash = readHash();
+      if (hash.sessionId && nextSessions.some(session => session.sessionId === hash.sessionId)) {
+        openSession(hash.sessionId);
+        return;
+      }
+      if (!changed) { scheduleListPolling(); return; }
+      renderList();
+      if (!preserveView && !hash.appId && !state.didAutoOpen) {
+        state.didAutoOpen = true;
+        const pick = filterSessions(nextSessions, { onlineOnly: true })[0] || (nextSessions.length === 1 && nextSessions[0]);
+        if (pick) openSession(pick.sessionId);
+      }
+    } catch (error) {
+      if (state.appId !== appId) return;
+      state.sessionsLoaded = false;
+      app.innerHTML = '<div class="empty" style="color:var(--red)">' + esc(t('web.failedLoadDevices', { error: error.message })) + '</div>';
+      scheduleListPolling();
+    }
+  }
+
+  $('#appSelect').addEventListener('change', event => { state.appId = event.target.value; state.sessionId = null; state.sessionFilter = { search: '', notedOnly: false, onlineOnly: false }; const input = $('#sessionSearchInput'); if (input) input.value = ''; writeHash(state.appId, ''); loadSessions(false); });
   $('#refreshBtn').addEventListener('click', () => { if (state.sessionId) openSession(state.sessionId); else loadApps(false); });
   window.addEventListener('hashchange', () => { const hash = readHash(); if (hash.appId && hash.appId !== state.appId) { state.appId = hash.appId; const select = $('#appSelect'); if (select) select.value = hash.appId; state.sessionId = null; loadSessions(false); return; } if (hash.sessionId && hash.sessionId !== state.sessionId) { openSession(hash.sessionId); return; } if (!hash.sessionId && state.sessionId) renderList(); });
-  window.addEventListener('beforeunload', closeStream);
+  document.addEventListener('click', event => { const menu = $('#channelExportMenu'); if (menu?.open && !menu.contains(event.target)) menu.open = false; });
+  window.addEventListener('beforeunload', () => { closeStream(); stopSessionWatch(); });
   loadApps(false);
 })();
 </script>

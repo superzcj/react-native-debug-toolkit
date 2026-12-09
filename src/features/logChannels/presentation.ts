@@ -2,6 +2,7 @@ import type { LogChannelEntry } from '../../types/logChannel';
 
 export const CHANNEL_LEVELS = [['info', 'Info'], ['error', 'Error'], ['debug', 'Debug']] as const;
 export type ChannelLevel = typeof CHANNEL_LEVELS[number][0];
+export const DEFAULT_CHANNEL_LEVELS: readonly ChannelLevel[] = ['info', 'error'];
 export const VEHICLE_MODULES = ['4G', 'BLE', 'ECU'] as const;
 
 export function channelLevel(entry: LogChannelEntry, vehicle = false): ChannelLevel | 'warn' {
@@ -38,15 +39,20 @@ export function channelCategory(entry: LogChannelEntry, vehicle: boolean): strin
 
 export function selectChannelLogs(
   entries: readonly LogChannelEntry[],
-  level: ChannelLevel = 'info',
+  levels: ChannelLevel | readonly ChannelLevel[] = DEFAULT_CHANNEL_LEVELS,
   category: string | null = null,
   vehicle = false,
 ): LogChannelEntry[] {
   const selected = normalizeChannelCategory(category);
-  return entries.filter(entry =>
-    (level === 'debug' || channelLevel(entry, vehicle) === level) &&
-    (selected === null || channelCategory(entry, vehicle) === selected),
-  );
+  const active: readonly ChannelLevel[] = Array.isArray(levels)
+    ? levels
+    : levels === 'debug' ? ['info', 'error', 'debug'] : [levels];
+  return entries.filter(entry => {
+    const level = channelLevel(entry, vehicle);
+    const effective: ChannelLevel = level === 'warn' ? 'error' : level;
+    return active.includes(effective) &&
+      (selected === null || channelCategory(entry, vehicle) === selected);
+  });
 }
 
 const PREFIX = /^\d\d-\d\d \d\d:\d\d:\d\d\.\d\d\d \[\w+\][ \t]+(?:AppLog|AppBleLog|TFTLog|App4GLog|AppDiagLog)[:：][ \t]?/;

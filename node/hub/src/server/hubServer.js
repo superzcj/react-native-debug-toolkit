@@ -26,7 +26,7 @@ function createHubServer(options = {}) {
 
     // CORS
     res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Last-Event-ID');
     if (method === 'OPTIONS') { res.writeHead(204); res.end(); return; }
 
@@ -66,7 +66,9 @@ function createHubServer(options = {}) {
       }
 
       if (!action) {
-        // GET session info could go here
+        if (method === 'PATCH') {
+          return await routes.handleSessionUpdate(req, res, hub, appId, sessionId);
+        }
         return sendJson(res, 404, { ok: false, error: { code: 'NOT_FOUND', message: 'Not found' } });
       }
 

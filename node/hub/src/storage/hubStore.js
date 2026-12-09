@@ -176,7 +176,7 @@ class HubStore {
       sorted = sessions.slice().sort((a, b) => a.sessionId.localeCompare(b.sessionId));
       if (cursor) {
         const decoded = decodeSessionCursorStrict(cursor, appId, order);
-        sorted = sorted.filter((info) => info.sessionId > decoded.afterSessionId);
+        sorted = sorted.filter((info) => info.sessionId.localeCompare(decoded.afterSessionId) > 0);
       }
     } else {
       if (cursor) {

@@ -163,6 +163,33 @@ async function handleEvents(req, res, hub, appId, sessionId) {
   });
 }
 
+async function handleSessionUpdate(req, res, hub, appId, sessionId) {
+  if (!isValidAppId(appId)) { return sendError(res, 'INVALID_ARGUMENT', 'Invalid appId'); }
+  if (!isValidSessionId(sessionId)) { return sendError(res, 'INVALID_ARGUMENT', 'Invalid sessionId'); }
+
+  const session = hub.getSession(sessionId);
+  if (!session) { return sendError(res, 'NO_SESSION', 'Session not found'); }
+
+  const info = session.getSessionInfo();
+  if (info.appId !== appId) { return sendError(res, 'INVALID_ARGUMENT', 'Session does not belong to this appId'); }
+
+  const body = await readJsonBody(req);
+  if (!body || typeof body !== 'object' || !Object.prototype.hasOwnProperty.call(body, 'note')) {
+    return sendError(res, 'INVALID_ARGUMENT', 'Request body must include note');
+  }
+
+  const result = await session.setNote(body.note);
+  if (!result.ok) {
+    return sendError(res, result.code, result.message);
+  }
+
+  sendJson(res, 200, {
+    ok: true,
+    sessionId: result.sessionId,
+    note: result.note,
+  });
+}
+
 async function handleHeartbeat(req, res, hub, appId, sessionId) {
   if (!isValidAppId(appId)) return sendError(res, 'INVALID_ARGUMENT', 'Invalid appId');
   if (!isValidSessionId(sessionId)) return sendError(res, 'INVALID_ARGUMENT', 'Invalid sessionId');
@@ -481,7 +508,7 @@ function handleStream(req, res, hub, appId, sessionId) {
 
 module.exports = {
   handleHealth, handleReady,
-  handleSessionOpen, handleEvents, handleHeartbeat,
+  handleSessionOpen, handleSessionUpdate, handleEvents, handleHeartbeat,
   handleSessionsList, handleContext, handleInspect,
   handleQueryEvents, handleStream,
   API_PREFIX,

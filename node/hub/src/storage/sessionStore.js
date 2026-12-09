@@ -6,7 +6,7 @@ const { DatabaseSync } = require('node:sqlite');
 const { Mutex, atomicWriteJson } = require('./fsUtils');
 const { generateDeviceId } = require('../protocol/deviceId');
 const { createEventEnvelope, createControlRecord } = require('../protocol/envelope');
-const { STALE_TIMEOUT_MS } = require('../protocol/constants');
+const { STALE_TIMEOUT_MS, SESSION_NOTE_MAX_CHARS } = require('../protocol/constants');
 const { TIME_CLIP_MS, isValidTimestampMs, parseIsoInstant, toIsoInstant } = require('../protocol/time');
 
 function rowToEvent(row) {
@@ -34,6 +34,7 @@ class SessionStore {
     this._syncState = 'live';
     this._sourceIp = null;
     this._truncated = false;
+    this._note = null;
     this._db = null;
     this._listeners = new Set();
   }
@@ -56,6 +57,9 @@ class SessionStore {
       this._syncState = this._manifest.syncState || 'live';
       this._sourceIp = this._manifest.sourceIp || null;
       this._truncated = !!this._manifest.truncated;
+      this._note = typeof this._manifest.note === 'string' && this._manifest.note.trim()
+        ? this._manifest.note.trim()
+        : null;
     } catch {
       this._manifest = null;
       this._ackThrough = 0;
@@ -103,6 +107,7 @@ class SessionStore {
       syncState: this._syncState,
       sourceIp: this._sourceIp,
       truncated: this._truncated,
+      note: this._note,
       updatedAt: new Date().toISOString(),
     };
     atomicWriteJson(this._manifestPath, this._manifest);
@@ -309,6 +314,29 @@ class SessionStore {
     }
   }
 
+  async setNote(rawNote) {
+    if (rawNote !== null && typeof rawNote !== 'string') {
+      return { ok: false, code: 'INVALID_ARGUMENT', message: 'note must be a string or null' };
+    }
+    const normalized = rawNote == null ? null : rawNote.replace(/\s+/g, ' ').trim();
+    const nextNote = normalized ? normalized : null;
+    if (nextNote && nextNote.length > SESSION_NOTE_MAX_CHARS) {
+      return {
+        ok: false,
+        code: 'INVALID_ARGUMENT',
+        message: `note must be at most ${SESSION_NOTE_MAX_CHARS} characters`,
+      };
+    }
+    await this._mutex.acquire();
+    try {
+      this._note = nextNote;
+      this._saveManifest();
+      return { ok: true, sessionId: this._sessionId, note: this._note };
+    } finally {
+      this._mutex.release();
+    }
+  }
+
   getConnectionState() {
     if (!this._lastSeenAt) return 'stale';
     const elapsed = Date.now() - new Date(this._lastSeenAt).getTime();
@@ -328,6 +356,7 @@ class SessionStore {
       syncState: this._syncState,
       sourceIp: this._sourceIp,
       truncated: this._truncated,
+      note: this._note,
     };
   }
 

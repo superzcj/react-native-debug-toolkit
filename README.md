@@ -160,10 +160,14 @@ debug.open("channel.ble");
 
 `debug.log` returns `recorded`, `duplicate`, `disabled`, `not_ready`, or `invalid` without waiting for disk or Hub delivery. Source sequences must increase within each source ID. Clearing preserves bounded replay watermarks, so old SDK cache entries do not reappear.
 
-Channels open at **Info**, which shows only info records. **Error** shows errors with a count. **Debug** includes all levels and folds consecutive repeated steps by default. Without an explicit level, legacy entries with `detail: true` count as debug.
+Channels default to **Info + Error** selected (multi-select `[All] [Info] [Error (N)] [Debug]`), so normal records and errors are visible right away without diagnostic noise. Toggling **Debug** adds diagnostic entries and enables **Fold ×N** to collapse consecutive repeated steps. Without an explicit level, legacy entries with `detail: true` count as debug.
 
-On the phone, the toolbar contains level and module filters, with **Fold ×N** available in Debug. Tap a row to open one detail panel with readable JSON and HTTP sections. **Copy** preserves the complete original message, including timestamps and prefixes.
+On the phone, the toolbar keeps single-select module filters (`ALL / 4G / BLE / ECU`) alongside multi-select level toggles, with **Fold ×N** available when Debug is active. Tap a row to open one detail panel with readable JSON and HTTP sections. **Copy** preserves the complete original message, including timestamps and prefixes.
 
-Hub provides search, **Export .txt**, and **Export raw JSON**. The vehicle channel has an aligned 4G, BLE, and ECU timeline, independent module controls, and module-specific daily text files. The phone defaults to 1,000 entries / 2 MiB per channel and marks records truncated at 16 KiB. Hub shows the latest 1,000 events per channel. Buffer loss produces a gap record. Clearing phone history leaves Hub history available.
+Hub device cards show a four-character session ID. Search sessions by note, device, or ID. In the log view, select a time range or change the sort order. Use ↑ / ↓ to step through highlighted matches on the current page and the pagination buttons to move between pages. The vehicle tab supports multi-select module and level filters and aligns 4G (`App4GLog`), BLE (`AppBleLog`), and ECU (`TFTLog`) on a shared timeline. Click a `corrId` or `cmdId` to see records with the same ID across tabs.
+
+**Export .txt** pages through matching records in Hub storage. For vehicle logs, select a module and date. In history mode the export covers the overlap of that date and the active time range. **Export raw JSON** includes the original events retained for the channel.
+
+The phone defaults to 1,000 entries or 2 MiB per channel and marks individual records truncated at 16 KiB. Hub shows the latest 1,000 live events per channel. A history query reads up to 5,000 records across all tabs. If more records exist and a log channel is selected, Hub also queries up to 5,000 records from that channel and deduplicates the results. Buffer loss produces a gap record. Clearing phone history leaves Hub history available.
 
 Channel IDs accept 1–40 ASCII letters, digits, underscores, or hyphens. Configure at most 16 channels. No Bluetooth protocol code is part of Toolkit.

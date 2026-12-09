@@ -13,7 +13,7 @@ async function openHubWithSessions(count) {
   await hub.initialize();
   const ids = [];
   for (let i = 1; i <= count; i += 1) {
-    const sessionId = `sess-${String(i).padStart(3, '0')}`;
+    const sessionId = i === 55 ? 'SESS-055' : `sess-${String(i).padStart(3, '0')}`;
     ids.push(sessionId);
     await hub.openSession(APP_ID, sessionId, {
       device: { platform: 'ios', nativeApplicationId: APP_ID },
@@ -24,7 +24,7 @@ async function openHubWithSessions(count) {
 }
 
 describe('HubStore.listSessions pagination', () => {
-  it('pages 55 Sessions stably by sessionId even after a heartbeat', async () => {
+  it('pages 55 mixed-case session IDs stably even after a heartbeat', async () => {
     const { hub, dir, ids } = await openHubWithSessions(55);
     try {
       const page1 = hub.listSessions(APP_ID, { limit: 20, order: 'sessionId' });

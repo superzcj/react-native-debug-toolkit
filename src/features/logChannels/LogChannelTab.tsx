@@ -15,6 +15,7 @@ import { Colors } from '../../ui/theme/colors';
 import { Radius, Spacing } from '../../ui/theme/layout';
 import {
   CHANNEL_LEVELS,
+  DEFAULT_CHANNEL_LEVELS,
   VEHICLE_MODULES,
   channelCategory,
   channelLevel,
@@ -30,7 +31,7 @@ import type { ChannelLevel } from './presentation';
 import { t } from '../../i18n';
 
 export function LogChannelTab({ snapshot, feature }: DebugFeatureRenderProps<LogChannelEntry[]>) {
-  const [level, setLevel] = useState<ChannelLevel>('info');
+  const [selectedLevels, setSelectedLevels] = useState<readonly ChannelLevel[]>(DEFAULT_CHANNEL_LEVELS);
   const [category, setCategory] = useState<string | null>(null);
   const [fold, setFold] = useState(true);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
@@ -38,11 +39,23 @@ export function LogChannelTab({ snapshot, feature }: DebugFeatureRenderProps<Log
   const categories: readonly string[] = vehicle ? VEHICLE_MODULES
     : [...new Set(snapshot.flatMap(entry => channelCategory(entry, false) ?? []))];
   const selected = category && categories.includes(category) ? category : null;
-  const rows = channelRows(selectChannelLogs(snapshot, level, selected, vehicle), level === 'debug' && fold, vehicle);
+  const debugActive = selectedLevels.includes('debug');
+  const allLevelsActive = CHANNEL_LEVELS.every(([value]) => selectedLevels.includes(value));
+  const rows = channelRows(selectChannelLogs(snapshot, selectedLevels, selected, vehicle), debugActive && fold, vehicle);
   const errorCount = selectChannelLogs(snapshot, 'error', selected, vehicle).length;
-  const tag = (label: string, press: () => void, active: boolean, kind?: 'level' | 'module' | 'fold', isError = false) => (
+  const toggleLevel = (value: ChannelLevel) => {
+    setSelectedLevels(
+      selectedLevels.includes(value)
+        ? selectedLevels.filter(item => item !== value)
+        : [...selectedLevels, value],
+    );
+  };
+  const toggleAllLevels = () => {
+    setSelectedLevels(allLevelsActive ? DEFAULT_CHANNEL_LEVELS : ['info', 'error', 'debug']);
+  };
+  const tag = (label: string, press: () => void, active: boolean, kind?: 'level' | 'module' | 'fold', isError = false, key = label) => (
     <TouchableOpacity
-      key={label}
+      key={key}
       accessibilityRole="button"
       accessibilityState={{ selected: active }}
       onPress={press}
@@ -55,13 +68,16 @@ export function LogChannelTab({ snapshot, feature }: DebugFeatureRenderProps<Log
       <Text style={[styles.tagText, vehicle && active && styles.emphasis, isError && styles.error]}>{label}</Text>
     </TouchableOpacity>
   );
-  const levels = CHANNEL_LEVELS.map(([value, label]) => tag(
-    value === 'error' && errorCount ? label + ' (' + errorCount + ')' : label,
-    () => setLevel(value), level === value, 'level', value === 'error' && errorCount > 0,
-  ));
-  const foldTag = level === 'debug' && tag('Fold ×N', () => setFold(!fold), fold, 'fold');
+  const levels = [
+    tag(t('common.all'), toggleAllLevels, allLevelsActive, 'level', false, 'level-all'),
+    ...CHANNEL_LEVELS.map(([value, label]) => tag(
+      value === 'error' && errorCount ? label + ' (' + errorCount + ')' : label,
+      () => toggleLevel(value), selectedLevels.includes(value), 'level', value === 'error' && errorCount > 0, 'level-' + value,
+    )),
+  ];
+  const foldTag = debugActive && tag('Fold ×N', () => setFold(!fold), fold, 'fold');
   const modules = [null, ...categories].map(value => tag(
-    value ?? 'ALL', () => setCategory(value), selected === value, 'module',
+    value ?? 'ALL', () => setCategory(value), selected === value, 'module', false, 'module-' + (value ?? 'all'),
   ));
   return (
     <View style={styles.container}>

@@ -37,6 +37,8 @@ test('metadata admits channel labels for empty tabs but rejects malformed or unb
     }),
   ).not.toBeNull();
 });
+const eventIdentifiers = fn('eventIdentifiers', 'copyPayload');
+const shortSessionId = fn('shortSessionId', 'formatUrlParts');
 const buckets = (events) => {
   const result = new Map();
   for (const event of events) {
@@ -51,16 +53,18 @@ const buckets = (events) => {
 const filterEvents = (context) => vm.runInNewContext(
   html.slice(html.indexOf('function windowEvents('), html.indexOf('function renderLogEntry(')) + 'filteredEvents',
   {
+    VEHICLE_MODULES: { '4G': 'App4GLog', BLE: 'AppBleLog', ECU: 'TFTLog' },
     isFailed: () => false,
     isChannelType: (type) => type.startsWith('channel.'),
     summary: (event) => event.data?.summary || event.data?.message || '',
     stringify: JSON.stringify,
+    eventIdentifiers,
     ...context,
     state: Object.defineProperty(context.state, 'eventBuckets', { get: () => buckets(context.state.events) }),
   },
 );
 
-test('Hub exact Info and Error filters apply during search and explicit level beats legacy detail', () => {
+test('Hub multi-select Info, Error, and Debug filters apply during search and explicit level beats legacy detail', () => {
   const events = [
     {
       sequence: 1,
@@ -82,7 +86,7 @@ test('Hub exact Info and Error filters apply during search and explicit level be
   const state = {
     events,
     selectedType: 'channel.ble',
-    channelMinLevel: 'info',
+    channelLevels: ['info', 'error'],
     failedOnly: false,
     search: '',
   };
@@ -90,7 +94,7 @@ test('Hub exact Info and Error filters apply during search and explicit level be
   expect(filter().map((e) => e.sequence)).toEqual([2]);
   state.search = 'queued';
   expect(filter()).toEqual([]);
-  state.channelMinLevel = 'debug';
+  state.channelLevels = ['info', 'error', 'debug'];
   expect(filter().map((e) => e.sequence)).toEqual([1]);
   events.push(
     { ...events[0], sequence: 3, data: { level: 'trace' } },
@@ -98,10 +102,14 @@ test('Hub exact Info and Error filters apply during search and explicit level be
     { ...events[0], sequence: 5, data: { level: 'fatal' } },
   );
   state.search = '';
-  state.channelMinLevel = 'error';
-  expect(filter().map((e) => e.sequence)).toEqual([5]);
-  state.channelMinLevel = 'info';
+  state.channelLevels = ['error'];
+  expect(filter().map((e) => e.sequence)).toEqual([5, 4]);
+  state.channelLevels = ['info'];
   expect(filter().map((e) => e.sequence)).toEqual([2]);
+  state.channelLevels = ['debug'];
+  expect(filter().map((e) => e.sequence)).toEqual([3, 1]);
+  state.channelLevels = ['info', 'error', 'debug'];
+  expect(filter().map((e) => e.sequence)).toEqual([2, 5, 4, 3, 1]);
   expect(events).toHaveLength(5);
 });
 test('Hub category selection combines with channel, level, and search filters', () => {
@@ -116,20 +124,20 @@ test('Hub category selection combines with channel, level, and search filters', 
     ],
     selectedType: 'channel.ble',
     selectedCategory: 'TX',
-    channelMinLevel: 'info',
+    channelLevels: ['info', 'error'],
     failedOnly: false,
     search: '',
   };
   const filter = filterEvents({ state });
   expect(filter().map(event => event.sequence)).toEqual([1]);
-  state.channelMinLevel = 'debug';
+  state.channelLevels = ['info', 'error', 'debug'];
   expect(filter().map(event => event.sequence)).toEqual([2, 1]);
-  state.channelMinLevel = 'info';
+  state.channelLevels = ['info', 'error'];
   state.search = 'queued';
   expect(filter()).toEqual([]);
-  state.channelMinLevel = 'debug';
+  state.channelLevels = ['info', 'error', 'debug'];
   expect(filter().map(event => event.sequence)).toEqual([2]);
-  state.channelMinLevel = 'info';
+  state.channelLevels = ['info', 'error'];
   state.selectedType = '';
   state.search = '';
   expect(filter().map(event => event.sequence)).toEqual([6, 4, 1]);
@@ -199,7 +207,7 @@ function liveChannel(events, selectedType = 'channel.ble') {
     {
       state,
       EVENT_WINDOW: 1000,
-      VEHICLE_MODULES: { '4G': 'AppLog', BLE: 'AppBleLog', ECU: 'TFTLog' },
+      VEHICLE_MODULES: { '4G': 'App4GLog', BLE: 'AppBleLog', ECU: 'TFTLog' },
       PAGE_SIZE: 200,
       LOCALE: 'en',
       DICTIONARIES: { en: {} },
@@ -208,6 +216,7 @@ function liveChannel(events, selectedType = 'channel.ble') {
       $: selector => elements[selector] || rows.find(row => '#' + row.id === selector),
       app: { querySelectorAll: () => [] },
       document: { createElement: element },
+      updateSearchNav() {},
     },
   );
   actions.updateChannelCategories();
@@ -223,11 +232,11 @@ test('level switches admit diagnostic capsules and reset a capsule that becomes 
   const view = liveChannel([channelEvent(1, 'RX'), channelEvent(2, 'TX'), debug]);
   const options = () => view.categories.children.map(button => button.dataset.category);
   expect(options()).toEqual(['', 'RX', 'TX']);
-  view.state.channelMinLevel = 'debug';
+  view.state.channelLevels = ['info', 'error', 'debug'];
   view.updateChannelCategories();
   expect(options()).toEqual(['', 'RX', 'TX', 'CMD']);
   view.categories.children.at(-1).click();
-  view.state.channelMinLevel = 'info';
+  view.state.channelLevels = ['info', 'error'];
   view.updateChannelCategories();
   view.refreshLogList();
   expect(view.state.selectedCategory).toBe('');
@@ -282,6 +291,7 @@ test('aligned terminal details render the raw message and Copy without exposing 
   const start = html.indexOf('function channelLevel(');
   const end = html.indexOf('function renderLogEntry(', start);
   const render = vm.runInNewContext(html.slice(start, end) + 'renderChannelEntry', {
+    eventIdentifiers,
     esc: value => String(value).replace(/</g, '&lt;'), t: key => key,
   });
   const output = render({
@@ -347,6 +357,12 @@ test('list polling schedules once, skips hidden pages, and stops for an open ses
   expect(timers).toHaveLength(3);
 });
 
+function loadSessionList(context) {
+  const start = html.indexOf('async function fetchSessions(');
+  const end = html.indexOf("  $('#appSelect').addEventListener", start);
+  return vm.runInNewContext(html.slice(start, end) + 'loadSessions', context);
+}
+
 test('list polling failure invalidates the loaded state so recovery renders the list', async () => {
   const state = {
     appId: 'app',
@@ -360,9 +376,7 @@ test('list polling failure invalidates the loaded state so recovery renders the 
   const api = jest.fn()
     .mockRejectedValueOnce(new Error('temporary failure'))
     .mockResolvedValueOnce({ sessions: [{ sessionId: 'session', ackThrough: 1 }] });
-  const start = html.indexOf('async function loadSessions(');
-  const end = html.indexOf("  $('#appSelect').addEventListener", start);
-  const loadSessions = vm.runInNewContext('(' + html.slice(start, end).trim() + ')', {
+  const loadSessions = loadSessionList({
     state,
     api,
     app: { innerHTML: '' },
@@ -383,9 +397,8 @@ test('list polling failure invalidates the loaded state so recovery renders the 
 test('session heartbeats that only reorder the list do not redraw it', async () => {
   const sessions = [{ sessionId: 'first', appId: 'app' }, { sessionId: 'second', appId: 'app' }];
   const state = { appId: 'app', loadedAppId: 'app', sessionsLoaded: true, sessions, sessionId: null, didAutoOpen: true };
-  const renderList = jest.fn(), scheduleListPolling = jest.fn(), start = html.indexOf('async function loadSessions(');
-  const end = html.indexOf("  $('#appSelect').addEventListener", start);
-  const loadSessions = vm.runInNewContext('(' + html.slice(start, end).trim() + ')', {
+  const renderList = jest.fn(), scheduleListPolling = jest.fn();
+  const loadSessions = loadSessionList({
     state, api: jest.fn().mockResolvedValue({ sessions: [sessions[1], sessions[0]] }), app: { innerHTML: '' }, esc: String,
     t: (key) => key, readHash: () => ({ appId: 'app', sessionId: '' }), renderList, scheduleListPolling, openSession() {},
   });
@@ -405,9 +418,7 @@ test('loadSessions(true) does not auto-open a session', async () => {
     didAutoOpen: false,
   };
   const openSession = jest.fn();
-  const start = html.indexOf('async function loadSessions(');
-  const end = html.indexOf("  $('#appSelect').addEventListener", start);
-  const loadSessions = vm.runInNewContext('(' + html.slice(start, end).trim() + ')', {
+  const loadSessions = loadSessionList({
     state,
     api: jest.fn().mockResolvedValue({ sessions: [{ sessionId: 'session', connectionState: 'active' }] }),
     app: { innerHTML: '' },
@@ -421,6 +432,23 @@ test('loadSessions(true) does not auto-open a session', async () => {
 
   await loadSessions(true);
   expect(openSession).not.toHaveBeenCalled();
+});
+
+test('device list and shared links include sessions beyond the first fifty', async () => {
+  const state = { appId: 'app', sessions: [] };
+  const first = Array.from({ length: 50 }, (_, index) => ({ sessionId: String(index) }));
+  const last = { sessionId: 'old-session', note: 'parked' };
+  const api = jest.fn()
+    .mockResolvedValueOnce({ sessions: first, nextCursor: 'page+2' })
+    .mockResolvedValueOnce({ sessions: [last], nextCursor: null });
+  const openSession = jest.fn();
+  await loadSessionList({ state, api, openSession, readHash: () => ({ appId: 'app', sessionId: last.sessionId }) })(false);
+  expect(api.mock.calls.map(([url]) => url)).toEqual([
+    '/api/v1/apps/app/sessions?order=sessionId&limit=50',
+    '/api/v1/apps/app/sessions?order=sessionId&limit=50&cursor=page%2B2',
+  ]);
+  expect(state.sessions).toEqual([...first, last]);
+  expect(openSession).toHaveBeenCalledWith(last.sessionId);
 });
 
 test('opening a session requests independent descending channel tails and an ordinary window', async () => {
@@ -502,7 +530,7 @@ test.each([[1, 0], [2, 204]])('SSE reconnect fills the gap and updates the new-l
   const connect = vm.runInNewContext('(' + html.slice(start, end).trim() + ')', {
     state, api, BASE: '', updateLiveButton, appendLiveEvent,
     retainEvent: event => retained.push(event.sequence),
-    updateChannelCategories() {}, refreshLogList, updateLiveUpdateButton() {},
+    updateChannelCategories() {}, refreshLogList, updateLiveUpdateButton() {}, newestPage: () => 1,
     showToast, setTimeout, t: key => key, LIST_POLL_MS: 3000,
     EventSource: class { addEventListener(_, listener) { this.receive = listener; } },
   });
@@ -560,7 +588,7 @@ test('same-millisecond channel events use transport sequence as recency tie-brea
     ],
     search: '',
     selectedType: 'channel.ble',
-    channelMinLevel: 'debug',
+    channelLevels: ['info', 'error', 'debug'],
     failedOnly: false,
   };
   const filter = filterEvents({ state });
@@ -628,10 +656,10 @@ test('copying the channel message preserves its exact contents when structured d
   expect(copy({ data: { message: 'first\nlast', data: { error: 1 } } }, 'channel-message')).toBe('first\nlast');
 });
 
-test('vehicle module levels and enable flags are independent, including an empty reserved ECU column', () => {
+test('vehicle module toggles and multi-select levels filter cleanly without hiding errors by default', () => {
   const state = {
-    selectedType: 'channel.vehicle', selectedCategory: '', search: '', channelMinLevel: 'info',
-    moduleLevels: { BLE: 'error' }, disabledModules: ['ECU'],
+    selectedType: 'channel.vehicle', selectedCategory: '', search: '', channelLevels: ['info', 'error'],
+    disabledModules: ['ECU'],
     events: [
       { sequence: 1, type: 'channel.vehicle', data: { category: '4G', level: 'info', message: '12-09 12:00:00.000 [Info] AppLog: App->Cloud POST /lock' } },
       { sequence: 2, type: 'channel.vehicle', data: { category: 'BLE', level: 'error', message: 'session.failed' } },
@@ -641,11 +669,62 @@ test('vehicle module levels and enable flags are independent, including an empty
   };
   const filter = filterEvents({ state });
   expect(filter().map(event => event.sequence)).toEqual([2, 1]);
-  state.moduleLevels = {};
   state.disabledModules = [];
-  expect(filter().map(event => event.sequence)).toEqual([3, 1]);
-  state.channelMinLevel = 'error';
+  expect(filter().map(event => event.sequence)).toEqual([3, 2, 1]);
+  state.channelLevels = ['error'];
   expect(filter().map(event => event.sequence)).toEqual([2]);
+  state.disabledModules = ['BLE', 'ECU'];
+  state.channelLevels = ['info', 'error', 'debug'];
+  expect(filter().map(event => event.sequence)).toEqual([4, 1]);
+});
+
+test('single enabled vehicle module renders full-width single column while multiple modules align in columns', () => {
+  const events = [
+    vehicleEvent(1, '12-09 12:00:00.000 [Info] AppLog: App->Cloud POST /lock', 'info', '4G', 10),
+    vehicleEvent(2, '12-09 12:00:00.050 [Info] AppBleLog: App->BT lock', 'info', 'BLE', 60),
+    vehicleEvent(3, 'BLE failed', 'error', 'BLE', 80),
+    vehicleEvent(4, 'BLE debug trace', 'debug', 'BLE', 90),
+  ];
+  const view = liveChannel(events, 'channel.vehicle');
+  expect(view.markup).toContain('channel-aligned');
+  expect(view.markup).toContain('--module-count:3');
+  view.state.disabledModules = ['ECU'];
+  view.refreshLogList();
+  expect(view.markup).toContain('channel-aligned');
+  expect(view.markup).toContain('--module-count:2');
+  view.state.disabledModules = ['4G', 'ECU'];
+  view.state.channelLevels = ['info', 'error', 'debug'];
+  view.refreshLogList();
+  expect(view.markup).not.toContain('channel-aligned');
+  expect(view.rows.map(row => row.id)).toEqual(['entry-4', 'entry-3', 'entry-2']);
+});
+
+test('scheme A vehicle toolbar renders unified module and level toggles plus compact export menu', () => {
+  const renderControls = vm.runInNewContext(
+    html.slice(html.indexOf('function windowEvents('), html.indexOf('function renderDetail(')) + 'renderChannelControls',
+    {
+      state: { selectedType: 'channel.vehicle', channelLevels: ['info', 'error'], disabledModules: [], foldChannels: true },
+      VEHICLE_MODULES: { '4G': 'App4GLog', BLE: 'AppBleLog', ECU: 'TFTLog' },
+      isChannelType: type => type.startsWith('channel.'),
+      esc: String,
+      t: key => key,
+    },
+  );
+  const markup = renderControls();
+  expect(markup).toContain('data-module-toggle="all"');
+  expect(markup).toContain('data-module-toggle="4G"');
+  expect(markup).toContain('App4GLog');
+  expect(markup).toContain('data-module-toggle="BLE"');
+  expect(markup).toContain('data-module-toggle="ECU"');
+  expect(markup).toContain('data-channel-level="all"');
+  expect(markup).toContain('data-channel-level="info"');
+  expect(markup).toContain('data-channel-level="error"');
+  expect(markup).toContain('data-channel-level="debug"');
+  expect(markup).toContain('id="channelReset" disabled');
+  expect(markup).toContain('id="channelExportMenu"');
+  expect(markup.indexOf('id="channelReset"')).toBeLessThan(markup.indexOf('id="channelExportMenu"'));
+  expect(markup).not.toContain('data-module-enable');
+  expect(markup).not.toContain('data-module-level');
 });
 
 function vehicleEvent(sequence, text, level = 'debug', category = '4G', timestamp = sequence) {
@@ -682,7 +761,7 @@ test('vehicle notifications count matching arrivals only when off the first page
 test('unclassified aligned records span content columns even with all modules disabled', () => {
   const gap = vehicleEvent(1, 'Hub delivery gap', 'debug', 'SYS');
   const view = liveChannel([gap], 'channel.vehicle');
-  view.state.channelMinLevel = 'debug';
+  view.state.channelLevels = ['info', 'error', 'debug'];
   view.refreshLogList();
   expect(view.markup).toContain('grid-column:2 / -1');
   expect(view.markup).toContain('--module-count:3');
@@ -695,8 +774,8 @@ test('unclassified aligned records span content columns even with all modules di
 
 test('global All ignores hidden vehicle module and level filters', () => {
   const state = {
-    selectedType: '', selectedCategory: '', search: '', channelMinLevel: 'error',
-    moduleLevels: { '4G': 'info' }, disabledModules: ['4G'],
+    selectedType: '', selectedCategory: '', search: '', channelLevels: ['error'],
+    disabledModules: ['4G'],
     events: [vehicleEvent(1, 'App->Cloud push.renew vin=VIN'), vehicleEvent(2, 'Gateway failed', 'error')],
   };
   expect(filterEvents({ state })().map(event => event.sequence)).toEqual([2, 1]);
@@ -712,7 +791,7 @@ test('aligned fold starts at the earlier timestamp and keeps different channels 
     vehicleEvent(6, 'App->Cloud push.subscribed channel=/locations/VIN', 'debug', '4G', 120),
   ];
   const view = liveChannel(logs, 'channel.vehicle');
-  view.state.channelMinLevel = 'debug';
+  view.state.channelLevels = ['info', 'error', 'debug'];
   view.refreshLogList();
   expect(view.rows.map(row => row.id)).toEqual(['entry-1', 'entry-2', 'entry-4', 'entry-5']);
   expect(view.markup).toMatch(/id="entry-4"[^]*?<small>\+50ms<\/small>/);
@@ -722,7 +801,7 @@ test('aligned fold starts at the earlier timestamp and keeps different channels 
   expect(view.rows).toHaveLength(6);
 });
 
-test.each([['4G', 'AppLog'], ['BLE', 'AppBleLog'], ['ECU', 'TFTLog'], ['', 'All']])('exports %s as the selected daily PPT text', (module, name) => {
+test.each([['4G', 'App4GLog'], ['BLE', 'AppBleLog'], ['ECU', 'TFTLog'], ['', 'All']])('exports %s as the selected daily PPT text', (module, name) => {
   const day = '20261209';
   const event = {
     sequence: 1, type: 'channel.vehicle', timestamp: new Date(2026, 11, 9, 12).getTime(),
@@ -736,10 +815,483 @@ test.each([['4G', 'AppLog'], ['BLE', 'AppBleLog'], ['ECU', 'TFTLog'], ['', 'All'
     isChannelType: type => type.startsWith('channel.'),
     channelDay: value => value === event.timestamp ? day : '20261208',
     eventTime: row => row.timestamp,
-    VEHICLE_MODULES: { '4G': 'AppLog', BLE: 'AppBleLog', ECU: 'TFTLog' },
+    VEHICLE_MODULES: { '4G': 'App4GLog', BLE: 'AppBleLog', ECU: 'TFTLog' },
     filteredEvents, downloadChannelLogs,
   });
   run();
   expect(filteredEvents).toHaveBeenCalledWith(module);
   expect(downloadChannelLogs).toHaveBeenCalledWith('full\nPPT text', 'txt', 'channel.vehicle', 'session', name + '_20261209.txt');
+});
+
+test('channel entries render clickable correlationId/commandId chips and filterByIdentifier jumps across tabs', () => {
+  const start = html.indexOf('function channelLevel(');
+  const end = html.indexOf('function renderLogEntry(', start);
+  const render = vm.runInNewContext(html.slice(start, end) + 'renderChannelEntry', {
+    eventIdentifiers,
+    esc: value => String(value).replace(/</g, '&lt;'), t: key => key,
+  });
+  const multiLine = render({
+    type: 'channel.vehicle', sequence: 11, timestamp: 1000,
+    data: {
+      category: '4G', level: 'info',
+      message: '12-09 12:00:00.000 [Info] App4GLog: App->Cloud POST /seat\n12-09 12:00:00.050 [Info] App4GLog: Cloud->App 200',
+      data: { correlationId: 'corr-seat-1', commandId: 'CMD1234567890ABCDEF' },
+    },
+  }, ['4G', 'BLE', 'ECU'], null);
+  expect(multiLine).toContain('data-filter-id="corr-seat-1"');
+  expect(multiLine).toContain('data-filter-id-kind="correlationId"');
+  expect(multiLine).toContain('data-filter-id="CMD1234567890ABCDEF"');
+  expect(multiLine).toContain('cmdId: CMD12345…CDEF ↗');
+
+  const singleLineCmd = render({
+    type: 'channel.vehicle', sequence: 12, timestamp: 1050,
+    data: { category: 'CMD', level: 'debug', message: 'command.settled seat', data: { channel: 'ble', cmdId: 'BLE-CMD-9' } },
+  }, ['4G', 'BLE', 'ECU'], 50);
+  expect(singleLineCmd).toContain('channel-ids-inline');
+  expect(singleLineCmd).toContain('data-filter-id="BLE-CMD-9"');
+
+  const state = {
+    selectedType: 'channel.vehicle', selectedCategory: '', search: '', failedOnly: true,
+    channelLevels: ['info'], disabledModules: ['ECU'], page: 3,
+    events: [
+      { sequence: 1, timestamp: 10, type: 'channel.vehicle', data: { category: 'BLE', level: 'info', message: 'AppBleLog: App->BT seat', data: { commandId: 'CMD-42' } } },
+      { sequence: 2, timestamp: 20, type: 'channel.vehicle', data: { category: 'CMD', level: 'debug', message: 'command.settled', data: { channel: 'ble', commandId: 'CMD-42', correlationId: 'CORR-42' } } },
+      { sequence: 3, timestamp: 30, type: 'network', data: { request: { method: 'POST', url: '/seat', headers: { 'X-Correlation-Id': 'CORR-42' } } } },
+      { sequence: 4, timestamp: 40, type: 'network', data: { request: { url: '/other/CORR-42' }, response: { data: { commandId: 'CMD-42' } } } },
+      { sequence: 5, timestamp: 50, type: 'channel.vehicle', data: { correlationId: 'CORR-420' } },
+      { sequence: 6, timestamp: 60, type: 'channel.vehicle', data: { cmdId: 42 } },
+      { sequence: 7, timestamp: 70, type: 'console', data: { message: '42' } },
+    ],
+  };
+  const renderDetail = jest.fn();
+  const showToast = jest.fn();
+  const jump = fn('filterByIdentifier', 'bindLogEntry', { state, renderDetail, showToast, t: key => key });
+  jump('CORR-42', 'correlationId');
+  expect(state.selectedType).toBe('');
+  expect(state.search).toBe('CORR-42');
+  expect(state.channelLevels).toEqual(['info', 'error', 'debug']);
+  expect(state.disabledModules).toEqual([]);
+  expect(state.failedOnly).toBe(false);
+  expect(state.page).toBe(1);
+  expect(renderDetail).toHaveBeenCalledTimes(1);
+  expect(showToast).toHaveBeenCalledWith('web.filteredByIdToast');
+  const filter = filterEvents({ state });
+  expect(filter().map(event => event.sequence)).toEqual([3, 2]);
+  jump('CMD-42', 'commandId');
+  expect(filter().map(event => event.sequence)).toEqual([4, 2, 1]);
+  jump('42', 'commandId');
+  expect(filter().map(event => event.sequence)).toEqual([6]);
+});
+
+test('explicit sortOrder toggles oldest-first and newest-first on both list and aligned vehicle views', () => {
+  const logs = [
+    vehicleEvent(1, '12-09 12:00:00.000 [Info] App4GLog: App->Cloud POST /lock', 'info', '4G', 100),
+    vehicleEvent(2, '12-09 12:00:00.050 [Info] AppBleLog: App->BT lock', 'info', 'BLE', 150),
+    vehicleEvent(3, '12-09 12:00:00.090 [Info] AppBleLog: BT->App ok', 'info', 'BLE', 190),
+  ];
+  const view = liveChannel(logs, 'channel.vehicle');
+  // Default aligned view is chronological (oldest -> newest) with +ms deltas.
+  expect(view.rows.map(row => row.id)).toEqual(['entry-1', 'entry-2', 'entry-3']);
+  expect(view.markup).toContain('<small>+50ms</small>');
+
+  // Explicit desc flips aligned view to newest -> oldest with negative deltas.
+  view.state.sortOrder = 'desc';
+  view.refreshLogList();
+  expect(view.rows.map(row => row.id)).toEqual(['entry-3', 'entry-2', 'entry-1']);
+  expect(view.markup).toContain('<small>-40ms</small>');
+
+  // Single module defaults to desc, explicit asc flips it to oldest -> newest.
+  view.state.disabledModules = ['4G', 'ECU'];
+  view.state.sortOrder = null;
+  view.refreshLogList();
+  expect(view.rows.map(row => row.id)).toEqual(['entry-3', 'entry-2']);
+  view.state.sortOrder = 'asc';
+  view.refreshLogList();
+  expect(view.rows.map(row => row.id)).toEqual(['entry-2', 'entry-3']);
+});
+
+test.each(['channel.ble', 'channel.vehicle'])('new ascending %s rows appear on the last page and notify a reader on page one', type => {
+  const event = sequence => type === 'channel.ble' ? channelEvent(sequence, 'TX')
+    : vehicleEvent(sequence, '12-09 12:00:00.000 [Info] AppBleLog: App->BT lock', 'info', 'BLE');
+  const view = liveChannel(Array.from({ length: 199 }, (_, index) => event(index + 1)), type);
+  view.state.sortOrder = 'asc';
+  view.appendLiveEvent(event(200));
+  expect(view.rows.at(-1).id).toBe('entry-200');
+  expect(view.state.pendingLiveUpdates).toBe(0);
+  view.appendLiveEvent(event(201));
+  expect(view.state.pendingLiveUpdates).toBe(1);
+  view.state.page = 2;
+  view.appendLiveEvent(event(202));
+  expect(view.rows.map(row => row.id)).toEqual(['entry-201', 'entry-202']);
+  expect(view.state.pendingLiveUpdates).toBe(1);
+});
+
+test('time window query fetches events beyond 1,000 live cap and keeps live buckets intact', async () => {
+  const state = {
+    appId: 'app', sessionId: 'session', selectedType: 'channel.vehicle',
+    eventBuckets: buckets([vehicleEvent(1500, 'live', 'info', '4G', 1500)]),
+    historyEvents: null, historyCapped: false, timeWindow: { preset: '', since: '', until: '' }, page: 1,
+  };
+  const api = jest.fn(async (url) => {
+    const cursor = Number(new URL('http://test' + url).searchParams.get('sinceSequence') || '0');
+    const startSeq = cursor + 1;
+    const count = cursor < 1000 ? 200 : 50;
+    const batch = Array.from({ length: count }, (_, i) => vehicleEvent(startSeq + i, 'old-' + (startSeq + i), 'info', '4G', startSeq + i));
+    return { events: batch, hasMore: cursor + count < 1050, nextSequence: startSeq + count - 1, ackThrough: 1500 };
+  });
+  const renderDetail = jest.fn();
+  const start = html.indexOf('async function fetchTimeWindowEvents(');
+  const end = html.indexOf('function exportChannelText(', start);
+  const load = vm.runInNewContext('(function(){' + html.slice(start, end) + '; return loadTimeWindow; })()', {
+    state, api, MAX_HISTORY_QUERY: 5000, isChannelType: t => t.startsWith('channel.'),
+    $: () => null, renderDetail, showToast: jest.fn(), t: key => key, URLSearchParams,
+  });
+  await load('15m', '2026-12-09T04:00:00.000Z', '2026-12-09T04:15:00.000Z');
+  expect(state.historyEvents).toHaveLength(1050);
+  expect(state.historyEvents[0].sequence).toBe(1);
+  expect(state.historyEvents[1049].sequence).toBe(1050);
+  expect(state.historyCapped).toBe(false);
+  expect(state.eventBuckets.get('channel.vehicle')).toHaveLength(1);
+  expect(renderDetail).toHaveBeenCalledTimes(1);
+  expect(api.mock.calls[0][0]).toContain('timeBasis=event');
+});
+
+test('returning to live while a history request is pending keeps the live view', async () => {
+  const state = { appId: 'app', sessionId: 'session', historyEvents: null };
+  let select = {};
+  let finish;
+  const pending = new Promise(resolve => { finish = resolve; });
+  const start = html.indexOf('async function loadTimeWindow(');
+  const end = html.indexOf('function exportChannelText(', start);
+  const renderDetail = jest.fn();
+  const load = vm.runInNewContext('(' + html.slice(start, end).trim() + ')', {
+    state, $: selector => selector === '#timeWindowSelect' ? select : null,
+    fetchTimeWindowEvents: () => pending, renderDetail,
+  });
+  const done = load('5m', '2026-12-09T04:00:00Z', '2026-12-09T04:05:00Z');
+  select = {};
+  finish({ events: [], capped: false });
+  await done;
+  expect(state.historyEvents).toBeNull();
+  expect(renderDetail).not.toHaveBeenCalled();
+});
+
+test('connected exportChannelText paginates full day from Hub beyond 1,000 events, oldest first', async () => {
+  const dayTs = new Date(2026, 11, 9, 12, 0, 0).getTime();
+  const state = {
+    appId: 'app', sessionId: 'session', selectedType: 'channel.vehicle',
+    selectedCategory: '', channelLevels: ['info', 'error'], disabledModules: [], search: '',
+    historyEvents: [], timeWindow: {
+      preset: 'custom', since: new Date(dayTs).toISOString(), until: new Date(dayTs + 600_000).toISOString(),
+    },
+  };
+  const api = jest.fn(async (url) => {
+    const params = new URL('http://test' + url).searchParams;
+    expect(params.get('since')).toBe(state.timeWindow.since);
+    expect(params.get('until')).toBe(state.timeWindow.until);
+    const cursor = Number(new URL('http://test' + url).searchParams.get('sinceSequence') || '0');
+    const batch = Array.from({ length: 200 }, (_, i) => {
+      const seq = cursor + i + 1;
+      return vehicleEvent(seq, '12-09 12:00:00.000 [Info] App4GLog: App->Cloud #' + seq, 'info', '4G', dayTs + seq);
+    });
+    const endSeq = cursor + 200;
+    if (cursor === 0) {
+      state.selectedType = 'network';
+      state.channelLevels = ['error'];
+      state.disabledModules = ['4G'];
+    }
+    return { events: batch, hasMore: endSeq < 1200, nextSequence: endSeq, ackThrough: 1200 };
+  });
+  const downloadChannelLogs = jest.fn();
+  const filterFns = vm.runInNewContext(
+    html.slice(html.indexOf('function windowEvents('), html.indexOf('function renderLogEntry(')) + '({ activeChannelLevels, matchesEventFilters, channelDay, eventTime })',
+    {
+      state, VEHICLE_MODULES: { '4G': 'App4GLog', BLE: 'AppBleLog', ECU: 'TFTLog' },
+      isFailed: () => false, isChannelType: t => t.startsWith('channel.'),
+      summary: e => e.data?.message || '', stringify: JSON.stringify,
+    },
+  );
+  const run = fn('exportChannelText', 'exportChannelLogs', {
+    state, api, URLSearchParams, downloadChannelLogs, showToast: jest.fn(), t: key => key,
+    $: selector => ({ value: selector === '#channelExportDay' ? '20261209' : '4G', disabled: false }),
+    isChannelType: t => t.startsWith('channel.'),
+    VEHICLE_MODULES: { '4G': 'App4GLog', BLE: 'AppBleLog', ECU: 'TFTLog' },
+    ...filterFns,
+  });
+  await run();
+  expect(api).toHaveBeenCalledTimes(6);
+  expect(api.mock.calls[0][0]).toContain('type=channel.vehicle');
+  expect(api.mock.calls[0][0]).toContain('timeBasis=event');
+  expect(downloadChannelLogs).toHaveBeenCalledTimes(1);
+  const [content, ext, type, sid, filename] = downloadChannelLogs.mock.calls[0];
+  const lines = content.split('\n');
+  expect(lines).toHaveLength(1200);
+  expect(lines[0]).toContain('#1');
+  expect(lines[1199]).toContain('#1200');
+  expect([ext, type, sid, filename]).toEqual(['txt', 'channel.vehicle', 'session', 'App4GLog_20261209.txt']);
+});
+
+test('orderedTypes pins channel.vehicle first and resolveInitialTab persists last tab per app', () => {
+  const storage = new Map();
+  const state = { eventBuckets: new Map() };
+  const helpers = vm.runInNewContext(
+    html.slice(html.indexOf('function windowEvents('), html.indexOf('function channelLevel('))
+      + '({ orderedTypes, saveTab, resolveInitialTab })',
+    {
+      state,
+      isChannelType: t => t.startsWith('channel.'),
+      isFailed: () => false,
+      channelDescriptors: () => [{ id: 'channel.extra' }, { id: 'channel.vehicle' }],
+      localStorage: {
+        getItem: key => storage.has(key) ? storage.get(key) : null,
+        setItem: (key, value) => storage.set(key, String(value)),
+      },
+    },
+  );
+  const counts = { track: 1, console: 2, network: 3, zustand: 1, 'channel.extra': 1, 'channel.vehicle': 4 };
+  expect(helpers.orderedTypes(counts)).toEqual([
+    'channel.vehicle', 'channel.extra', 'network', 'console', 'zustand', 'track',
+  ]);
+  expect(helpers.resolveInitialTab('com.lemon', counts)).toBe('channel.vehicle');
+  helpers.saveTab('com.lemon', 'network');
+  expect(helpers.resolveInitialTab('com.lemon', counts)).toBe('network');
+  helpers.saveTab('com.lemon', '');
+  expect(helpers.resolveInitialTab('com.lemon', counts)).toBe('');
+  helpers.saveTab('com.lemon', 'channel.missing');
+  expect(helpers.resolveInitialTab('com.lemon', counts)).toBe('');
+});
+
+test('findNewerDeviceSession detects only newer active sessions for the same device', () => {
+  const start = html.indexOf('function findNewerDeviceSession(');
+  const end = html.indexOf('function updateNewerSessionBanner(', start);
+  const findNewer = vm.runInNewContext('(' + html.slice(start, end).trim() + ')');
+  const current = { sessionId: 's1', deviceId: 'dev-a', startedAt: '2026-12-09T08:00:00.000Z', connectionState: 'offline' };
+  const sessions = [
+    current,
+    { sessionId: 's0', deviceId: 'dev-a', startedAt: '2026-12-09T07:00:00.000Z', connectionState: 'active' },
+    { sessionId: 's2', deviceId: 'dev-a', startedAt: '2026-12-09T08:05:00.000Z', connectionState: 'offline' },
+    { sessionId: 's3', deviceId: 'dev-b', startedAt: '2026-12-09T08:06:00.000Z', connectionState: 'active' },
+    { sessionId: 's4', deviceId: 'dev-a', startedAt: '2026-12-09T08:10:00.000Z', connectionState: 'active' },
+    { sessionId: 's5', deviceId: 'dev-a', startedAt: '2026-12-09T08:15:00.000Z', connectionState: 'active' },
+  ];
+  expect(findNewer(current, sessions)?.sessionId).toBe('s5');
+  expect(findNewer(current, [current, sessions[1], sessions[2], sessions[3]])).toBeNull();
+});
+
+test('quoted identifiers and search text round-trip as HTML attributes and JSON values', () => {
+  const esc = fn('esc', 'stringify');
+  const button = fn('filterIdButton', 'summary', { esc, t: () => 'Filter' });
+  expect(button('commandId', 'part "A&B"')).toContain('data-filter-id="part &quot;A&amp;B&quot;"');
+  const highlight = fn('highlightJson', 'api', { esc });
+  expect(highlight('{"label":"A&B"}')).toContain('<span class="json-key">&quot;label&quot;:</span>');
+  expect(highlight('{"label":"A&B"}')).toContain('<span class="json-string">&quot;A&amp;B&quot;</span>');
+});
+
+test('highlightSearch escapes HTML and wraps case-insensitive keyword hits in mark tags', () => {
+  const start = html.indexOf('function highlightSearch(');
+  const end = html.indexOf('function renderChannelEntry(', start);
+  const highlight = vm.runInNewContext('(' + html.slice(start, end).trim() + ')', {
+    esc: value => String(value).replace(/</g, '&lt;').replace(/>/g, '&gt;'),
+    state: { search: '' },
+  });
+  expect(highlight('<POST /lock>', '')).toBe('&lt;POST /lock&gt;');
+  expect(highlight('<POST /lock?id=1>', 'lock')).toBe('&lt;POST /<mark class="search-hit">lock</mark>?id=1&gt;');
+  expect(highlight('price [10.5]', '[10.5]')).toBe('price <mark class="search-hit">[10.5]</mark>');
+});
+
+test('failedCountsByType tallies ordinary failures per tab and totals them for All', () => {
+  const events = [
+    { sequence: 1, type: 'network', data: { response: { status: 500 } } },
+    { sequence: 2, type: 'network', data: { response: { status: 200 } } },
+    { sequence: 3, type: 'console', severity: 'error', data: { message: 'boom' } },
+    { sequence: 4, type: 'channel.vehicle', severity: 'error', data: { category: '4G', level: 'error' } },
+  ];
+  const state = { eventBuckets: buckets(events) };
+  const isFailed = fn('isFailed', 'networkStatusLabel', {
+    isRecord: value => value !== null && typeof value === 'object' && !Array.isArray(value),
+    isChannelType: t => t.startsWith('channel.'),
+  });
+  const failedCounts = vm.runInNewContext(
+    html.slice(html.indexOf('function windowEvents('), html.indexOf('const ORDINARY_TAB_ORDER')) + 'failedCountsByType',
+    { state, isFailed, isChannelType: t => t.startsWith('channel.') },
+  );
+  expect(failedCounts()).toEqual(expect.objectContaining({ '': 2, network: 1, console: 1 }));
+  expect(failedCounts()['channel.vehicle']).toBeUndefined();
+});
+
+test('renderZustandData highlights changed state fields with before and after values', () => {
+  const renderers = html.slice(html.indexOf('function stringify('), html.indexOf('function showToast('));
+  const { findStateChanges, renderZustandData } = vm.runInNewContext(
+    renderers + '({ findStateChanges, renderZustandData })',
+    {
+      state: { search: '' },
+      highlightSearch: String,
+      esc: value => String(value ?? '').replace(/</g, '&lt;'),
+      t: (key, params) => params?.count != null ? `${key}:${params.count}` : key,
+      copyButton: () => '',
+      filterIdButton: () => '',
+    },
+  );
+  const prevState = { locked: true, battery: 80, phase: 'idle' };
+  const nextState = { locked: false, battery: 80, phase: 'ready' };
+  expect(findStateChanges(prevState, nextState)).toEqual(['locked', 'phase']);
+  const markup = renderZustandData({ storeName: 'vehicle', action: 'unlock', prevState, nextState });
+  expect(markup).toContain('web.changedFields:2');
+  expect(markup).toContain('state-diff-table');
+  expect(markup).toContain('locked');
+  expect(markup).toContain('phase');
+  expect(markup).not.toContain('state-diff-key">battery');
+  const unchanged = renderZustandData({ storeName: 'vehicle', action: 'noop', prevState, nextState: { ...prevState } });
+  expect(unchanged).not.toContain('state-diff-table');
+});
+
+test('saveSessionNote patches the Hub session and updates both session list and detail state', async () => {
+  const state = {
+    appId: 'com.lemon',
+    sessionId: 's1',
+    session: { sessionId: 's1', note: null },
+    sessions: [{ sessionId: 's1', note: null }, { sessionId: 's2', note: null }],
+  };
+  const api = jest.fn(async (_url, options) => ({
+    ok: true, sessionId: 's1', note: options.body.note ? options.body.note.trim() : null,
+  }));
+  const detailBtn = { textContent: '', classList: { toggle: jest.fn() } };
+  const closeNoteEditor = jest.fn();
+  const showToast = jest.fn();
+  const renderList = jest.fn();
+  const start = html.indexOf('function updateDetailNoteButton(');
+  const end = html.indexOf("  $('#noteInput')?.addEventListener", start);
+  const { saveSessionNote } = vm.runInNewContext(
+    '(function(){' + html.slice(start, end) + '; return { saveSessionNote }; })()',
+    {
+      state, api, showToast, renderList,
+      t: key => key,
+      $: selector => selector === '#detailNoteBtn' ? detailBtn : null,
+      deviceLabel: () => 'iPhone 16',
+    },
+  );
+  await saveSessionNote('s1', '地库 · 蓝牙开坐桶超时');
+  expect(api).toHaveBeenCalledWith('/api/v1/apps/com.lemon/sessions/s1', {
+    method: 'PATCH', body: { note: '地库 · 蓝牙开坐桶超时' },
+  });
+  expect(state.session.note).toBe('地库 · 蓝牙开坐桶超时');
+  expect(state.sessions[0].note).toBe('地库 · 蓝牙开坐桶超时');
+  expect(detailBtn.textContent).toBe('✎ 地库 · 蓝牙开坐桶超时');
+  expect(showToast).toHaveBeenCalledWith('web.noteSaved');
+  expect(closeNoteEditor).not.toHaveBeenCalled();
+
+  state.sessionId = null;
+  state.session = null;
+  await saveSessionNote('s1', null);
+  expect(state.sessions[0].note).toBeNull();
+  expect(renderList).toHaveBeenCalledTimes(1);
+  expect(showToast).toHaveBeenCalledWith('web.noteCleared');
+});
+
+test('filterSessions filters by note, model, IP, notedOnly, and onlineOnly', () => {
+  const start = html.indexOf('function filterSessions(');
+  const end = html.indexOf('function refreshSessionList(', start);
+  const filterSessions = vm.runInNewContext('(' + html.slice(start, end).trim() + ')', {
+    state: { sessionFilter: { search: '', notedOnly: false, onlineOnly: false } },
+    shortSessionId,
+    deviceLabel: s => [s.device?.platform, s.device?.model].filter(Boolean).join(' '),
+  });
+  const sessions = [
+    { sessionId: 'sess-alpha-9f2a', connectionState: 'active', lastSeenAt: '2026-12-09T08:00:00Z', device: { platform: 'ios', model: 'iPhone 16' }, sourceIp: '172.16.55.12', note: '地库 · 蓝牙开坐桶超时' },
+    { sessionId: 'sess-beta-3c1b', connectionState: 'stale', lastSeenAt: '2026-12-09T08:10:00Z', device: { platform: 'android', model: 'Xiaomi 14' }, sourceIp: '172.16.55.28', note: '4G 锁车延迟' },
+    { sessionId: 'sess-gamma-7d4e', connectionState: 'stale', lastSeenAt: '2026-12-09T08:20:00Z', device: { platform: 'ios', model: 'iPhone 15' }, sourceIp: '172.16.55.30', note: null },
+  ];
+  expect(filterSessions(sessions, { search: '', notedOnly: false, onlineOnly: false }).map(s => s.sessionId)).toEqual(['sess-alpha-9f2a', 'sess-gamma-7d4e', 'sess-beta-3c1b']);
+  expect(filterSessions(sessions, { search: '开坐桶', notedOnly: false, onlineOnly: false }).map(s => s.sessionId)).toEqual(['sess-alpha-9f2a']);
+  expect(filterSessions(sessions, { search: '#9f2a', notedOnly: false, onlineOnly: false }).map(s => s.sessionId)).toEqual(['sess-alpha-9f2a']);
+  expect(filterSessions(sessions, { search: '', notedOnly: true, onlineOnly: false }).map(s => s.sessionId)).toEqual(['sess-alpha-9f2a', 'sess-beta-3c1b']);
+  expect(filterSessions(sessions, { search: '', notedOnly: false, onlineOnly: true }).map(s => s.sessionId)).toEqual(['sess-alpha-9f2a']);
+  expect(filterSessions(sessions, { search: '55.28', notedOnly: true, onlineOnly: false }).map(s => s.sessionId)).toEqual(['sess-beta-3c1b']);
+});
+
+test('refreshSessionList renders 4-char short session ID on device cards with full ID title', () => {
+  const mount = { innerHTML: '', querySelectorAll: () => [] };
+  const state = {
+    sessions: [
+      { sessionId: 'sess-alpha-9f2a', connectionState: 'active', lastSeenAt: '2026-12-09T08:00:00Z', ackThrough: 12, device: { platform: 'ios', model: 'iPhone 16' }, note: null },
+    ],
+    sessionFilter: { search: '9f2a', notedOnly: false, onlineOnly: false },
+  };
+  const esc = value => String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const shortStart = html.indexOf('function shortSessionId(');
+  const shortEnd = html.indexOf('function formatUrlParts(', shortStart);
+  const hlStart = html.indexOf('function highlightSearch(');
+  const hlEnd = html.indexOf('function renderChannelEntry(', hlStart);
+  const listStart = html.indexOf('function filterSessions(');
+  const listEnd = html.indexOf('function renderList(', listStart);
+  const { refreshSessionList } = vm.runInNewContext(
+    '(function(){' + html.slice(shortStart, shortEnd) + '\n' + html.slice(hlStart, hlEnd) + '\n' + html.slice(listStart, listEnd) + '; return { refreshSessionList }; })()',
+    {
+      state, esc,
+      $: selector => selector === '#deviceGridMount' ? mount : null,
+      deviceLabel: s => s.device?.model || '',
+      sessionStatus: () => ({ label: 'Online', cls: 'live' }),
+      formatAge: () => '1m ago',
+      formatTime: () => '08:00',
+      t: (key, params) => params?.count != null ? `${params.count} logs` : key,
+      openSession: jest.fn(),
+      openNoteEditor: jest.fn(),
+    },
+  );
+  refreshSessionList();
+  expect(mount.innerHTML).toContain('class="device-sid" title="sess-alpha-9f2a"');
+  expect(mount.innerHTML).toContain('#<mark class="search-hit">9f2a</mark>');
+});
+
+test('search hit navigation steps across marks, auto-expands collapsed details, and toggles expand-all', () => {
+  const detailsA = { tagName: 'DETAILS', open: false };
+  const detailsB = { tagName: 'DETAILS', open: false };
+  const makeMark = details => {
+    const classes = new Set();
+    return {
+      classList: { toggle: (name, force) => force ? classes.add(name) : classes.delete(name), contains: name => classes.has(name) },
+      closest: selector => selector === 'details' ? details : null,
+      scrollIntoView: jest.fn(),
+    };
+  };
+  const mark1 = makeMark(detailsA);
+  const mark2 = makeMark(detailsB);
+  const state = { search: 'lock', activeHitIndex: -1 };
+  const nav = { hidden: true };
+  const count = { textContent: '' };
+  const prev = { disabled: true };
+  const next = { disabled: true };
+  const expandBtn = { hidden: true, textContent: '', classList: { toggle: jest.fn() } };
+  const mount = { querySelectorAll: () => [mark1, mark2] };
+  const start = html.indexOf('function collectSearchHits(');
+  const end = html.indexOf('function updateDetailNoteButton(', start);
+  const helpers = vm.runInNewContext(
+    '(function(){' + html.slice(start, end) + '; return { updateSearchNav, stepSearchHit, toggleExpandSearchHits }; })()',
+    {
+      state, t: key => key,
+      $: selector => ({ '#logMount': mount, '#searchNav': nav, '#searchHitCount': count, '#prevHitBtn': prev, '#nextHitBtn': next, '#expandHitsBtn': expandBtn }[selector] || null),
+    },
+  );
+  helpers.updateSearchNav();
+  expect(nav.hidden).toBe(false);
+  expect(count.textContent).toBe('0 / 2');
+
+  helpers.stepSearchHit(1);
+  expect(state.activeHitIndex).toBe(0);
+  expect(detailsA.open).toBe(true);
+  expect(mark1.classList.contains('active')).toBe(true);
+  expect(count.textContent).toBe('1 / 2');
+
+  helpers.stepSearchHit(1);
+  expect(state.activeHitIndex).toBe(1);
+  expect(detailsB.open).toBe(true);
+  expect(mark2.classList.contains('active')).toBe(true);
+  expect(count.textContent).toBe('2 / 2');
+
+  helpers.toggleExpandSearchHits();
+  expect(detailsA.open).toBe(false);
+  expect(detailsB.open).toBe(false);
+  helpers.toggleExpandSearchHits();
+  expect(detailsA.open).toBe(true);
+  expect(detailsB.open).toBe(true);
 });

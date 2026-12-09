@@ -366,4 +366,54 @@ describe('diagnostic Hub HTTP context and pagination', () => {
     expect(mapped.message).not.toContain('secret-body');
     expect(mapped).not.toHaveProperty('raw');
   });
+
+  it('updates, persists across restart, validates, and clears session notes via PATCH', async () => {
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'debug-toolkit-note-'));
+    const sid = '123e4567-e89b-42d3-a456-426614179901';
+    const device = { platform: 'ios', osVersion: '18.2', model: 'iPhone 16', nativeApplicationId: appId };
+    let server = createHubServer({ dataDir, bindAddress: '127.0.0.1', port: 0 });
+    try {
+      let port = (await server.start()).address.port;
+      const opened = await request(port, 'POST', `/api/v1/apps/${appId}/sessions`, {
+        protocolVersion: 1, canonicalVersion: 1, sessionId: sid, startedAt: Date.now(), clientAckThrough: 0, device,
+      });
+      expect(opened.status).toBe(201);
+
+      const saved = await request(port, 'PATCH', `/api/v1/apps/${appId}/sessions/${sid}`, {
+        note: '  地库 ·\n蓝牙开坐桶超时  ',
+      });
+      expect(saved.status).toBe(200);
+      expect(saved.body).toEqual({ ok: true, sessionId: sid, note: '地库 · 蓝牙开坐桶超时' });
+
+      const tooLong = await request(port, 'PATCH', `/api/v1/apps/${appId}/sessions/${sid}`, {
+        note: 'x'.repeat(121),
+      });
+      expect(tooLong.status).toBe(400);
+      expect(tooLong.body.error.code).toBe('INVALID_ARGUMENT');
+
+      const missing = await request(port, 'PATCH', `/api/v1/apps/${appId}/sessions/123e4567-e89b-42d3-a456-426614179999`, {
+        note: 'missing',
+      });
+      expect(missing.status).toBe(404);
+      expect(missing.body.error.code).toBe('NO_SESSION');
+
+      await server.stop();
+      server = createHubServer({ dataDir, bindAddress: '127.0.0.1', port: 0 });
+      port = (await server.start()).address.port;
+
+      const listed = await request(port, 'GET', `/api/v1/apps/${appId}/sessions`);
+      expect(listed.status).toBe(200);
+      expect(listed.body.sessions[0].note).toBe('地库 · 蓝牙开坐桶超时');
+
+      const cleared = await request(port, 'PATCH', `/api/v1/apps/${appId}/sessions/${sid}`, { note: '   ' });
+      expect(cleared.status).toBe(200);
+      expect(cleared.body).toEqual({ ok: true, sessionId: sid, note: null });
+
+      const afterClear = await request(port, 'GET', `/api/v1/apps/${appId}/sessions`);
+      expect(afterClear.body.sessions[0].note).toBeNull();
+    } finally {
+      await server.stop();
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
 });

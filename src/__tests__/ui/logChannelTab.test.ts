@@ -77,9 +77,11 @@ test('explicit levels take precedence over detail', () => {
     { ...entries[0]!, id: 'warn', level: 'warn' },
     { ...entries[0]!, id: 'fatal', level: 'fatal' },
   ] satisfies LogChannelEntry[];
-  expect(selectChannelLogs(levels).map((e) => e.id)).toEqual(['2', 'info']);
+  expect(selectChannelLogs(levels).map((e) => e.id)).toEqual(['2', 'info', 'warn', 'fatal']);
+  expect(selectChannelLogs(levels, 'info').map((e) => e.id)).toEqual(['2', 'info']);
   expect(selectChannelLogs(levels, 'debug')).toEqual(levels);
-  expect(selectChannelLogs(levels, 'error').map((e) => e.id)).toEqual(['fatal']);
+  expect(selectChannelLogs(levels, 'error').map((e) => e.id)).toEqual(['warn', 'fatal']);
+  expect(selectChannelLogs(levels, ['debug']).map((e) => e.id)).toEqual(['1', 'trace']);
 });
 
 const channel: DebugFeature<LogChannelEntry[]> = {
@@ -141,20 +143,29 @@ test('vehicle Info only shows wire records, Error is exact, and Debug folds adja
   expect(channelRows(logs, false, true)).toHaveLength(6);
 });
 
-test('vehicle toolbar contains only level and module filters, plus Fold in Debug', () => {
+test('vehicle toolbar defaults to Info + Error selected and shows Fold when Debug is enabled', () => {
   const error = { ...entries[1]!, level: 'error' as const, category: 'BLE' };
   const feature = { ...channel, name: 'channel.vehicle' };
-  const filterLabels = (level: string) => {
+  const renderControls = (levels?: readonly string[]) => {
     let slot = 0;
-    jest.mocked(useState).mockImplementation((initial?: unknown) => [slot++ === 0 ? level : initial, jest.fn()]);
+    jest.mocked(useState).mockImplementation((initial?: unknown) => [slot++ === 0 && levels ? levels : initial, jest.fn()]);
     const controls = descendants(LogChannelTab({ snapshot: [error], feature }));
     expect(controls.some(node => node.type === CopyButton || node.type === 'TextInput')).toBe(false);
     expect(controls.some(node => node.type === 'ScrollView')).toBe(false);
-    return controls.filter(node => node.type === 'TouchableOpacity')
-      .flatMap(node => descendants(node.props.children as ReactNode).map(child => child.props.children));
+    return controls.filter(node => node.type === 'TouchableOpacity');
   };
-  expect(filterLabels('info')).toEqual(['Info', 'Error (1)', 'Debug', 'ALL', '4G', 'BLE', 'ECU']);
-  expect(filterLabels('debug')).toEqual(['Info', 'Error (1)', 'Debug', 'Fold ×N', 'ALL', '4G', 'BLE', 'ECU']);
+  const labelsOf = (buttons: ReturnType<typeof renderControls>) =>
+    buttons.flatMap(node => descendants(node.props.children as ReactNode).map(child => child.props.children));
+
+  const defaultButtons = renderControls();
+  expect(labelsOf(defaultButtons)).toEqual(['All', 'Info', 'Error (1)', 'Debug', 'ALL', '4G', 'BLE', 'ECU']);
+  expect(defaultButtons.slice(0, 4).map(node => (node.props.accessibilityState as { selected?: boolean })?.selected))
+    .toEqual([false, true, true, false]);
+
+  const debugButtons = renderControls(['info', 'error', 'debug']);
+  expect(labelsOf(debugButtons)).toEqual(['All', 'Info', 'Error (1)', 'Debug', 'Fold ×N', 'ALL', '4G', 'BLE', 'ECU']);
+  expect(debugButtons.slice(0, 4).map(node => (node.props.accessibilityState as { selected?: boolean })?.selected))
+    .toEqual([true, true, true, true]);
 });
 
 const httpMessage = [
