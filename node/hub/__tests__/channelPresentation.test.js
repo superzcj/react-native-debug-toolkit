@@ -12,7 +12,7 @@ function fn(name, end, context = {}) {
   if (start < 0) {throw Error(`missing ${name}`);}
   return vm.runInNewContext(
     '(' +
-      html.slice(start, html.indexOf(`function ${end}(`, start)).replace(/\s*async\s*$/, '').trim() +
+      html.slice(html.slice(start - 6, start) === 'async ' ? start - 6 : start, html.indexOf(`function ${end}(`, start)).replace(/\s*async\s*$/, '').trim() +
       ')',
     context,
   );
@@ -289,6 +289,7 @@ test('collapsed channel rows defer raw markup and Copy until opened', () => {
   const end = html.indexOf('function renderLogEntry(', start);
   const render = vm.runInNewContext(html.slice(start, end) + 'renderChannelEntry', {
     esc: value => String(value).replace(/</g, '&lt;'), t: key => key,
+    highlightSearch: value => String(value).replace(/</g, '&lt;'), eventIdentifiers: () => ({}),
   });
   const output = render({
     type: 'channel.vehicle', sequence: 7, timestamp: new Date(2026, 11, 9, 12, 1, 2, 3).getTime(),
@@ -303,7 +304,7 @@ test('collapsed channel rows defer raw markup and Copy until opened', () => {
   const details = { open: false, insertAdjacentHTML, querySelector: () => null,
     addEventListener(_type, callback) { this.toggle = callback; } };
   const bind = fn('bindLogEntry', 'updateLiveUpdateButton', {
-    windowEvents: () => [item], t: key => key, esc: text => String(text).replace(/</g, '&lt;'),
+    windowEvents: () => [item], highlightSearch: value => String(value).replace(/</g, '&lt;'), t: key => key, esc: text => String(text).replace(/</g, '&lt;'),
   });
   bind({ id: 'entry-7', querySelector: name => name === '.channel-details' ? details : null, addEventListener() {} });
   details.toggle();
@@ -459,7 +460,7 @@ test('opening a session requests independent descending channel tails and an ord
   const end = html.indexOf('function updateLiveButton(', start);
   const stream = jest.fn();
   const open = vm.runInNewContext('(' + html.slice(start, end).trim() + ')', {
-    state, api, app: { innerHTML: '' }, closeStream() {}, stopListPolling() {}, writeHash() {},
+    state, api, app: { innerHTML: '' }, closeStream() {}, stopListPolling() {}, cancelLogRequest() {}, writeHash() {},
     channelDescriptors: () => channels,
     retainEvent(event) { state.eventBuckets.set(event.type, [event]); },
     esc: String, t: (key) => key, renderDetail() {}, startStream: stream,
@@ -611,7 +612,7 @@ test('export keeps declared channels and the first page watermark after switchin
   expect(JSON.parse(await new Blob(parts).text())).toMatchObject({ throughSequence: 20, events });
 });
 
-test('filtered text exports original channel bodies across pages, oldest first', () => {
+test('filtered text exports original channel bodies across pages, oldest first', async () => {
   const events = [
     { sequence: 3, timestamp: 1, type: 'channel.ble', data: { message: 'second' } },
     { sequence: 1, timestamp: 2, type: 'channel.ble', data: { message: 'last', summary: 'different' } },
@@ -625,9 +626,9 @@ test('filtered text exports original channel bodies across pages, oldest first',
     state,
     filteredEvents: filterEvents({ state }),
     isChannelType: (type) => type.startsWith('channel.'),
-    downloadChannelLogs,
+    downloadChannelLogs, Blob, TXT_MAX_BYTES: 8 * 1024 * 1024,
   });
-  run();
+  await run();
   expect(downloadChannelLogs).toHaveBeenCalledWith('first\nline two\nsecond\nlast', 'txt', '', 'session', undefined);
 });
 
@@ -730,24 +731,133 @@ test('aligned fold starts at the earlier timestamp and keeps different channels 
   expect(view.rows).toHaveLength(6);
 });
 
-test.each([['4G', 'AppLog'], ['BLE', 'AppBleLog'], ['ECU', 'TFTLog'], ['', 'All']])('exports %s as the selected daily PPT text', (module, name) => {
-  const day = '20261209';
-  const event = {
-    sequence: 1, type: 'channel.vehicle', timestamp: new Date(2026, 11, 9, 12).getTime(),
-    data: { message: 'full\nPPT text' },
-  };
+function historyFunctions(context) {
+  const start = html.indexOf('function sessionPath(');
+  const end = html.indexOf('async function exportChannelLogs(', start);
+  return vm.runInNewContext(html.slice(start, end) +
+    '({ presetWindow, loadHistory, exportChannelText, cancelLogRequest, queryEventPages })',
+  { AbortController, URLSearchParams, TextEncoder, HISTORY_LIMIT: 5000, TXT_MAX_BYTES: 8 * 1024 * 1024, ...context });
+}
+
+test.each([['4G', 'AppLog'], ['BLE', 'AppBleLog'], ['ECU', 'TFTLog'], ['', 'All']])('exports %s as the selected daily PPT text', async (module, name) => {
+  const day = '2026-12-09';
+  const timestamp = new Date(2026, 11, 9, 12).getTime();
+  const events = [
+    { sequence: 2, timestamp, data: { message: 'last', category: module } },
+    { sequence: 1, timestamp, data: { message: 'first\nline two', category: module } },
+  ];
+  if (module) {events.push({ sequence: 3, timestamp, data: { message: 'different', category: 'other' } });}
   const downloadChannelLogs = jest.fn();
-  const filteredEvents = jest.fn(() => [event, { ...event, timestamp: event.timestamp - 86400000 }]);
-  const run = fn('exportChannelText', 'exportChannelLogs', {
-    state: { selectedType: 'channel.vehicle', sessionId: 'session' },
+  const api = jest.fn(async () => ({ ackThrough: 3, hasMore: false, events }));
+  const { exportChannelText } = historyFunctions({
+    state: { appId: 'app', selectedType: 'channel.vehicle', sessionId: 'session', search: '' },
     $: selector => ({ value: selector === '#channelExportDay' ? day : module }),
-    isChannelType: type => type.startsWith('channel.'),
-    channelDay: value => value === event.timestamp ? day : '20261208',
-    eventTime: row => row.timestamp,
+    api, downloadChannelLogs, eventTime: row => row.timestamp,
+    channelCategory: data => data.category, channelLevel: () => 'info', matchesChannelLevel: () => true,
     VEHICLE_MODULES: { '4G': 'AppLog', BLE: 'AppBleLog', ECU: 'TFTLog' },
-    filteredEvents, downloadChannelLogs,
   });
-  run();
-  expect(filteredEvents).toHaveBeenCalledWith(module);
-  expect(downloadChannelLogs).toHaveBeenCalledWith('full\nPPT text', 'txt', 'channel.vehicle', 'session', name + '_20261209.txt');
+  await exportChannelText();
+  expect(api.mock.calls[0][0]).toContain('type=channel.vehicle');
+  expect(downloadChannelLogs).toHaveBeenCalledWith('first\nline two\nlast', 'txt', 'channel.vehicle', 'session', name + '_20261209.txt');
+});
+
+test('history shortcuts set an exact duration and the next request reuses even a zero ACK', async () => {
+  const api = jest.fn().mockResolvedValueOnce({ ackThrough: 0, events: [], hasMore: true, nextSequence: 1 })
+    .mockResolvedValueOnce({ ackThrough: 200, events: [], hasMore: false });
+  const { presetWindow, queryEventPages } = historyFunctions({ api });
+  expect(['5m', '15m', '1h', '24h'].map(key => presetWindow(key, 86400000).since)).toEqual([86100000, 85500000, 82800000, 0]);
+  const query = new URLSearchParams({ type: 'channel.vehicle' });
+  for await (const page of queryEventPages('/test', query, new AbortController().signal)) {expect(page.events).toEqual([]);}
+  expect(new URL('http://test' + api.mock.calls[0][0]).searchParams.has('through')).toBe(false);
+  expect(new URL('http://test' + api.mock.calls[1][0]).searchParams.get('through')).toBe('0');
+});
+
+test('history reads one channel, retains its snapshot and leaves incoming SSE in the live bucket', async () => {
+  const view = liveChannel([channelEvent(1, 'RX')]);
+  const { state } = view;
+  const historic = channelEvent(4, 'TX');
+  const api = jest.fn().mockResolvedValueOnce({ ackThrough: 10, events: [historic], hasMore: true, nextSequence: 4 })
+    .mockResolvedValueOnce({ ackThrough: 99, events: [channelEvent(5, 'TX')], hasMore: false });
+  const renderDetail = jest.fn();
+  const { loadHistory } = historyFunctions({ state, api, HISTORY_LIMIT: 1, $: () => ({}), renderDetail, t: String, typeLabel: String });
+  await loadHistory(10, 100);
+  expect(api).toHaveBeenCalledTimes(1);
+  expect(api.mock.calls[0][0]).toContain('type=channel.ble');
+  expect(state.history).toMatchObject({ through: 10, events: [historic], capped: true });
+  view.appendLiveEvent(channelEvent(11, 'RX'));
+  expect(state.maxSequence).toBe(11);
+  expect(state.pendingLiveUpdates).toBe(0);
+  expect(state.eventBuckets.get('channel.ble').map(row => row.sequence)).toEqual([1, 11]);
+  view.refreshLogList();
+  expect(view.rows.map(row => row.id)).toEqual(['entry-4']);
+});
+
+test('cancelling a history request ignores a late response', async () => {
+  let send;
+  const api = jest.fn(() => new Promise(resolve => { send = resolve; }));
+  const state = { appId: 'app', sessionId: 'a', selectedType: 'channel.vehicle' };
+  const renderDetail = jest.fn();
+  const { loadHistory, cancelLogRequest } = historyFunctions({ state, api, renderDetail, $: () => ({}), t: String });
+  const reading = loadHistory(10, 100);
+  cancelLogRequest();
+  state.sessionId = 'b';
+  send({ ackThrough: 9, events: [channelEvent(3, 'RX')] });
+  await reading;
+  expect(api.mock.calls[0][1].signal.aborted).toBe(true);
+  expect(state.history).toBeUndefined();
+  expect(renderDetail).not.toHaveBeenCalled();
+});
+
+test.each(['abort', 'disjoint', 'oversize'])('vehicle TXT never downloads a partial file for %s', async reason => {
+  const state = { appId: 'app', sessionId: 'session', selectedType: 'channel.vehicle', search: '' };
+  if (reason === 'disjoint') {state.history = { since: 1, until: 2, through: 0 };}
+  const api = jest.fn(async () => {
+    if (reason === 'abort') {state.logRequest.abort();}
+    return { ackThrough: 1, events: [{ timestamp: 1, sequence: 1, data: { category: 'BLE', message: '三' } }] };
+  });
+  const downloadChannelLogs = jest.fn(), showToast = jest.fn();
+  const { exportChannelText } = historyFunctions({
+    state, api, TXT_MAX_BYTES: 2, downloadChannelLogs, showToast, t: String,
+    $: selector => ({ value: selector === '#channelExportDay' ? '2026-12-09' : 'BLE' }),
+    channelCategory: data => data.category, channelLevel: () => 'info', matchesChannelLevel: () => true,
+  });
+  await exportChannelText();
+  expect(downloadChannelLogs).not.toHaveBeenCalled();
+  if (reason === 'disjoint') {expect(api).not.toHaveBeenCalled();}
+  if (reason === 'oversize') {expect(showToast).toHaveBeenCalledWith('web.exportLimit');}
+  if (reason === 'abort') {expect(showToast).not.toHaveBeenCalled();}
+});
+
+test('exact ID uses the same field as Copy across vehicle and network, and failed count uses the same rows', () => {
+  const events = [
+    { sequence: 1, timestamp: 1, type: 'channel.vehicle', severity: 'error', data: { data: { correlationId: 'ABC' } } },
+    { sequence: 2, timestamp: 2, type: 'network', data: { request: { headers: { 'X-Correlation-Id': 'ABC' } }, response: { status: 400 } } },
+    { sequence: 3, timestamp: 3, type: 'network', data: { request: { headers: { 'X-Correlation-Id': 'ABC-2' } }, response: { status: 200 } } },
+  ];
+  const view = liveChannel(events, '');
+  const { state } = view;
+  state.idFilter = { kind: 'correlationId', value: 'ABC' };
+  view.refreshLogList();
+  expect(view.rows.map(row => row.id)).toEqual(['entry-2', 'entry-1']);
+  expect(view.markup).toContain('data-filter-id="correlationId"');
+  const start = html.indexOf('function eventIdentifiers(');
+  const end = html.indexOf('function copyButton(', start);
+  const copy = vm.runInNewContext(html.slice(start, end) + 'copyPayload', { isRecord: value => value && typeof value === 'object' });
+  expect(copy(events[0], 'correlationId')).toBe('ABC');
+  expect(copy(events[1], 'correlationId')).toBe('ABC');
+  state.idFilter = null;
+  state.failedOnly = true;
+  view.refreshLogList();
+  expect(view.rows.map(row => row.id)).toEqual(['entry-2', 'entry-1']);
+});
+
+test('device search combines note and ID matching with the online filter', () => {
+  const filter = fn('filterSessions', 'renderDeviceCards', { deviceLabel: session => session.device });
+  const sessions = [
+    { device: 'Tablet', sessionId: 'first-001', note: 'BLE timeout', connectionState: 'active' },
+    { device: 'Phone', sessionId: 'second-002', note: 'ble offline', connectionState: 'stale' },
+  ];
+  expect(filter(sessions, 'BLE', true)).toEqual([sessions[0]]);
+  expect(filter(sessions, '002', false)).toEqual([sessions[1]]);
+  expect(filter(sessions, 'phone', true)).toEqual([]);
 });

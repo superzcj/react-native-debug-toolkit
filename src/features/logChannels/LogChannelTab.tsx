@@ -30,7 +30,7 @@ import type { ChannelLevel } from './presentation';
 import { t } from '../../i18n';
 
 export function LogChannelTab({ snapshot, feature }: DebugFeatureRenderProps<LogChannelEntry[]>) {
-  const [level, setLevel] = useState<ChannelLevel>('info');
+  const [level, setLevel] = useState<ChannelLevel>('info-error');
   const [category, setCategory] = useState<string | null>(null);
   const [fold, setFold] = useState(true);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());

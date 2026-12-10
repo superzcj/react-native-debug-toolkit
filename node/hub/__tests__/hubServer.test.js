@@ -15,9 +15,9 @@ const packageVersion = require('../../../package.json').version;
 const appId = 'com.example.audit';
 const sessionId = '123e4567-e89b-42d3-a456-426614174000';
 
-function request(port, method, pathname, body) {
+function request(port, method, pathname, body, headers = {}) {
   return new Promise((resolve, reject) => {
-    const req = http.request({ host: '127.0.0.1', port, method, path: pathname, headers: body ? { 'content-type': 'application/json' } : undefined }, (res) => {
+    const req = http.request({ host: '127.0.0.1', port, method, path: pathname, headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...headers } }, (res) => {
       let raw = '';
       res.on('data', chunk => { raw += chunk; });
       res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: raw ? JSON.parse(raw) : null }));
@@ -338,6 +338,15 @@ describe('diagnostic Hub HTTP context and pagination', () => {
         expect(opened.status).toBe(201);
       }
 
+      const sessionsPath = `/api/v1/apps/${appId}/sessions`;
+      const firstPage = (await request(port, 'GET', sessionsPath)).body.sessions;
+      const firstId = '123e4567-e89b-42d3-a456-426614174001';
+      const retained = (await request(port, 'GET', sessionsPath + '?order=sessionId')).body.sessions;
+      const directId = retained.find(item => !firstPage.some(visible => visible.sessionId === item.sessionId))?.sessionId || firstId;
+      expect(firstPage).toHaveLength(50);
+      expect(firstPage.some(item => item.sessionId === directId)).toBe(false);
+      expect((await request(port, 'GET', sessionsPath + '/' + directId)).body.session)
+        .toMatchObject({ sessionId: directId, note: null });
       const { listAllSessions } = require('../src/cli/httpClient');
       const all = await listAllSessions(`http://127.0.0.1:${port}`, appId);
       expect(all.sessions).toHaveLength(55);
@@ -384,6 +393,30 @@ describe('Hub transport and storage backpressure', () => {
 
   const open = () => request(port, 'POST', sessionsPath, openBody);
   const append = (firstSequence, events) => request(port, 'POST', eventsPath, { firstSequence, events });
+
+  it('limits note writes and keeps archived storage accounting current after close', async () => {
+    expect((await open()).status).toBe(201);
+    const pathname = sessionsPath + '/' + sessionId;
+    const preflight = await request(port, 'OPTIONS', pathname);
+    expect(preflight.headers['access-control-allow-methods']).not.toContain('PATCH');
+    expect((await request(port, 'PATCH', pathname, { note: 'x' }, { 'sec-fetch-site': 'cross-site' })).status).toBe(403);
+    expect((await request(port, 'PATCH', pathname, {})).status).toBe(400);
+    expect((await request(port, 'PATCH', pathname, { note: '字'.repeat(121) })).status).toBe(400);
+    expect((await request(port, 'PATCH', pathname, { note: ' '.repeat(2050) })).status).toBe(413);
+
+    const store = hubServer.hub.getSession(sessionId);
+    store.archive();
+    const response = await request(port, 'PATCH', pathname, { note: '  BLE   timeout  ' });
+    expect(response.status).toBe(200);
+    expect(response.headers).not.toHaveProperty('access-control-allow-origin');
+    expect(response.body.note).toBe('BLE timeout');
+    expect(store._db).toBeNull();
+    expect(hubServer.hub.getStorageUsage()).toBe(store.getTotalBytes());
+    expect((await request(port, 'GET', pathname)).body.session.note).toBe('BLE timeout');
+    hubServer.hub._storageBytes = MAX_STORAGE_BYTES;
+    expect((await request(port, 'PATCH', pathname, { note: null })).body.note).toBeNull();
+    expect((await request(port, 'GET', pathname)).body.session.note).toBeNull();
+  });
 
   it('delivers 413 with Connection: close to the HTTP client', async () => {
     expect((await open()).status).toBe(201);

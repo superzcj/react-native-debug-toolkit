@@ -71,7 +71,14 @@ function createHubServer(options = {}) {
       }
 
       if (!action) {
-        // GET session info could go here
+        if (method === 'GET') return routes.handleSessionDetails(req, res, hub, appId, sessionId);
+        if (method === 'PATCH') {
+          res.removeHeader('Access-Control-Allow-Origin');
+          if (req.headers['sec-fetch-site'] === 'cross-site') {
+            return sendJson(res, 403, { ok: false, error: { code: 'FORBIDDEN', message: 'Cross-site note editing is not allowed' } });
+          }
+          return await routes.handleSessionDetails(req, res, hub, appId, sessionId);
+        }
         return sendJson(res, 404, { ok: false, error: { code: 'NOT_FOUND', message: 'Not found' } });
       }
 

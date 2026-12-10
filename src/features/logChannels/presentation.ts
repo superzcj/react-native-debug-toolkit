@@ -1,6 +1,6 @@
 import type { LogChannelEntry } from '../../types/logChannel';
 
-export const CHANNEL_LEVELS = [['info', 'Info'], ['error', 'Error'], ['debug', 'Debug']] as const;
+export const CHANNEL_LEVELS = [['info-error', 'Info + Error'], ['info', 'Info'], ['error', 'Error'], ['debug', 'Debug']] as const;
 export type ChannelLevel = typeof CHANNEL_LEVELS[number][0];
 export const VEHICLE_MODULES = ['4G', 'BLE', 'ECU'] as const;
 
@@ -43,10 +43,11 @@ export function selectChannelLogs(
   vehicle = false,
 ): LogChannelEntry[] {
   const selected = normalizeChannelCategory(category);
-  return entries.filter(entry =>
-    (level === 'debug' || channelLevel(entry, vehicle) === level) &&
-    (selected === null || channelCategory(entry, vehicle) === selected),
-  );
+  return entries.filter(entry => {
+    const actual = channelLevel(entry, vehicle);
+    const matches = level === 'debug' || actual === level || (level === 'info-error' && (actual === 'info' || actual === 'error'));
+    return matches && (selected === null || channelCategory(entry, vehicle) === selected);
+  });
 }
 
 const PREFIX = /^\d\d-\d\d \d\d:\d\d:\d\d\.\d\d\d \[\w+\][ \t]+(?:AppLog|AppBleLog|TFTLog|App4GLog|AppDiagLog)[:：][ \t]?/;

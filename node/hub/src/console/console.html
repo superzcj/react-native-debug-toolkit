@@ -14,7 +14,7 @@ header{display:flex;align-items:center;justify-content:space-between;padding:0 2
 .header-left,.header-right{display:flex;align-items:center;gap:12px}.pulse{width:8px;height:8px;border-radius:50%;background:var(--cyan);box-shadow:0 0 8px var(--cyan),0 0 20px rgba(0,229,255,.3);animation:pulse 2s ease-in-out infinite}.pulse.off{background:var(--red);box-shadow:0 0 8px var(--red);animation:none}@keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.5;transform:scale(.85)}}
 header h1{font-size:15px;font-weight:600;letter-spacing:-.01em}header h1 span,.header-meta{font-family:var(--font-mono);font-size:11px;color:var(--text3);font-weight:400}.header-select{width:220px;max-width:26vw}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:6px 14px;font:500 12px var(--font-sans);border:1px solid var(--border2);border-radius:var(--radius);background:var(--surface2);color:var(--text2);cursor:pointer;transition:all .15s;white-space:nowrap}.btn:hover{background:var(--surface3);color:var(--text);border-color:var(--cyan-mid)}.btn:active{transform:scale(.97)}.btn.on{background:var(--cyan-dim);color:var(--cyan);border-color:var(--cyan-mid)}
-select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:var(--radius);outline:none}select:focus,input:focus{border-color:var(--cyan)}
+select,input[type=text],input[type=search],input[type=date],input[type=datetime-local]{width:100%;padding:6px 10px;font:12px var(--font-sans);background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:var(--radius);outline:none}select:focus,input:focus{border-color:var(--cyan)}
 .container{max-width:1160px;margin:0 auto;padding:28px 24px}.empty{text-align:center;padding:80px 20px;color:var(--text3)}.empty-icon{font:40px var(--font-mono);margin-bottom:16px;opacity:.3}.empty p{font-size:14px;line-height:1.8}
 .section-title{font-size:13px;font-weight:600;color:var(--text2);text-transform:uppercase;letter-spacing:.08em;margin-bottom:16px;display:flex;align-items:center;gap:8px}.section-title::after{content:'';flex:1;height:1px;background:var(--border)}
 .device-grid{display:flex;flex-direction:column;gap:6px}.device-card{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(170px,.8fr) auto 20px;align-items:center;gap:16px;width:100%;padding:14px 18px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);color:var(--text);font-family:var(--font-sans);text-align:left;cursor:pointer;transition:all .15s}.device-card:hover{background:var(--surface2);border-color:var(--border2);transform:translateX(3px);box-shadow:0 0 0 1px var(--cyan-dim),0 4px 16px rgba(0,0,0,.3)}.device-title{font-size:13px;font-weight:600;line-height:1.45;word-break:break-word}.device-subtitle,.device-meta-line{font:11px var(--font-mono);color:var(--text2);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.device-meta-line{color:var(--text3)}.device-meta-line strong{font-family:var(--font-sans);font-weight:600;color:var(--text2);margin-right:5px}.device-tags{display:flex;gap:6px;flex-wrap:wrap}.tag,.badge{font:500 10px var(--font-mono);padding:2px 8px;border-radius:3px}.tag{background:var(--cyan-dim);color:var(--cyan);border:1px solid rgba(0,229,255,.1)}.tag-live{background:var(--green-dim);color:var(--green)}.tag-paused{background:var(--amber-dim);color:var(--amber)}.tag-offline{background:var(--surface3);color:var(--text3)}.device-arrow{color:var(--text3);font-size:16px}.device-card:hover .device-arrow{color:var(--cyan)}
@@ -59,6 +59,11 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
 .channel-error .channel-preview,.channel-error-count{color:var(--red)}
 @media(max-width:640px){.channel-aligned{min-width:650px}#logMount:has(.channel-aligned){overflow:auto}}
 
+#historyForm label { display:flex; align-items:center; gap:8px; }
+#historyForm input, #channelExportDay { width:auto; color-scheme:dark; }
+#deviceSearch, #noteInput { flex:1; width:auto; min-width:160px; }
+#sessionNote > summary { cursor:pointer; color:var(--text2); margin-bottom:8px; }
+[data-filter-id] { padding:1px 4px; margin-inline-end:8px; }
 </style>
 </head>
 <body>
@@ -111,8 +116,10 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
   const BASE = window.location.origin;
   const PAGE_SIZE = 200;
   const LIST_POLL_MS = 3000;
-  const state = { appId: '', sessions: [], sessionId: null, session: null, eventBuckets: new Map(), selectedType: '', selectedCategory: '', failedOnly: false, channelMinLevel: 'info', search: '', page: 1, stream: null, streamStatus: 'paused', streamGeneration: 0, maxSequence: 0, pendingLiveUpdates: 0, didAutoOpen: false, listPollTimer: null, sessionsLoaded: false, loadedAppId: null };
+  const state = { appId: '', sessions: [], sessionId: null, session: null, eventBuckets: new Map(), selectedType: '', selectedCategory: '', failedOnly: false, channelMinLevel: 'info-error', search: '', page: 1, stream: null, streamStatus: 'paused', streamGeneration: 0, maxSequence: 0, pendingLiveUpdates: 0, didAutoOpen: false, listPollTimer: null, sessionsLoaded: false, loadedAppId: null };
   const EVENT_WINDOW = 1000;
+  const HISTORY_LIMIT = 5000;
+  const TXT_MAX_BYTES = 8 * 1024 * 1024;
   const VEHICLE_MODULES = { '4G': 'AppLog', BLE: 'AppBleLog', ECU: 'TFTLog' };
   const $ = selector => document.querySelector(selector);
   const app = $('#app');
@@ -124,7 +131,7 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
   function stringify(value) { try { return JSON.stringify(value, null, 2); } catch { return String(value); } }
   function formatJson(value) { if (typeof value === 'string') { try { return JSON.stringify(JSON.parse(value), null, 2); } catch { return value; } } if (value === undefined) return ''; return stringify(value); }
   function highlightJson(text) { return esc(text).replace(/("(?:\\u[a-fA-F0-9]{4}|\\[^u]|[^\\"])*"(?:\s*:)?|\b(?:true|false|null)\b|-?\d+(?:\.\d+)?(?:[eE][+\-]?\d+)?)/g, match => { let cls = 'json-number'; if (match[0] === '"') cls = /:\s*$/.test(match) ? 'json-key' : 'json-string'; else if (match === 'true' || match === 'false') cls = 'json-boolean'; else if (match === 'null') cls = 'json-null'; return '<span class="' + cls + '">' + match + '</span>'; }); }
-  function api(path, signal) { return fetch(BASE + path, { cache: 'no-store', signal }).then(async response => { const body = await response.json().catch(() => null); if (!response.ok) throw Object.assign(new Error(body?.error?.message || response.statusText), { status: response.status }); return body; }); }
+  function api(path, options) { return fetch(BASE + path, { cache: 'no-store', ...options }).then(async response => { const body = await response.json().catch(() => null); if (!response.ok) throw Object.assign(new Error(body?.error?.message || response.statusText), { status: response.status }); return body; }); }
   function formatTime(value) { if (!value) return '-'; const date = new Date(value); return Number.isNaN(date.getTime()) ? '-' : date.toLocaleString(LOCALE, { hour12: false }); }
   function formatTimeShort(value) { if (!value) return ''; const date = new Date(value); return Number.isNaN(date.getTime()) ? '' : date.toLocaleTimeString(LOCALE, { hour12: false }); }
   function formatAge(value) { const ms = Date.now() - new Date(value).getTime(); if (!Number.isFinite(ms)) return ''; const seconds = Math.max(0, Math.floor(ms / 1000)); if (seconds < 60) return t('web.secondsAgo', { count: seconds }); if (seconds < 3600) return t('web.minutesAgo', { count: Math.floor(seconds / 60) }); if (seconds < 86400) return t('web.hoursAgo', { count: Math.floor(seconds / 3600) }); return t('web.daysAgo', { count: Math.floor(seconds / 86400) }); }
@@ -134,23 +141,34 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
   function formatBytes(bytes) { if (bytes < 1024) return bytes + ' B'; if (bytes < 1048576) return (bytes / 1024).toFixed(1) + ' KB'; if (bytes < 1073741824) return (bytes / 1048576).toFixed(1) + ' MB'; return (bytes / 1073741824).toFixed(2) + ' GB'; }
   function isChannelType(type) { return channelDescriptors().some(channel => channel.id === type); }
   function channelDescriptors() { return Array.isArray(state.session?.device?.logChannels) ? state.session.device.logChannels : []; }
-  function typeLabel(type) { const channel = channelDescriptors().find(item => item.id === type); if (channel) return channel.title; const entry = state.eventBuckets.get(type)?.find(event => typeof event.data?.channelTitle === 'string'); if (entry) return entry.data.channelTitle; const key = type ? 'web.type.' + type : ''; return type && (DICTIONARIES[LOCALE]?.[key] || DICTIONARIES.en?.[key]) ? t(key) : (type ? type.charAt(0).toUpperCase() + type.slice(1) : t('web.unknown')); }
+  function typeLabel(type) { const channel = channelDescriptors().find(item => item.id === type); if (channel) return channel.title; const entry = windowEvents(type).find(event => typeof event.data?.channelTitle === 'string'); if (entry) return entry.data.channelTitle; const key = type ? 'web.type.' + type : ''; return type && (DICTIONARIES[LOCALE]?.[key] || DICTIONARIES.en?.[key]) ? t(key) : (type ? type.charAt(0).toUpperCase() + type.slice(1) : t('web.unknown')); }
   function typeClass(type) { return String(type || 'unknown').replace(/[^a-z0-9_-]/gi, '_').toLowerCase(); }
   function deviceLabel(session) { const device = session.device || {}; const parts = []; if (device.platform) parts.push(device.platform === 'ios' ? 'iOS' : device.platform === 'android' ? 'Android' : device.platform); const model = [device.manufacturer, device.model].filter(Boolean).join(' '); if (model) parts.push(model); if (session.sourceIp) parts.push(session.sourceIp); if (device.osVersion) parts.push('OS ' + device.osVersion); if (device.appVersion) parts.push('v' + device.appVersion + (device.buildNumber ? ' (' + device.buildNumber + ')' : '')); return parts.join(' · ') || t('web.unknownDevice'); }
   function formatUrlParts(url) { try { const parsed = new URL(url); return { host: parsed.host, path: parsed.pathname + parsed.search }; } catch { return { host: '', path: url || '—' }; } }
   function quoteCurl(value) { return String(value).replace(/'/g, "'\\''"); }
   function buildCurl(request) { let command = "curl -X " + (request.method || 'GET') + " '" + quoteCurl(request.url || '') + "'"; if (request.headers) Object.entries(request.headers).forEach(([key, value]) => { command += " \\\n  -H '" + quoteCurl(key) + ': ' + quoteCurl(value) + "'"; }); if (request.body != null && request.body !== '') { command += " \\\n  -d '" + quoteCurl(typeof request.body === 'string' ? request.body : stringify(request.body)) + "'"; } return command; }
   function eventIdentifiers(event) {
-    const data = event.data || {};
+    const data = event?.data || {};
     const headers = data.request?.headers ?? data.headers ?? data.data?.request?.headers ?? data.data?.headers;
     const headerId = Object.entries(headers || {}).find(([name]) => name.toLowerCase() === 'x-correlation-id')?.[1];
     return {
       correlationId: data.data?.correlationId ?? data.correlationId ?? headerId,
-      commandId: data.data?.commandId ?? data.commandId,
+      commandId: data.data?.commandId ?? data.commandId ?? data.data?.cmdId ?? data.response?.data?.commandId,
     };
   }
   function copyPayload(event, kind) { if (!event) return ''; const data = isRecord(event.data) ? event.data : { value: event.data }; const request = isRecord(data.request) ? data.request : data; const response = isRecord(data.response) ? data.response : null; if (kind === 'correlationId' || kind === 'commandId') return String(eventIdentifiers(event)[kind] ?? ''); if (kind === 'url') return request.url || ''; if (kind === 'request') return request.body == null ? '' : formatJson(request.body); if (kind === 'response') return response && response.data != null ? formatJson(response.data) : data.error ? String(data.error) : ''; if (kind === 'curl') return buildCurl(request); if (kind === 'channel-message') return data.message ?? ''; if (kind === 'message') { const messages = Array.isArray(data.data) ? data.data : data.data !== undefined ? [data.data] : [data.message]; return messages.filter(value => value !== undefined).map(value => typeof value === 'string' ? value : formatJson(value)).join('\n'); } return stringify(event); }
   function copyButton(kind, sequence, label) { const title = esc(t('common.copy') + ' ' + label); return '<button type="button" class="copy-btn" data-copy-kind="' + esc(kind) + '" data-copy-sequence="' + sequence + '" title="' + title + '" aria-label="' + title + '">⧉</button>'; }
+  function idFilterButton(kind) {
+    const label = esc(t('web.filterId', { kind }));
+    return '<button type="button" class="copy-btn" data-filter-id="' + kind + '" title="' + label + '" aria-label="' + label + '">↗</button>';
+  }
+  function highlightSearch(value) {
+    const text = String(value ?? '');
+    const term = state.search.trim();
+    if (!term || state.idFilter) return esc(text);
+    const parts = text.split(new RegExp('(' + term.replace(/[.*+?^\${}()|[\]\\]/g, '\\$&') + ')', 'gi'));
+    return parts.map((part, index) => index % 2 ? '<mark>' + esc(part) + '</mark>' : esc(part)).join('');
+  }
   function summary(event) { const data = event.data || {}; if (isChannelType(event.type)) return data.summary || data.message || '';  if (event.type === 'network') { const request = data.request || data; if (request.method || request.url) return formatUrlParts(request.url || '').path; } if (event.type === 'console') { const values = Array.isArray(data.data) ? data.data : data.data !== undefined ? [data.data] : [data.message]; return values.filter(value => value !== undefined).map(value => typeof value === 'string' ? value : stringify(value)).join(' ').slice(0, 240); } if (event.type === 'navigation') return [data.from || data.path, data.to].filter(Boolean).join(' → '); if (event.type === 'track') return data.eventName || data.event || data.name || t('web.event'); if (event.type === 'zustand') return data.action || data.storeName || t('web.stateChange'); if (event.type === 'native') return [data.tag, data.message].filter(Boolean).join(': ') || t('web.nativeLog'); return data.message || data.text || stringify(data).slice(0, 240); }
   function isFailed(event) {
     const data = event.data || {};
@@ -177,7 +195,7 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
       if (value.length > 120) return '<pre class="json-block">' + esc(value) + '</pre>';
       return '<span class="value-pill">' + esc(value) + '</span>';
     }
-    return '<pre class="json-block">' + highlightJson(formatted) + '</pre>';
+    return '<pre class="json-block">' + (state.search ? highlightSearch(formatted) : highlightJson(formatted)) + '</pre>';
   }
   function renderRows(rows) {
     const visibleRows = rows.filter(row => row[1] !== undefined && row[1] !== null && row[1] !== '');
@@ -253,7 +271,7 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
       [t('web.type'), typeLabel(event.type)], [t('web.severity'), event.severity], [t('web.sequence'), event.sequence],
       [t('web.eventTime'), Number.isNaN(date.getTime()) ? '-' : date.toLocaleString(LOCALE, { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', fractionalSecondDigits: 3, hour12: false })],
       [t('web.received'), formatTime(event.receivedAt)],
-      ...Object.entries(ids).map(([key, value]) => [key, value, copyButton(key, event.sequence, key)]),
+      ...Object.entries(ids).map(([key, value]) => [key, value, copyButton(key, event.sequence, key) + idFilterButton(key)]),
     ]);
     return '<div class="detail-sections">' + renderEventData(event) + renderCollapsedSection(t('web.eventMetadata'), metadata) + renderCollapsedSection(t('web.rawEvent'), renderValue(event)) + '</div>';
   }
@@ -262,29 +280,53 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
   function renderList() {
     closeStream();
     stopListPolling();
-    state.sessionId = null; state.session = null; state.eventBuckets.clear(); state.pendingLiveUpdates = 0;
+    cancelLogRequest();
+    state.sessionId = null; state.session = null; state.history = null; state.eventBuckets.clear(); state.pendingLiveUpdates = 0;
     writeHash(state.appId, '');
     if (!state.appId) { app.innerHTML = '<div class="empty"><div class="empty-icon">_</div><p>' + esc(t('web.noApps')) + '</p></div>'; scheduleListPolling(); return; }
     if (!state.sessions.length) { app.innerHTML = '<div class="empty"><div class="empty-icon">_</div><p>' + esc(t('web.noDeviceLogs')) + '</p><p style="margin-top:12px;font-size:13px">' + esc(t('web.openAppHint')) + '</p></div>'; scheduleListPolling(); return; }
-    const sessions = state.sessions.slice().sort((a, b) => {
-      if (a.connectionState === 'active' && b.connectionState !== 'active') return -1;
-      if (b.connectionState === 'active' && a.connectionState !== 'active') return 1;
-      return new Date(b.lastSeenAt || 0) - new Date(a.lastSeenAt || 0);
-    });
-    let html = '<div class="section-title">' + esc(t('web.devices')) + ' <span style="color:var(--text3);font-weight:400">(' + sessions.length + ')</span></div><div class="device-grid">';
+    if (!$('#deviceGridMount')) {
+      const searchLabel = esc(t('web.deviceSearch'));
+      app.innerHTML = '<div class="section-title">' + esc(t('web.devices')) + '</div>'
+        + '<div class="toolbar"><input class="search-input" id="deviceSearch" type="search" aria-label="' + searchLabel + '" placeholder="' + searchLabel + '">'
+        + '<label><input id="deviceOnlineOnly" type="checkbox"> ' + esc(t('web.onlineOnly')) + '</label></div><div id="deviceGridMount"></div>';
+      $('#deviceSearch').addEventListener('input', renderDeviceCards);
+      $('#deviceOnlineOnly').addEventListener('change', renderDeviceCards);
+    }
+    renderDeviceCards();
+    scheduleListPolling();
+  }
+
+  function filterSessions(sessions, search, onlineOnly) {
+    const term = search.trim().toLowerCase();
+    return sessions.filter(session => (!onlineOnly || session.connectionState === 'active')
+      && (!term || [deviceLabel(session), session.sessionId, session.note].some(value => value?.toLowerCase().includes(term))));
+  }
+
+  function renderDeviceCards() {
+    const sessions = filterSessions(state.sessions, $('#deviceSearch').value, $('#deviceOnlineOnly').checked);
+    const mount = $('#deviceGridMount');
+    if (!sessions.length) {
+      mount.innerHTML = '<p class="empty">' + esc(t('web.noMatchingDevices')) + '</p>';
+      return;
+    }
+    let html = '<div class="device-grid">';
     sessions.forEach(session => {
       const status = sessionStatus(session);
       const age = formatAge(session.lastSeenAt);
       const count = Number(session.ackThrough) || 0;
       const meta = [age || formatTime(session.lastSeenAt), t(count === 1 ? 'web.logCountSingular' : 'web.logCountPlural', { count })].filter(Boolean).join(' · ');
-      html += '<button type="button" class="device-card" data-session-id="' + esc(session.sessionId) + '"><div><div class="device-title">' + esc(deviceLabel(session)) + '</div><div class="device-subtitle">' + esc(meta) + '</div></div><div></div><div class="device-tags"><span class="tag tag-' + status.cls + '">' + esc(status.label) + '</span></div><div class="device-arrow">›</div></button>';
+      html += '<button type="button" class="device-card" data-session-id="' + esc(session.sessionId) + '"><div><div class="device-title">' + esc(deviceLabel(session)) + '</div><div class="device-subtitle">' + esc(meta) + '</div><div class="device-subtitle">' + esc(session.note) + '</div></div><div></div><div class="device-tags"><span class="tag tag-' + status.cls + '">' + esc(status.label) + '</span></div><div class="device-arrow">›</div></button>';
     });
-    app.innerHTML = html + '</div>';
-    app.querySelectorAll('[data-session-id]').forEach(card => card.addEventListener('click', () => openSession(card.dataset.sessionId)));
-    scheduleListPolling();
+    mount.innerHTML = html + '</div>';
+    mount.querySelectorAll('[data-session-id]').forEach(card => card.addEventListener('click', () => openSession(card.dataset.sessionId)));
   }
 
-  function windowEvents() { return [...state.eventBuckets.values()].flat(); }
+  function windowEvents(type) {
+    if (state.history) return type ? state.history.events.filter(event => event.type === type) : state.history.events;
+    if (type) return isChannelType(type) ? state.eventBuckets.get(type) || [] : (state.eventBuckets.get('') || []).filter(event => event.type === type);
+    return [...state.eventBuckets.values()].flat();
+  }
   function countsByType() { return windowEvents().reduce((counts, event) => { counts[event.type] = (counts[event.type] || 0) + 1; return counts; }, Object.create(null)); }
   function channelLevel(data, vehicle = false) {
     switch (data?.level) {
@@ -309,17 +351,16 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
   function channelMeetsLevel(data, vehicle = false) {
     const module = channelCategory(data, vehicle);
     if (vehicle && state.disabledModules?.includes(module)) return false;
-    const level = (vehicle && state.moduleLevels?.[module]) || state.channelMinLevel || 'info';
-    return level === 'debug' || channelLevel(data, vehicle) === level;
+    const level = (vehicle && state.moduleLevels?.[module]) || state.channelMinLevel || 'info-error';
+    return matchesChannelLevel(channelLevel(data, vehicle), level);
+  }
+  function matchesChannelLevel(actual, level) {
+    return level === 'debug' || actual === level || (level === 'info-error' && (actual === 'info' || actual === 'error'));
   }
   function channelTime(timestamp) {
     const date = new Date(timestamp);
     return [date.getHours(), date.getMinutes(), date.getSeconds()].map(value => String(value).padStart(2, '0')).join(':')
       + '.' + String(date.getMilliseconds()).padStart(3, '0');
-  }
-  function channelDay(timestamp) {
-    const date = new Date(timestamp);
-    return [date.getFullYear(), date.getMonth() + 1, date.getDate()].map(value => String(value).padStart(2, '0')).join('');
   }
   function channelPreview(data) {
     const prefix = /^\d\d-\d\d \d\d:\d\d:\d\d\.\d\d\d \[\w+\]\s+(?:AppLog|AppBleLog|TFTLog|App4GLog|AppDiagLog)[:：]\s*/;
@@ -330,19 +371,23 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
   }
   function matchesEventFilters(event, selectedCategory = state.selectedCategory, term = state.search.trim().toLowerCase()) {
     if (state.selectedType && event.type !== state.selectedType) return false;
+    if (state.failedOnly && !isChannelType(state.selectedType) && !isFailed(event)) return false;
+    if (state.idFilter) {
+      return String(eventIdentifiers(event)[state.idFilter.kind] ?? '') === state.idFilter.value;
+    }
     const vehicle = event.type === 'channel.vehicle';
     if (isChannelType(event.type) && (state.selectedType || !vehicle)) {
       if (!channelMeetsLevel(event.data, vehicle)) return false;
       if (selectedCategory && channelCategory(event.data, vehicle) !== selectedCategory) return false;
     }
-    return (!state.failedOnly || isChannelType(state.selectedType) || isFailed(event)) &&
-      (!term || (summary(event) + ' ' + stringify(event.data)).toLowerCase().includes(term));
+    return !term || matchesText(event, term);
+  }
+  function matchesText(event, term) {
+    return (summary(event) + ' ' + stringify(event.data)).toLowerCase().includes(term);
   }
   function filteredEvents(selectedCategory = state.selectedCategory) {
     const term = state.search.trim().toLowerCase();
-    const events = isChannelType(state.selectedType) ? state.eventBuckets.get(state.selectedType) || []
-      : state.selectedType ? state.eventBuckets.get('') || [] : windowEvents();
-    return events.filter(event => matchesEventFilters(event, selectedCategory, term))
+    return windowEvents(state.selectedType).filter(event => matchesEventFilters(event, selectedCategory, term))
       .sort((a, b) => eventTime(b) - eventTime(a) || b.sequence - a.sequence);
   }
   function eventTime(event) {
@@ -399,12 +444,16 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
     const moduleCell = columns ? '' : '<span class="channel-muted">' + esc(category) + '</span>';
     const moduleIndex = columns?.indexOf(category);
     const col = moduleIndex === undefined ? 3 : moduleIndex < 0 ? '2 / -1' : moduleIndex + 2;
-    const previewHtml = '<span class="channel-preview">' + esc(preview) + '</span>';
+    const previewHtml = '<span class="channel-preview">' + highlightSearch(preview) + '</span>';
+    const ids = eventIdentifiers(event);
+    const actions = Object.entries(ids).filter(([, value]) => value != null && value !== '').map(([kind]) =>
+      '<span class="channel-muted">' + copyButton(kind, event.sequence, kind) + idFilterButton(kind) + '</span>',
+    ).join('');
     const content = /[\r\n]/.test(message)
       ? '<details class="channel-details"><summary>' + previewHtml + '</summary></details>'
       : previewHtml;
     return '<article class="channel-entry' + (channelLevel(event.data, vehicle) === 'error' ? ' channel-error' : '') + '" id="entry-' + event.sequence + '">'
-      + timeCell + moduleCell + '<div class="channel-cell" style="grid-column:' + col + '">' + content + folded + truncated + '</div></article>';
+      + timeCell + moduleCell + '<div class="channel-cell" style="grid-column:' + col + '">' + content + actions + folded + truncated + '</div></article>';
   }
   function renderLogEntry(event) {
     if (isChannelType(event.type)) return renderChannelEntry(event);
@@ -424,13 +473,13 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
       if (data.duration != null) durationHtml = '<div class="log-duration' + (Number(data.duration) >= 1000 ? ' slow' : '') + '">' + esc(data.duration) + 'ms</div>';
       copyKind = (data.response && data.response.data != null) || data.error ? 'response' : 'url';
     }
-    return '<article class="log-entry' + (failed ? ' is-failed' : '') + '" id="entry-' + event.sequence + '"><div class="log-row">' + typeHtml + '<div class="log-summary-col"><div class="log-summary">' + esc(summary(event)) + '</div><div class="log-timestamp">' + esc(meta) + '</div></div><div class="log-status">' + badge + '</div>' + durationHtml + '<div class="log-copy"><button type="button" class="copy-btn" data-copy-kind="' + copyKind + '" data-copy-sequence="' + event.sequence + '" title="' + esc(t('common.copy')) + '">⧉</button></div><button type="button" class="log-expand" aria-expanded="false" aria-controls="detail-' + event.sequence + '" aria-label="' + esc(t('web.toggleDetails')) + '">›</button></div><div class="log-detail" id="detail-' + event.sequence + '"><div class="log-detail-inner"></div></div></article>';
+    return '<article class="log-entry' + (failed ? ' is-failed' : '') + '" id="entry-' + event.sequence + '"><div class="log-row">' + typeHtml + '<div class="log-summary-col"><div class="log-summary">' + highlightSearch(summary(event)) + '</div><div class="log-timestamp">' + esc(meta) + '</div></div><div class="log-status">' + badge + '</div>' + durationHtml + '<div class="log-copy"><button type="button" class="copy-btn" data-copy-kind="' + copyKind + '" data-copy-sequence="' + event.sequence + '" title="' + esc(t('common.copy')) + '">⧉</button></div><button type="button" class="log-expand" aria-expanded="false" aria-controls="detail-' + event.sequence + '" aria-label="' + esc(t('web.toggleDetails')) + '">›</button></div><div class="log-detail" id="detail-' + event.sequence + '"><div class="log-detail-inner"></div></div></article>';
   }
   function bindLogEntry(entry) {
     const toggle = entry.querySelector('.log-expand');
     const item = () => windowEvents().find(value => 'entry-' + value.sequence === entry.id);
     entry.querySelector('.log-row')?.addEventListener('click', event => {
-      if (event.target.closest('[data-copy-kind]')) return;
+      if (event.target.closest('[data-copy-kind], [data-filter-id]')) return;
       const expanded = entry.classList.toggle('expanded');
       toggle.setAttribute('aria-expanded', String(expanded));
       if (expanded) {
@@ -443,9 +492,23 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
       if (!channelDetails.open || channelDetails.querySelector('.channel-raw')) return;
       const event = item();
       if (!event) return;
-      channelDetails.insertAdjacentHTML('beforeend', '<div class="channel-raw"><button type="button" class="btn channel-copy" data-copy-kind="channel-message">' + esc(t('common.copy')) + '</button><pre class="channel-body">' + esc(event.data?.message || '') + '</pre></div>');
+      channelDetails.insertAdjacentHTML('beforeend', '<div class="channel-raw"><button type="button" class="btn channel-copy" data-copy-kind="channel-message">' + esc(t('common.copy')) + '</button><pre class="channel-body">' + highlightSearch(event.data?.message || '') + '</pre></div>');
     });
     entry.addEventListener('click', event => {
+      const filter = event.target.closest('[data-filter-id]');
+      if (filter) {
+        event.preventDefault();
+        const kind = filter.dataset.filterId;
+        const value = eventIdentifiers(item())[kind];
+        if (value == null || value === '') return;
+        state.idFilter = { kind, value: String(value) };
+        state.search = '';
+        state.failedOnly = false;
+        state.selectedType = state.selectedCategory = '';
+        state.page = 1;
+        renderDetail();
+        return;
+      }
       const button = event.target.closest('[data-copy-kind]');
       if (!button) return;
       event.preventDefault();
@@ -475,7 +538,8 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
     if (entries) entries.textContent = total;
     app.querySelectorAll('.tab').forEach(tab => {
       const count = tab.querySelector('.count');
-      if (count) count.textContent = tab.dataset.type ? (counts[tab.dataset.type] || 0) : total;
+      if (count) count.textContent = tab.dataset.type ? (counts[tab.dataset.type] || 0)
+        : !state.selectedType && state.failedOnly ? filtered.length : total;
     });
     const range = $('#pagerRange');
     if (range) range.textContent = t('web.pageRange', {
@@ -508,7 +572,7 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
     const start = (state.page - 1) * PAGE_SIZE;
     const visible = filtered.slice(start, start + PAGE_SIZE);
     if (!visible.length) {
-      const count = state.eventBuckets.get(state.selectedType)?.length || 0;
+      const count = windowEvents(state.selectedType).length;
       const channel = isChannelType(state.selectedType);
       const message = channel ? (count ? t('web.channelHiddenLogs', { count }) : t('web.channelNoLogs')) : t('web.noLogsMatch');
       const action = channel && count ? '<button type="button" class="btn" id="showAllChannelLogs">' + esc(t('web.channelShowAll')) + '</button>' : '';
@@ -519,6 +583,7 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
         state.disabledModules = [];
         state.selectedCategory = '';
         state.search = '';
+        state.idFilter = null;
         state.page = 1;
         renderDetail();
         $('#searchInput').focus();
@@ -569,6 +634,7 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
   function appendLiveEvent(event) {
     const evicted = retainEvent(event);
     state.maxSequence = event.sequence;
+    if (state.history) return;
     const matches = matchesEventFilters(event);
     if (state.selectedType === 'channel.vehicle') {
       if (matches && (state.page !== 1 || state.streamStatus === 'paused')) state.pendingLiveUpdates++;
@@ -583,6 +649,7 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
 
   function renderLiveRows() {
     state.liveFrame = null;
+    if (state.history) { state.refreshLiveRows = false; return; }
     if (state.refreshLiveRows) {
       updateChannelCategories();
       refreshLogList(true);
@@ -601,7 +668,7 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
     if (state.selectedType === 'channel.vehicle') {
       Object.keys(VEHICLE_MODULES).forEach(module => categories.add(module));
     } else if (isChannelType(state.selectedType)) {
-      for (const event of state.eventBuckets.get(state.selectedType) || []) {
+      for (const event of windowEvents(state.selectedType)) {
         if (event.type !== state.selectedType || !channelMeetsLevel(event.data)) continue;
         const category = channelCategory(event.data);
         if (category) categories.add(category);
@@ -638,7 +705,7 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
   function renderChannelControls() {
     if (!isChannelType(state.selectedType)) return '';
     const vehicle = state.selectedType === 'channel.vehicle';
-    const levels = [['info', 'Info'], ['error', 'Error'], ['debug', 'Debug']];
+    const levels = [['info-error', 'Info + Error'], ['info', 'Info'], ['error', 'Error'], ['debug', 'Debug']];
     const enabled = module => !state.disabledModules?.includes(module);
     const mixedLevels = vehicle && Object.values(state.moduleLevels || {}).some(level => level !== state.channelMinLevel);
     const levelButtons = levels.map(([value, label]) => {
@@ -656,13 +723,13 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
     const exportModule = vehicle ? '<select id="channelExportModule" aria-label="' + esc(t('web.channelExportModule')) + '">'
       + Object.entries({ '': 'All', ...VEHICLE_MODULES }).map(([module, name]) =>
         '<option value="' + module + '"' + (module === state.selectedCategory ? ' selected' : '') + '>' + name + '</option>').join('') + '</select>'
-      + '<select id="channelExportDay" aria-label="' + esc(t('web.channelExportDay')) + '"></select>' : '';
+      + '<input type="date" id="channelExportDay" aria-label="' + esc(t('web.channelExportDay')) + '">' : '';
     return '<div class="toolbar channel-bar"><div id="channelCategories"></div><div class="channel-levels" role="group" aria-label="' + esc(t('web.level')) + '">' + levelButtons + '</div>' + moduleControls + '</div>'
       + '<div class="toolbar channel-bar"><button class="btn" id="channelFold" aria-pressed="' + (state.foldChannels !== false) + '"' + (channelFoldAvailable() ? '' : ' hidden') + '>Fold ×N</button>'
       + exportModule + '<button class="btn" id="channelTextExport">' + esc(t('web.channelTextExport')) + '</button><button class="btn" id="channelRawExport">' + esc(t('web.channelRawExport')) + '</button></div>';
   }
   function updateChannelControls() {
-    const scope = state.eventBuckets.get(state.selectedType) || [];
+    const scope = windowEvents(state.selectedType);
     const badge = $('#channelErrorCount');
     const vehicle = state.selectedType === 'channel.vehicle';
     if (badge) {
@@ -675,15 +742,11 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
       badge.hidden = !count;
       badge.textContent = ' (' + count + ')';
     }
-    const days = $('#channelExportDay');
-    if (days) {
-      const options = [...new Set(scope.map(event => channelDay(eventTime(event))))].sort().reverse();
-      const selected = days.value;
-      if ([...days.options].map(option => option.value).join() !== options.join()) {
-        days.replaceChildren(...options.map(day => new Option(day, day)));
-        if (options.includes(selected)) days.value = selected;
-      }
-      days.disabled = !options.length;
+    const day = $('#channelExportDay');
+    if (day && !day.value) {
+      const latest = scope.reduce((max, event) => Math.max(max, eventTime(event)), -Infinity);
+      const source = Number.isFinite(latest) ? latest : Date.now();
+      day.value = localInputTime(source).slice(0, 10);
     }
   }
 
@@ -696,10 +759,19 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
     const types = [...new Set([...Object.keys(counts), ...channelDescriptors().map(channel => channel.id)])].sort();
     const status = sessionStatus(session);
     const barMeta = [esc(deviceLabel(session)), esc(formatAge(session.lastSeenAt) || formatTime(session.lastSeenAt)), '<span id="entryCount">' + total + '</span> ' + esc(t('web.logs'))].concat(session.sourceIp ? [esc(session.sourceIp)] : []).join(' · ');
-    let html = '<div class="detail-chrome"><div class="detail-bar"><button type="button" class="back-link" id="backButton">← ' + esc(t('web.backDevices')) + '</button><div class="detail-bar-meta">' + barMeta + '</div><span class="tag tag-' + status.cls + '">' + esc(status.label) + '</span></div>';
+    let html = '<div class="detail-chrome"><div class="detail-bar"><button type="button" class="back-link" id="backButton">← ' + esc(t('web.backDevices')) + '</button><div class="detail-bar-meta">' + barMeta + '</div><span class="tag tag-' + status.cls + '">' + esc(status.label) + '</span></div>'
+      + '<details id="sessionNote"><summary>' + esc(t('web.sessionNote')) + '</summary>'
+      + '<form id="noteForm" class="toolbar"><input class="search-input" id="noteInput" maxlength="120" aria-label="' + esc(t('web.sessionNote')) + '">'
+      + '<button class="btn" type="submit">' + esc(t('web.saveNote')) + '</button><button class="btn" id="clearNote" type="button">' + esc(t('common.clear')) + '</button></form></details>';
     html += '<nav class="tabs"><button class="tab ' + (!state.selectedType ? 'active' : '') + '" data-type="">' + esc(t('common.all')) + '<span class="count">' + total + '</span></button>';
     types.forEach(type => { html += '<button class="tab ' + (state.selectedType === type ? 'active' : '') + '" data-type="' + esc(type) + '">' + esc(typeLabel(type)) + '<span class="count">' + (counts[type] || 0) + '</span></button>'; });
-    html += '</nav><div class="toolbar"><div class="search-wrap"><span class="search-icon">⌕</span><input class="search-input" id="searchInput" type="text" value="' + esc(state.search) + '" placeholder="' + esc(t('panel.searchLogs')) + '" aria-label="' + esc(t('panel.searchLogs')) + '" autocomplete="off"></div><button type="button" class="toggle-label" id="failedToggle" aria-pressed="' + (state.failedOnly ? 'true' : 'false') + '">' + esc(t('web.failedOnly')) + ' <span class="toggle ' + (state.failedOnly ? 'on' : '') + '"></span></button><button type="button" class="btn" id="liveButton"></button><button type="button" class="btn" id="liveUpdateButton" hidden></button></div></div>';
+    html += '</nav><div class="toolbar"><div class="search-wrap"><span class="search-icon">⌕</span><input class="search-input" id="searchInput" type="search" placeholder="' + esc(t('panel.searchLogs')) + '" aria-label="' + esc(t('panel.searchLogs')) + '" autocomplete="off"></div><button type="button" class="toggle-label" id="failedToggle" aria-pressed="' + (state.failedOnly ? 'true' : 'false') + '">' + esc(t('web.failedOnly')) + ' <span class="toggle ' + (state.failedOnly ? 'on' : '') + '"></span></button><button type="button" class="btn" id="liveButton"></button><button type="button" class="btn" id="liveUpdateButton" hidden></button></div></div>';
+    html += '<form class="toolbar" id="historyForm"><label>' + esc(t('web.historyFrom')) + ' <input type="datetime-local" id="historyFrom" step="1" required></label>'
+      + '<label>' + esc(t('web.historyTo')) + ' <input type="datetime-local" id="historyTo" step="1" required></label>'
+      + '<button class="btn" type="submit">' + esc(t('web.historySearch')) + '</button>'
+      + ['5m', '15m', '1h', '24h'].map(preset => '<button class="btn" type="button" data-preset="' + preset + '">' + preset + '</button>').join('')
+      + '<button class="btn" id="backLive" type="button">' + esc(t('web.backLive')) + '</button>'
+      + '<span id="historyStatus" role="status"></span></form>';
     html += '<div id="channelControls">' + renderChannelControls() + '</div>';
     html += '<div id="logMount"></div>';
     html += '<div class="pager"><span id="pagerRange"></span><button class="page-btn" id="previousPage" data-page>' + esc(t('web.prev')) + '</button><span id="pagerPage"></span><button class="page-btn" id="nextPage" data-page>' + esc(t('web.next')) + '</button></div>';
@@ -740,10 +812,35 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
       bindChannelControls();
       refreshLogList();
       if (focus && module !== undefined) $('#channelExportModule').value = module;
-      if (focus && day && [...$('#channelExportDay').options].some(option => option.value === day)) $('#channelExportDay').value = day;
+      if (focus && day && $('#channelExportDay')) $('#channelExportDay').value = day;
       if (focus) $(focus)?.focus();
     }
     bindChannelControls();
+    $('#noteInput').value = session.note ?? '';
+    $('#noteForm').addEventListener('submit', event => { event.preventDefault(); void saveSessionNote(session, $('#noteInput').value); });
+    $('#clearNote').addEventListener('click', () => { void saveSessionNote(session, null); });
+    $('#searchInput').value = state.idFilter?.value ?? state.search;
+    $('#searchInput').title = state.idFilter ? t('web.exactId') : '';
+    $('#historyForm').addEventListener('submit', event => {
+      event.preventDefault();
+      void loadHistory(Date.parse($('#historyFrom').value), Date.parse($('#historyTo').value));
+    });
+    for (const button of app.querySelectorAll('[data-preset]')) {
+      button.addEventListener('click', () => {
+        const { since, until } = presetWindow(button.dataset.preset);
+        $('#historyFrom').value = localInputTime(since);
+        $('#historyTo').value = localInputTime(until);
+        void loadHistory(since, until);
+      });
+    }
+    $('#backLive').addEventListener('click', () => {
+      cancelLogRequest();
+      state.history = null;
+      state.page = 1;
+      updateControls();
+      updateHistoryStatus();
+    });
+    updateHistoryStatus();
     $('#backButton').addEventListener('click', renderList);
     $('.tabs').addEventListener('click', event => {
       const tab = event.target.closest('.tab');
@@ -754,13 +851,37 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
       app.querySelectorAll('.tab').forEach(node => node.classList.toggle('active', node === tab));
       updateControls();
     });
-    $('#searchInput').addEventListener('input', event => { state.search = event.target.value; state.page = 1; refreshLogList(); });
+    $('#searchInput').addEventListener('input', event => { state.search = event.target.value; state.idFilter = null; event.target.title = ''; state.page = 1; refreshLogList(); });
     $('#failedToggle').addEventListener('click', () => { state.failedOnly = !state.failedOnly; state.page = 1; $('#failedToggle .toggle').classList.toggle('on', state.failedOnly); $('#failedToggle').setAttribute('aria-pressed', state.failedOnly ? 'true' : 'false'); refreshLogList(); });
     $('#liveButton').addEventListener('click', () => { if (state.streamStatus !== 'paused') { closeStream(); refreshLogList(); updateLiveUpdateButton(); } else startStream(); });
     $('#liveUpdateButton').addEventListener('click', () => { state.pendingLiveUpdates = 0; state.page = 1; refreshLogList(); updateLiveUpdateButton(); });
     app.querySelectorAll('[data-page]').forEach(button => button.addEventListener('click', () => { state.page = Number(button.dataset.page); refreshLogList(); }));
     updateLiveButton();
     refreshLogList();
+  }
+
+  async function saveSessionNote(session, note) {
+    const appId = state.appId;
+    const form = $('#noteForm');
+    const controls = [...form.querySelectorAll('button')];
+    controls.forEach(button => { button.disabled = true; });
+    try {
+      const result = await api(sessionPath(appId, session.sessionId), {
+        method: 'PATCH', headers: {'content-type': 'application/json'}, body: JSON.stringify({ note }),
+      });
+      if (state.appId === appId) {
+        const listed = state.sessions.find(item => item.sessionId === session.sessionId);
+        if (listed) listed.note = result.note;
+      }
+      if (state.session === session) {
+        session.note = result.note;
+        const input = $('#noteInput');
+        if (input) input.value = result.note ?? '';
+        showToast(t('web.noteSaved'));
+      }
+    } catch (error) {
+      if (state.session === session) showToast(t('web.noteFailed', { error: error.message }));
+    } finally { controls.forEach(button => { button.disabled = false; }); }
   }
 
   function downloadChannelLogs(content, extension, type, sessionId, filename) {
@@ -774,15 +895,157 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
     URL.revokeObjectURL(url);
   }
 
-  function exportChannelText() {
-    const vehicle = state.selectedType === 'channel.vehicle';
-    const module = vehicle ? $('#channelExportModule').value : state.selectedCategory;
-    const day = vehicle ? ($('#channelExportDay').value || channelDay(Date.now())) : null;
-    const messages = filteredEvents(module).reverse()
-      .filter(event => isChannelType(event.type) && (!day || channelDay(eventTime(event)) === day))
-      .map(event => event.data?.message ?? '');
-    const filename = vehicle ? (VEHICLE_MODULES[module] || 'All') + '_' + day + '.txt' : undefined;
-    downloadChannelLogs(messages.join('\n'), 'txt', state.selectedType, state.sessionId, filename);
+  function sessionPath(appId, sessionId) {
+    return '/api/v1/apps/' + encodeURIComponent(appId) + '/sessions/' + encodeURIComponent(sessionId);
+  }
+
+  function localInputTime(ms) {
+    const date = new Date(ms);
+    return new Date(ms - date.getTimezoneOffset() * 60000).toISOString().slice(0, 19);
+  }
+
+  function presetWindow(preset, until = Math.floor(Date.now() / 1000) * 1000) {
+    const minutes = { '5m': 5, '15m': 15, '1h': 60, '24h': 1440 };
+    return { since: until - minutes[preset] * 60000, until };
+  }
+
+  function cancelLogRequest() {
+    state.logRequest?.abort();
+    state.logRequest = null;
+    const button = $('#channelTextExport');
+    if (button) button.disabled = false;
+  }
+
+  async function* queryEventPages(path, query, signal) {
+    let cursor = 0;
+    query.set('limit', '200');
+    for (;;) {
+      if (signal.aborted) return;
+      query.set('sinceSequence', String(cursor));
+      const page = await api(path + '/events?' + query, { signal });
+      if (signal.aborted) return;
+      if (!query.has('through')) query.set('through', String(page.ackThrough));
+      yield page;
+      if (!page.hasMore) return;
+      if (!Number.isSafeInteger(page.nextSequence) || page.nextSequence <= cursor) {
+        throw new Error('Event pagination cursor did not advance');
+      }
+      cursor = page.nextSequence;
+    }
+  }
+
+  function updateHistoryStatus() {
+    const status = $('#historyStatus');
+    if (!status) return;
+    const history = state.history;
+    status.textContent = history ? t(history.capped ? 'web.historyCapped' : 'web.historyActive', {
+      count: history.events.length,
+      scope: history.type ? typeLabel(history.type) : t('common.all'),
+    }) : '';
+    $('#backLive').disabled = !history && !state.logRequest;
+    if (history) {
+      $('#historyFrom').value = localInputTime(history.since);
+      $('#historyTo').value = localInputTime(history.until);
+    }
+  }
+
+  async function loadHistory(since, until) {
+    if (!Number.isFinite(since) || !Number.isFinite(until) || since > until) {
+      showToast(t('web.invalidTimeRange'));
+      return;
+    }
+    cancelLogRequest();
+    const request = state.logRequest = new AbortController();
+    $('#backLive').disabled = false;
+    $('#historyStatus').textContent = t('web.loadingLogs');
+    const type = state.selectedType;
+    const path = sessionPath(state.appId, state.sessionId);
+    const query = new URLSearchParams({ timeBasis: 'event', since: new Date(since).toISOString(), until: new Date(until).toISOString() });
+    if (type) query.set('type', type);
+    const events = [];
+    let capped = false;
+    try {
+      for await (const page of queryEventPages(path, query, request.signal)) {
+        const remaining = HISTORY_LIMIT - events.length;
+        events.push(...page.events.slice(0, remaining));
+        capped = events.length === HISTORY_LIMIT && (page.hasMore || page.events.length > remaining);
+        if (events.length === HISTORY_LIMIT) break;
+      }
+      if (request.signal.aborted) return;
+      state.history = { since, until, type, through: Number(query.get('through')), events, capped };
+      state.page = 1;
+      renderDetail();
+    } catch (error) {
+      if (!request.signal.aborted) showToast(t('web.failedLoadLogs', { error: error.message }));
+    } finally {
+      if (state.logRequest === request) { state.logRequest = null; updateHistoryStatus(); }
+    }
+  }
+
+  function exportDateRange(day, history) {
+    const local = new Date(day + 'T00:00:00');
+    const start = local.getTime();
+    const end = local.setDate(local.getDate() + 1) - 1;
+    return [Math.max(start, history?.since ?? -Infinity), Math.min(end, history?.until ?? Infinity)];
+  }
+
+  async function exportChannelText() {
+    const { appId, sessionId, selectedType: type, history } = state;
+    if (type !== 'channel.vehicle') {
+      const messages = filteredEvents().reverse().filter(event => isChannelType(event.type)).map(event => event.data?.message ?? '').join('\n');
+      if (!messages) return showToast(t('web.emptyExport'));
+      if (new Blob([messages]).size > TXT_MAX_BYTES) return showToast(t('web.exportLimit'));
+      downloadChannelLogs(messages, 'txt', type, sessionId, undefined);
+      return;
+    }
+    if (state.logRequest) return;
+    const module = $('#channelExportModule').value;
+    const day = $('#channelExportDay').value;
+    const [since, until] = exportDateRange(day, history);
+    if (!Number.isFinite(since) || !Number.isFinite(until) || since > until) return showToast(t('web.emptyExport'));
+
+    const request = state.logRequest = new AbortController();
+    $('#channelTextExport').disabled = true;
+    const filters = {
+      moduleLevels: { ...state.moduleLevels }, channelMinLevel: state.channelMinLevel,
+      disabledModules: new Set(state.disabledModules), search: state.search.trim().toLowerCase(), id: state.idFilter,
+    };
+    const query = new URLSearchParams({ type, timeBasis: 'event', since: new Date(since).toISOString(), until: new Date(until).toISOString() });
+    if (history) query.set('through', String(history.through));
+    const encoder = new TextEncoder();
+    const rows = [];
+    let bytes = 0, scanned = 0;
+    try {
+      for await (const page of queryEventPages(sessionPath(appId, sessionId), query, request.signal)) {
+        scanned += page.events.length;
+        if (scanned > HISTORY_LIMIT || (scanned === HISTORY_LIMIT && page.hasMore)) return showToast(t('web.exportLimit'));
+        for (const event of page.events) {
+          const category = channelCategory(event.data, true);
+          if ((module && category !== module) || filters.disabledModules.has(category)) continue;
+          const level = filters.moduleLevels[category] || filters.channelMinLevel;
+          if (!matchesChannelLevel(channelLevel(event.data, true), level)) continue;
+          if (filters.id && String(eventIdentifiers(event)[filters.id.kind] ?? '') !== filters.id.value) continue;
+          if (filters.search && !matchesText(event, filters.search)) continue;
+          const text = event.data?.message ?? '';
+          bytes += encoder.encode(text).byteLength + (rows.length ? 1 : 0);
+          if (bytes > TXT_MAX_BYTES) return showToast(t('web.exportLimit'));
+          rows.push({ text, time: eventTime(event), sequence: event.sequence });
+        }
+      }
+      if (request.signal.aborted) return;
+      if (!rows.some(row => row.text)) return showToast(t('web.emptyExport'));
+      rows.sort((a, b) => a.time - b.time || a.sequence - b.sequence);
+      downloadChannelLogs(rows.map(row => row.text).join('\n'), 'txt', type, sessionId,
+        (VEHICLE_MODULES[module] || 'All') + '_' + day.replaceAll('-', '') + '.txt');
+    } catch (error) {
+      if (!request.signal.aborted) showToast(t('web.failedLoadLogs', {error: error.message}));
+    } finally {
+      if (state.logRequest === request) {
+        state.logRequest = null;
+        const activeButton = $('#channelTextExport');
+        if (activeButton) activeButton.disabled = false;
+      }
+    }
   }
 
   async function exportChannelLogs() {
@@ -816,18 +1079,23 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
 
   async function openSession(sessionId) {
     const session = state.sessions.find(value => value.sessionId === sessionId);
-    if (!session) return;
     closeStream(); stopListPolling();
+    cancelLogRequest();
     const buckets = new Map();
-    Object.assign(state, { sessionId, session, eventBuckets: buckets, selectedType: '', selectedCategory: '',
-      failedOnly: false, channelMinLevel: 'info', moduleLevels: {}, disabledModules: [], foldChannels: true, search: '', page: 1, pendingLiveUpdates: 0 });
+    Object.assign(state, { sessionId, session, eventBuckets: buckets, history: null, idFilter: null, selectedType: '', selectedCategory: '',
+      failedOnly: false, channelMinLevel: 'info-error', moduleLevels: {}, disabledModules: [], foldChannels: true, search: '', page: 1, pendingLiveUpdates: 0 });
     writeHash(state.appId, sessionId);
     app.innerHTML = '<div class="empty"><p>' + esc(t('web.loadingLogs')) + '</p></div>';
     const appId = state.appId;
     const path = '/api/v1/apps/' + encodeURIComponent(appId) + '/sessions/' + encodeURIComponent(sessionId);
-    const channels = channelDescriptors();
     const current = () => state.eventBuckets === buckets && state.sessionId === sessionId && state.appId === appId;
     try {
+      if (!session) {
+        const result = await api(path);
+        if (!current()) return;
+        state.session = result.session;
+      }
+      const channels = channelDescriptors();
       const ordinary = await api(path + '/events?window=ordinary&limit=1000');
       if (!current()) return;
       const through = ordinary.ackThrough;
@@ -838,7 +1106,11 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
       state.maxSequence = through;
       renderDetail();
       startStream();
-    } catch (error) { if (current()) app.innerHTML = '<div class="empty" style="color:var(--red)">' + esc(t('web.failedLoadLogs', {error:error.message})) + '</div>'; }
+    } catch (error) {
+      if (!current()) return;
+      renderList();
+      showToast(t('web.failedLoadLogs', {error:error.message}));
+    }
   }
 
   function updateLiveButton() {
@@ -871,7 +1143,7 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
         const probe = new AbortController();
         state.streamProbe = probe;
         try {
-          await api(path + '/events?limit=1', probe.signal);
+          await api(path + '/events?limit=1', { signal: probe.signal });
         } catch (error) {
           if (current() && error.status === 404) {
             closeStream();
@@ -936,13 +1208,54 @@ select,input[type=text]{width:100%;padding:6px 10px;font:12px var(--font-sans);b
   }
 
   async function loadApps(preserveView) {
-    try { const ready = await api('/ready'); $('#hubVersion').textContent = ready.version ? 'v' + ready.version : ''; $('#storageText').textContent = ready.storage ? formatBytes(ready.storage.usedBytes) + ' / ' + formatBytes(ready.storage.limitBytes) : ''; $('#pulseDot').classList.remove('off'); const apps = ready.apps || []; const select = $('#appSelect'); const hash = readHash(); const selected = hash.appId && apps.includes(hash.appId) ? hash.appId : apps.includes(state.appId) ? state.appId : apps[0] || ''; state.appId = selected; const optionValues = apps.length ? apps : ['']; const currentValues = [...select.options].map(option => option.value); if (currentValues.join('\0') !== optionValues.join('\0') || select.value !== selected) select.innerHTML = apps.length ? apps.map(appId => '<option value="' + esc(appId) + '" ' + (appId === selected ? 'selected' : '') + '>' + esc(appId) + '</option>').join('') : '<option value="">' + esc(t('web.noAppsOption')) + '</option>'; await loadSessions(preserveView); } catch (error) { state.sessionsLoaded = false; $('#pulseDot').classList.add('off'); app.innerHTML = '<div class="empty" style="color:var(--red)">' + esc(t('web.connectionFailed', { error: error.message })) + '</div>'; scheduleListPolling(); } }
-  async function loadSessions(preserveView) { if (state.loadedAppId !== state.appId) { state.loadedAppId = state.appId; state.sessionsLoaded = false; } if (!state.appId) { const changed = !state.sessionsLoaded || state.sessions.length > 0; state.sessions = []; state.sessionsLoaded = true; if (changed) renderList(); else scheduleListPolling(); return; } try { const result = await api('/api/v1/apps/' + encodeURIComponent(state.appId) + '/sessions'); const nextSessions = result.sessions || []; const sessionKey = value => JSON.stringify({ appId: value.appId, deviceId: value.deviceId, device: value.device, ackThrough: value.ackThrough, connectionState: value.connectionState, syncState: value.syncState, sourceIp: value.sourceIp, truncated: value.truncated }); const previousSessions = new Map(state.sessions.map(value => [value.sessionId, sessionKey(value)])); const changed = !state.sessionsLoaded || previousSessions.size !== nextSessions.length || nextSessions.some(value => previousSessions.get(value.sessionId) !== sessionKey(value)); state.sessions = nextSessions; state.sessionsLoaded = true; if (preserveView && state.sessionId) { const current = state.sessions.find(value => value.sessionId === state.sessionId); if (current) { state.session = current; return; } } const hash = readHash(); if (hash.sessionId && state.sessions.some(session => session.sessionId === hash.sessionId)) { openSession(hash.sessionId); return; } if (!changed) { scheduleListPolling(); return; } renderList(); if (!preserveView && !hash.appId && !state.didAutoOpen) { state.didAutoOpen = true; const pick = state.sessions.find(session => session.connectionState === 'active') || (state.sessions.length === 1 ? state.sessions[0] : null); if (pick) openSession(pick.sessionId); } } catch (error) { state.sessionsLoaded = false; app.innerHTML = '<div class="empty" style="color:var(--red)">' + esc(t('web.failedLoadDevices', { error: error.message })) + '</div>'; scheduleListPolling(); } }
+    const requestedApp = state.appId;
+    try { const ready = await api('/ready'); if (state.appId !== requestedApp || state.sessionId) return; $('#hubVersion').textContent = ready.version ? 'v' + ready.version : ''; $('#storageText').textContent = ready.storage ? formatBytes(ready.storage.usedBytes) + ' / ' + formatBytes(ready.storage.limitBytes) : ''; $('#pulseDot').classList.remove('off'); const apps = ready.apps || []; const select = $('#appSelect'); const hash = readHash(); const selected = hash.appId && apps.includes(hash.appId) ? hash.appId : apps.includes(state.appId) ? state.appId : apps[0] || ''; state.appId = selected; const optionValues = apps.length ? apps : ['']; const currentValues = [...select.options].map(option => option.value); if (currentValues.join('\0') !== optionValues.join('\0') || select.value !== selected) select.innerHTML = apps.length ? apps.map(appId => '<option value="' + esc(appId) + '" ' + (appId === selected ? 'selected' : '') + '>' + esc(appId) + '</option>').join('') : '<option value="">' + esc(t('web.noAppsOption')) + '</option>'; await loadSessions(preserveView); } catch (error) { if (state.appId !== requestedApp || state.sessionId) return; state.sessionsLoaded = false; $('#pulseDot').classList.add('off'); app.innerHTML = '<div class="empty" style="color:var(--red)">' + esc(t('web.connectionFailed', { error: error.message })) + '</div>'; scheduleListPolling(); } }
+  async function loadSessions(preserveView) {
+    const appId = state.appId;
+    if (state.loadedAppId !== appId) {
+      state.loadedAppId = appId;
+      state.sessionsLoaded = false;
+    }
+    if (!appId) {
+      const changed = !state.sessionsLoaded || state.sessions.length > 0;
+      state.sessions = [];
+      state.sessionsLoaded = true;
+      if (changed) renderList(); else scheduleListPolling();
+      return;
+    }
+    try {
+      const result = await api('/api/v1/apps/' + encodeURIComponent(appId) + '/sessions');
+      if (state.appId !== appId || state.sessionId) return;
+      const nextSessions = result.sessions || [];
+      const sessionKey = value => JSON.stringify([value.appId, value.deviceId, value.device, value.ackThrough,
+        value.connectionState, value.syncState, value.sourceIp, value.truncated, value.note]);
+      const previousSessions = new Map(state.sessions.map(value => [value.sessionId, sessionKey(value)]));
+      const changed = !state.sessionsLoaded || previousSessions.size !== nextSessions.length
+        || nextSessions.some(value => previousSessions.get(value.sessionId) !== sessionKey(value));
+      state.sessions = nextSessions;
+      state.sessionsLoaded = true;
+      const hash = readHash();
+      if (hash.sessionId) { void openSession(hash.sessionId); return; }
+      if (!changed) { scheduleListPolling(); return; }
+      renderList();
+      if (!preserveView && !hash.appId && !state.didAutoOpen) {
+        state.didAutoOpen = true;
+        const pick = state.sessions.find(session => session.connectionState === 'active')
+          || (state.sessions.length === 1 ? state.sessions[0] : null);
+        if (pick) void openSession(pick.sessionId);
+      }
+    } catch (error) {
+      if (state.appId !== appId || state.sessionId) return;
+      state.sessionsLoaded = false;
+      app.innerHTML = '<div class="empty" style="color:var(--red)">' + esc(t('web.failedLoadDevices', { error: error.message })) + '</div>';
+      scheduleListPolling();
+    }
+  }
 
-  $('#appSelect').addEventListener('change', event => { closeStream(); state.appId = event.target.value; state.sessionId = null; writeHash(state.appId, ''); loadSessions(false); });
+  $('#appSelect').addEventListener('change', event => { closeStream(); cancelLogRequest(); state.appId = event.target.value; state.sessionId = null; app.replaceChildren(); writeHash(state.appId, ''); loadSessions(false); });
   $('#refreshBtn').addEventListener('click', () => { if (state.sessionId) openSession(state.sessionId); else loadApps(false); });
-  window.addEventListener('hashchange', () => { const hash = readHash(); if (hash.appId && hash.appId !== state.appId) { closeStream(); state.appId = hash.appId; const select = $('#appSelect'); if (select) select.value = hash.appId; state.sessionId = null; loadSessions(false); return; } if (hash.sessionId && hash.sessionId !== state.sessionId) { openSession(hash.sessionId); return; } if (!hash.sessionId && state.sessionId) renderList(); });
-  window.addEventListener('beforeunload', closeStream);
+  window.addEventListener('hashchange', () => { const hash = readHash(); if (hash.appId && hash.appId !== state.appId) { closeStream(); cancelLogRequest(); state.appId = hash.appId; const select = $('#appSelect'); if (select) select.value = hash.appId; state.sessionId = null; loadSessions(false); return; } if (hash.sessionId && hash.sessionId !== state.sessionId) { openSession(hash.sessionId); return; } if (!hash.sessionId && state.sessionId) renderList(); });
+  window.addEventListener('beforeunload', () => { cancelLogRequest(); closeStream(); });
   loadApps(false);
 })();
 </script>

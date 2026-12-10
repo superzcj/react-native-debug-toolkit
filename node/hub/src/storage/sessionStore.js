@@ -68,7 +68,7 @@ class SessionStore {
       this._db.exec("CREATE TABLE session_state (" +
         "id INTEGER PRIMARY KEY CHECK (id = 1), app_id TEXT NOT NULL, device_json TEXT NOT NULL," +
         "device_id TEXT NOT NULL, ack INTEGER NOT NULL, last_seen_at TEXT NOT NULL," +
-        "started_at TEXT NOT NULL, sync_state TEXT NOT NULL, source_ip TEXT NOT NULL);" +
+        "started_at TEXT NOT NULL, sync_state TEXT NOT NULL, source_ip TEXT NOT NULL, note TEXT);" +
         "CREATE TABLE events (sequence INTEGER PRIMARY KEY, ts INTEGER NOT NULL," +
         "received_at TEXT NOT NULL, type TEXT NOT NULL, severity TEXT NOT NULL, data_json TEXT NOT NULL);" +
         "CREATE INDEX idx_events_type ON events(type, sequence);" +
@@ -125,7 +125,7 @@ class SessionStore {
         params.device.manufacturer, params.device.model, sourceIp);
       const startedAt = toIsoInstant(params.startedAt) || parseIsoInstant(params.startedAt) && params.startedAt || now;
       this._state = this._db.prepare(
-        "INSERT INTO session_state VALUES (1, ?, ?, ?, 0, ?, ?, 'live', ?) RETURNING *",
+        "INSERT INTO session_state (id, app_id, device_json, device_id, ack, last_seen_at, started_at, sync_state, source_ip) VALUES (1, ?, ?, ?, 0, ?, ?, 'live', ?) RETURNING *",
       ).get(this._appId, deviceJson, deviceId, now, startedAt, sourceIp);
     } else {
       this._state.last_seen_at = now;
@@ -198,6 +198,37 @@ class SessionStore {
     return this._channelIds ??= new Set(this._device().logChannels?.map(channel => channel.id));
   }
 
+  setNote(rawNote) {
+    if (this._purged) return { ok: false, code: 'SESSION_EXPIRED' };
+    if (rawNote !== null && typeof rawNote !== 'string') {
+      return { ok: false, code: 'INVALID_ARGUMENT', message: 'note must be a string or null' };
+    }
+    const note = rawNote?.replace(/\s+/g, ' ').trim() || null;
+    if (note && note.length > 120) {
+      return { ok: false, code: 'INVALID_ARGUMENT', message: 'note must be at most 120 characters' };
+    }
+    const archived = !this._db;
+    this._openWriter();
+    try {
+      this._db.exec('BEGIN IMMEDIATE');
+      try {
+        if (!Object.hasOwn(this._state, 'note')
+            && !this._db.prepare('PRAGMA table_info(session_state)').all().some(column => column.name === 'note')) {
+          this._db.exec('ALTER TABLE session_state ADD COLUMN note TEXT');
+        }
+        this._db.prepare('UPDATE session_state SET note = ? WHERE id = 1').run(note);
+        this._db.exec('COMMIT');
+      } catch (error) {
+        try { this._db.exec('ROLLBACK'); } catch { /* SQLite may already have rolled back. */ }
+        throw error;
+      }
+      this._state.note = note;
+      return { ok: true, note };
+    } finally {
+      if (archived) this.archive();
+    }
+  }
+
   heartbeat(syncState) {
     if (this._purged) return { ok: false, code: 'SESSION_EXPIRED' };
     this._state.last_seen_at = new Date().toISOString();
@@ -212,7 +243,7 @@ class SessionStore {
       device: this._device(), ackThrough: state.ack, startedAt: state.started_at,
       lastSeenAt: state.last_seen_at,
       connectionState: Date.now() - Date.parse(state.last_seen_at) <= STALE_TIMEOUT_MS ? 'active' : 'stale',
-      syncState: state.sync_state, sourceIp: state.source_ip, truncated: false,
+      syncState: state.sync_state, sourceIp: state.source_ip, truncated: false, note: state.note ?? null,
     };
   }
 

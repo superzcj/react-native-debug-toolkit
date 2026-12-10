@@ -78,6 +78,7 @@ test('explicit levels take precedence over detail', () => {
     { ...entries[0]!, id: 'fatal', level: 'fatal' },
   ] satisfies LogChannelEntry[];
   expect(selectChannelLogs(levels).map((e) => e.id)).toEqual(['2', 'info']);
+  expect(selectChannelLogs(levels, 'info-error').map(e => e.id)).toEqual(['2', 'info', 'fatal']);
   expect(selectChannelLogs(levels, 'debug')).toEqual(levels);
   expect(selectChannelLogs(levels, 'error').map((e) => e.id)).toEqual(['fatal']);
 });
@@ -153,8 +154,8 @@ test('vehicle toolbar contains only level and module filters, plus Fold in Debug
     return controls.filter(node => node.type === 'TouchableOpacity')
       .flatMap(node => descendants(node.props.children as ReactNode).map(child => child.props.children));
   };
-  expect(filterLabels('info')).toEqual(['Info', 'Error (1)', 'Debug', 'ALL', '4G', 'BLE', 'ECU']);
-  expect(filterLabels('debug')).toEqual(['Info', 'Error (1)', 'Debug', 'Fold ×N', 'ALL', '4G', 'BLE', 'ECU']);
+  expect(filterLabels('info-error')).toEqual(['Info + Error', 'Info', 'Error (1)', 'Debug', 'ALL', '4G', 'BLE', 'ECU']);
+  expect(filterLabels('debug')).toEqual(['Info + Error', 'Info', 'Error (1)', 'Debug', 'Fold ×N', 'ALL', '4G', 'BLE', 'ECU']);
 });
 
 const httpMessage = [

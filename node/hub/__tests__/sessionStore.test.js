@@ -34,6 +34,44 @@ async function open(store) {
 }
 
 describe('SessionStore SQLite persistence', () => {
+  it('rolls back the v2 note migration if the write fails and retries without losing events', async () => {
+    const { dir, store } = makeStore();
+    let legacy, reopened;
+    try {
+      await open(store);
+      store.appendEvents(1, [wireEvent(1)]);
+      store._db.exec('ALTER TABLE session_state DROP COLUMN note');
+      store.close();
+      legacy = new SessionStore(dir, 'com.example.sqlite', sessionId);
+      legacy.initialize();
+      expect(legacy.getSessionInfo().note).toBeNull();
+      legacy._openWriter();
+      const prepare = legacy._db.prepare.bind(legacy._db);
+      const write = jest.spyOn(legacy._db, 'prepare').mockImplementation(sql => {
+        if (sql.startsWith('UPDATE session_state SET note')) {throw new Error('injected write failure');}
+        return prepare(sql);
+      });
+      expect(() => legacy.setNote('first attempt')).toThrow('injected write failure');
+      write.mockRestore();
+      expect(legacy.getSessionInfo().note).toBeNull();
+      expect(legacy._db.prepare('PRAGMA table_info(session_state)').all().map(column => column.name)).not.toContain('note');
+      expect(legacy.setNote('retried')).toEqual({ ok: true, note: 'retried' });
+      legacy.close();
+      reopened = new SessionStore(dir, 'com.example.sqlite', sessionId);
+      reopened.initialize();
+      expect(reopened.getSessionInfo()).toMatchObject({ ackThrough: 1, note: 'retried' });
+      expect(reopened.queryEvents().events.map(event => event.sequence)).toEqual([1]);
+      reopened.purge();
+      expect(reopened.setNote('late')).toEqual({ ok: false, code: 'SESSION_EXPIRED' });
+      expect(fs.existsSync(path.join(dir, 'session.db'))).toBe(false);
+    } finally {
+      reopened?.close();
+      legacy?.close();
+      store.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('appends in one batch and supports filters, literal text search, cursor, and bounded limits', async () => {
     const { dir, store } = makeStore();
     try {

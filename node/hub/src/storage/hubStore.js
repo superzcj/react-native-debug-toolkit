@@ -136,6 +136,14 @@ class HubStore {
     }
   }
 
+  setSessionNote(session, note) {
+    try {
+      return session.setNote(note);
+    } finally {
+      this._measure(session);
+    }
+  }
+
   getSession(sessionId) {
     const store = this._sessions.get(sessionId);
     if (store?.getSessionInfo().connectionState === 'stale') {
@@ -174,7 +182,7 @@ class HubStore {
     let sorted;
 
     if (order === 'sessionId') {
-      sorted = sessions.slice().sort((a, b) => a.sessionId.localeCompare(b.sessionId));
+      sorted = sessions.slice().sort((a, b) => a.sessionId < b.sessionId ? -1 : a.sessionId > b.sessionId ? 1 : 0);
       if (cursor) {
         const decoded = decodeSessionCursorStrict(cursor, appId, order);
         sorted = sorted.filter((info) => info.sessionId > decoded.afterSessionId);
