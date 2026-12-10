@@ -5,7 +5,7 @@ const path = require('path');
 const { DatabaseSync } = require('node:sqlite');
 const { generateDeviceId } = require('../protocol/deviceId');
 const { createEventEnvelope, createControlRecord } = require('../protocol/envelope');
-const { STALE_TIMEOUT_MS, MAX_ENVELOPE_BYTES } = require('../protocol/constants');
+const { STALE_TIMEOUT_MS, MAX_ENVELOPE_BYTES, SESSION_NOTE_MAX_CHARS } = require('../protocol/constants');
 const { validateWireEvent } = require('../protocol/validation');
 const { TIME_CLIP_MS, parseIsoInstant, toIsoInstant } = require('../protocol/time');
 
@@ -204,8 +204,8 @@ class SessionStore {
       return { ok: false, code: 'INVALID_ARGUMENT', message: 'note must be a string or null' };
     }
     const note = rawNote?.replace(/\s+/g, ' ').trim() || null;
-    if (note && note.length > 120) {
-      return { ok: false, code: 'INVALID_ARGUMENT', message: 'note must be at most 120 characters' };
+    if (note && note.length > SESSION_NOTE_MAX_CHARS) {
+      return { ok: false, code: 'INVALID_ARGUMENT', message: `note must be at most ${SESSION_NOTE_MAX_CHARS} characters` };
     }
     const archived = !this._db;
     this._openWriter();

@@ -861,3 +861,405 @@ test('device search combines note and ID matching with the online filter', () =>
   expect(filter(sessions, '002', false)).toEqual([sessions[1]]);
   expect(filter(sessions, 'phone', true)).toEqual([]);
 });
+
+test('search pre-renders details only for rows with detail matches and never highlights during exact ID filtering', () => {
+  const events = [
+    {
+      sequence: 1,
+      timestamp: 1000,
+      type: 'network',
+      data: {
+        request: { method: 'GET', url: 'https://api.example.com/v1/vehicles/unlock' },
+        response: { status: 200, data: { ok: true } },
+      },
+    },
+    {
+      sequence: 2,
+      timestamp: 2000,
+      type: 'network',
+      data: {
+        request: { method: 'POST', url: 'https://api.example.com/v1/commands' },
+        response: { status: 200, data: { action: 'unlock', state: 'done' } },
+      },
+    },
+    {
+      sequence: 3,
+      timestamp: 3000,
+      type: 'channel.ble',
+      data: {
+        category: 'TX',
+        message: 'line1\nunlock payload',
+        data: { correlationId: 'corr-unlock-1' },
+      },
+    },
+    {
+      sequence: 4,
+      timestamp: 4000,
+      type: 'channel.ble',
+      data: {
+        category: 'TX',
+        message: 'line1\nother body',
+        attachments: [{ label: 'note', value: 'unlock' }],
+      },
+    },
+  ];
+  const view = liveChannel(events, '');
+  view.state.search = 'unlock';
+  view.refreshLogList();
+
+  // Entry 1 matches only the URL path summary -> summary highlighted, detail stays lazy/empty
+  expect(view.markup).toMatch(/id="entry-1"[\s\S]*?<mark class="search-hit">unlock<\/mark>[\s\S]*?<div class="log-detail-inner"><\/div>/);
+  // Entry 2 matches inside response data -> detail pre-rendered with highlight
+  expect(view.markup).toMatch(/id="entry-2"[\s\S]*?<div class="log-detail-inner"><div class="detail-sections">[\s\S]*?<mark class="search-hit">unlock<\/mark>/);
+  // Entry 3 multiline channel matches inside message -> channel-raw pre-rendered with highlight
+  expect(view.markup).toMatch(/id="entry-3"[\s\S]*?<div class="channel-raw">[\s\S]*?<mark class="search-hit">unlock<\/mark>/);
+  // Entry 4 multiline channel matches only attachment (not message) -> channel-raw stays lazy
+  expect(view.markup).toMatch(/id="entry-4"[\s\S]*?<\/summary><\/details>/);
+
+  // Exact ID filter never triggers text highlight or pre-rendering even if search text is present
+  view.state.idFilter = { kind: 'correlationId', value: 'corr-unlock-1' };
+  view.refreshLogList();
+  expect(view.rows.map(row => row.id)).toEqual(['entry-3']);
+  expect(view.markup).not.toContain('mark class="search-hit"');
+  expect(view.markup).not.toContain('channel-raw');
+});
+
+test('sortOrder toggles chronological order, delta sign, newestPage, and preserves oldest-first TXT export', async () => {
+  const info = (n, ts) => vehicleEvent(n, `12-09 12:00:00.00${n} [Info] AppLog: App->Cloud POST /step/${n}`, 'info', '4G', ts);
+  const view = liveChannel([info(1, 100), info(2, 140), info(3, 190)], 'channel.vehicle');
+
+  // Default aligned vehicle timeline is ascending (oldest -> newest)
+  expect(view.rows.map(row => row.id)).toEqual(['entry-1', 'entry-2', 'entry-3']);
+  expect(view.markup).toContain('<small>+40ms</small>');
+
+  // Explicit desc flips aligned timeline and formats negative delta without +-
+  view.state.sortOrder = 'desc';
+  view.refreshLogList();
+  expect(view.rows.map(row => row.id)).toEqual(['entry-3', 'entry-2', 'entry-1']);
+  expect(view.markup).toContain('<small>-50ms</small>');
+  expect(view.markup).not.toContain('+-');
+
+  // Explicit asc on ordinary channel reverses default desc and puts newest on the last page
+  const bleEvents = Array.from({ length: 201 }, (_, i) => channelEvent(i + 1, 'TX'));
+  const bleView = liveChannel(bleEvents, 'channel.ble');
+  bleView.state.sortOrder = 'asc';
+  bleView.state.page = 1;
+  bleView.refreshLogList();
+  expect(bleView.rows[0].id).toBe('entry-1');
+  bleView.appendLiveEvent(channelEvent(202, 'TX'));
+  expect(bleView.state.pendingLiveUpdates).toBe(1);
+
+  // Non-vehicle TXT export stays oldest-first even when sortOrder is asc
+  const downloadChannelLogs = jest.fn();
+  const exportState = {
+    events: [
+      { sequence: 1, timestamp: 10, type: 'channel.ble', data: { message: 'first' } },
+      { sequence: 2, timestamp: 20, type: 'channel.ble', data: { message: 'second' } },
+    ],
+    sessionId: 'session',
+    selectedType: 'channel.ble',
+    search: '',
+    sortOrder: 'asc',
+  };
+  const runExport = fn('exportChannelText', 'exportChannelLogs', {
+    state: exportState,
+    filteredEvents: filterEvents({ state: exportState }),
+    isChannelType: type => type.startsWith('channel.'),
+    downloadChannelLogs, Blob, TXT_MAX_BYTES: 8 * 1024 * 1024,
+  });
+  await runExport();
+  expect(downloadChannelLogs).toHaveBeenCalledWith('first\nsecond', 'txt', 'channel.ble', 'session', undefined);
+});
+
+test('search hit navigation deduplicates summary/raw hits, opens ancestor details, and toggles expand-all', () => {
+  const start = html.indexOf('function collectSearchHits(');
+  const end = html.indexOf('function updateDetailNoteButton(', start);
+  const makeClassList = (initial = []) => {
+    const set = new Set(initial);
+    return {
+      add: name => set.add(name),
+      contains: name => set.has(name),
+      toggle: (name, force = !set.has(name)) => (force ? set.add(name) : set.delete(name)),
+    };
+  };
+  const outerDetails = { tagName: 'DETAILS', open: false, closest: () => null, parentElement: null };
+  const nestedDetails = { tagName: 'DETAILS', open: false, parentElement: outerDetails, closest: sel => sel === 'details' ? nestedDetails : null };
+  const expandBtn = { setAttribute: jest.fn() };
+  const logEntry = {
+    tagName: 'ARTICLE',
+    classList: makeClassList(['log-entry']),
+    querySelector: sel => sel === '.log-expand' ? expandBtn : null,
+    querySelectorAll: sel => sel === '.log-detail-inner mark.search-hit' ? [detailHit, rawHit] : [],
+  };
+  const makeMark = ({ inSummary, inRaw, inDetail, inChannelRaw, details, entry }) => ({
+    classList: makeClassList(['search-hit']),
+    scrollIntoView: jest.fn(),
+    closest: sel => {
+      if (sel === 'summary') { return inSummary ? { closest: inner => inner === '.channel-details' ? details : null } : null; }
+      if (sel === '[data-raw-event]') { return inRaw ? { closest: inner => inner === '.log-entry' ? entry : null } : null; }
+      if (sel === '.channel-raw') { return inChannelRaw ? {} : null; }
+      if (sel === 'details.channel-details') { return inChannelRaw ? details : null; }
+      if (sel === '.log-detail-inner') { return inDetail ? {} : null; }
+      if (sel === '.log-entry') { return entry || null; }
+      if (sel === 'details') { return details || null; }
+      return null;
+    },
+  });
+  const channelDetails = {
+    tagName: 'DETAILS',
+    open: false,
+    parentElement: null,
+    querySelector: sel => sel === '.channel-raw mark.search-hit' ? channelRawHit : null,
+  };
+  const channelSummaryHit = makeMark({ inSummary: true, details: channelDetails });
+  const channelRawHit = makeMark({ inChannelRaw: true, details: channelDetails });
+  const detailHit = makeMark({ inDetail: true, details: nestedDetails, entry: logEntry });
+  const rawHit = makeMark({ inRaw: true, inDetail: true, details: nestedDetails, entry: logEntry });
+
+  const state = { search: 'unlock', idFilter: null, activeHitIndex: -1 };
+  const nav = { hidden: true };
+  const count = { textContent: '' };
+  const prev = { disabled: true };
+  const next = { disabled: true };
+  const expandHits = { hidden: true, textContent: '', classList: makeClassList() };
+  const mount = {
+    querySelectorAll: sel => sel === 'mark.search-hit' ? [channelSummaryHit, channelRawHit, detailHit, rawHit] : [],
+  };
+  const elements = { '#logMount': mount, '#searchNav': nav, '#searchHitCount': count, '#prevHitBtn': prev, '#nextHitBtn': next, '#expandHitsBtn': expandHits };
+  const navFns = vm.runInNewContext(
+    html.slice(start, end) + '({ collectSearchHits, stepSearchHit, toggleExpandSearchHits, updateSearchNav })',
+    {
+      state,
+      activeSearchTerm: () => state.idFilter ? '' : state.search.trim().toLowerCase(),
+      $: sel => elements[sel],
+      t: key => key,
+    },
+  );
+
+  // Deduplicates channel summary duplicate and raw-event duplicate
+  expect(navFns.collectSearchHits()).toEqual([channelRawHit, detailHit]);
+
+  navFns.stepSearchHit(1);
+  expect(state.activeHitIndex).toBe(0);
+  expect(channelDetails.open).toBe(true);
+  expect(channelRawHit.scrollIntoView).toHaveBeenCalledTimes(1);
+  expect(count.textContent).toBe('1 / 2');
+
+  navFns.stepSearchHit(1);
+  expect(state.activeHitIndex).toBe(1);
+  expect(logEntry.classList.contains('expanded')).toBe(true);
+  expect(nestedDetails.open).toBe(true);
+  expect(expandBtn.setAttribute).toHaveBeenCalledWith('aria-expanded', 'true');
+  expect(count.textContent).toBe('2 / 2');
+
+  // Toggle collapse when all hit containers are open, then expand again
+  navFns.toggleExpandSearchHits();
+  expect(channelDetails.open).toBe(false);
+  expect(logEntry.classList.contains('expanded')).toBe(false);
+  expect(expandHits.innerHTML).toContain('data-arrow="expand"');
+  navFns.toggleExpandSearchHits();
+  expect(channelDetails.open).toBe(true);
+  expect(logEntry.classList.contains('expanded')).toBe(true);
+  expect(expandHits.innerHTML).toContain('data-arrow="collapse"');
+});
+
+test('compact toolbar markup retains step=1 precision, export popover, sort toggle, and note dialog', () => {
+  expect(html).toContain('id="timeWindowSelect"');
+  expect(html).toContain('id="customTimeBar"');
+  expect(html).toContain('id="historyFrom" step="1"');
+  expect(html).toContain('id="historyTo" step="1"');
+  expect(html).toContain('id="historyBanner"');
+  expect(html).toContain('id="detailNoteBtn"');
+  expect(html).toContain('id="noteDialog"');
+  expect(html).toContain('id="sortOrderBtn"');
+  expect(html).toContain('id="channelReset"');
+  expect(html).toContain('id="channelExportMenu"');
+  expect(html).toContain('id="searchNav"');
+  expect(html).toContain('id="newerSessionBanner"');
+  expect(html).toContain('data-module-toggle=');
+  expect(html).toContain('class="channel-col-level');
+  expect(html).toContain('data-module-level=');
+});
+
+test('scheme 2 unifies vehicle module toggles, keeps column dividers and tight per-column level selects with dynamic labels', () => {
+  const logs = [
+    vehicleEvent(1, '12-09 12:00:00.001 [Info] AppLog: App->Cloud POST /lock', 'info', '4G', 100),
+    vehicleEvent(2, '12-09 12:00:00.002 [Debug] AppBleLog: raw frame', 'debug', 'BLE', 200),
+    vehicleEvent(3, '12-09 12:00:00.003 [Error] AppBleLog: ble error', 'error', 'BLE', 300),
+    vehicleEvent(4, '12-09 12:00:00.004 [Error] AppLog: cloud error', 'error', '4G', 400),
+  ];
+  const view = liveChannel(logs, 'channel.vehicle');
+  // Default: 3 modules enabled -> aligned timeline with tight per-column level selects next to each title
+  expect(view.markup).toContain('channel-aligned');
+  expect(view.markup).toContain('data-module-level="4G"');
+  expect(view.markup).toContain('data-module-level="BLE"');
+  expect(view.markup).toContain('data-module-level="ECU"');
+  expect(view.rows.map(row => row.id)).toEqual(['entry-1', 'entry-3', 'entry-4']);
+
+  // Independent per-column overrides: 4G only Info, BLE Error, highlighting overridden selects
+  view.state.channelLevels = ['info', 'error'];
+  view.state.moduleLevels = { '4G': 'info', BLE: 'debug' };
+  view.refreshLogList();
+  expect(view.rows.map(row => row.id)).toEqual(['entry-1', 'entry-2', 'entry-3']);
+  expect(view.markup).toMatch(/class="channel-col-level is-override" data-module-level="4G"/);
+  expect(view.markup).toMatch(/class="channel-col-level is-override" data-module-level="BLE"/);
+  expect(view.markup).toMatch(/class="channel-col-level" data-module-level="ECU"/);
+
+  // Global multi-select Info + Debug (without Error) filters accordingly when no column overrides
+  view.state.moduleLevels = {};
+  view.state.channelLevels = ['info', 'debug'];
+  view.refreshLogList();
+  expect(view.rows.map(row => row.id)).toEqual(['entry-1', 'entry-2']);
+
+  // Disabling 2 modules leaves 1 active module -> auto-switches out of aligned timeline into single-column view
+  view.state.disabledModules = ['4G', 'ECU'];
+  view.state.channelLevels = ['info', 'error', 'debug'];
+  view.refreshLogList();
+  expect(view.markup).not.toContain('channel-aligned');
+  expect(view.markup).not.toContain('channel-head');
+  expect(view.rows.map(row => row.id)).toEqual(['entry-3', 'entry-2']);
+});
+
+test('findNewerDeviceSession detects only newer active sessions for the same deviceId', () => {
+  const findNewer = fn('findNewerDeviceSession', 'updateNewerSessionBanner');
+  const current = { sessionId: 's-1', deviceId: 'dev-a', startedAt: '2026-12-10T10:00:00.000Z', connectionState: 'stale' };
+  const sessions = [
+    current,
+    { sessionId: 's-old', deviceId: 'dev-a', startedAt: '2026-12-10T09:59:00.000Z', connectionState: 'active' },
+    { sessionId: 's-stale', deviceId: 'dev-a', startedAt: '2026-12-10T10:05:00.000Z', connectionState: 'stale' },
+    { sessionId: 's-other', deviceId: 'dev-b', startedAt: '2026-12-10T10:06:00.000Z', connectionState: 'active' },
+    { sessionId: 's-new-1', deviceId: 'dev-a', startedAt: '2026-12-10T10:01:00.000Z', connectionState: 'active' },
+    { sessionId: 's-new-2', deviceId: 'dev-a', startedAt: '2026-12-10T10:03:00.000Z', connectionState: 'active' },
+  ];
+  expect(findNewer(current, sessions)?.sessionId).toBe('s-new-2');
+  expect(findNewer({ ...current, deviceId: '' }, sessions)).toBeNull();
+});
+
+test('tab ordering puts vehicle channel first, remembers saved tab per app, and counts ordinary failures', () => {
+  const storage = new Map();
+  const localStorage = {
+    getItem: key => (storage.has(key) ? storage.get(key) : null),
+    setItem: (key, value) => storage.set(key, String(value)),
+  };
+  const start = html.indexOf('function failedCountsByType(');
+  const end = html.indexOf('function channelLevel(', start);
+  const events = [
+    { type: 'network', severity: 'error', data: { response: { status: 500 } } },
+    { type: 'console', severity: 'error', data: { message: 'boom' } },
+    { type: 'channel.vehicle', severity: 'error', data: { level: 'error' } },
+  ];
+  const tabs = vm.runInNewContext(
+    html.slice(start, end) + '({ failedCountsByType, orderedTypes, saveTab, resolveInitialTab })',
+    {
+      windowEvents: () => events,
+      isChannelType: type => type.startsWith('channel.'),
+      isFailed: event => event.severity === 'error',
+      channelDescriptors: () => [{ id: 'channel.ble' }, { id: 'channel.vehicle' }],
+      localStorage,
+    },
+  );
+  expect(tabs.orderedTypes({ track: 1, zustand: 1, console: 1, network: 1, 'channel.ble': 1, 'channel.vehicle': 1 })).toEqual([
+    'channel.vehicle', 'channel.ble', 'network', 'console', 'zustand', 'track',
+  ]);
+  expect(tabs.failedCountsByType()).toEqual({ '': 2, network: 1, console: 1 });
+  expect(tabs.resolveInitialTab('app1', { network: 1, 'channel.vehicle': 1 })).toBe('channel.vehicle');
+  tabs.saveTab('app1', 'network');
+  expect(tabs.resolveInitialTab('app1', { network: 1, 'channel.vehicle': 1 })).toBe('network');
+  tabs.saveTab('app1', '');
+  expect(tabs.resolveInitialTab('app1', { network: 1, 'channel.vehicle': 1 })).toBe('');
+});
+
+test('filterByIdentifier unlocks hidden channel levels and modules while preserving exact idFilter', () => {
+  const state = {
+    selectedType: 'channel.vehicle',
+    selectedCategory: '4G',
+    channelMinLevel: 'info',
+    moduleLevels: { BLE: 'error' },
+    disabledModules: ['ECU'],
+    failedOnly: true,
+    search: 'old',
+    idFilter: null,
+    activeHitIndex: 2,
+    page: 3,
+  };
+  const renderDetail = jest.fn();
+  const showToast = jest.fn();
+  const filterById = fn('filterByIdentifier', 'findNewerDeviceSession', {
+    state,
+    renderDetail,
+    showToast,
+    t: (key, params) => `${key}:${params?.key}`,
+    window: { scrollTo: jest.fn() },
+  });
+  filterById('commandId', 'cmd-12345');
+  expect(state).toMatchObject({
+    idFilter: { kind: 'commandId', value: 'cmd-12345' },
+    search: '',
+    selectedType: '',
+    selectedCategory: '',
+    failedOnly: false,
+    channelMinLevel: 'debug',
+    moduleLevels: {},
+    disabledModules: [],
+    activeHitIndex: -1,
+    page: 1,
+  });
+  expect(renderDetail).toHaveBeenCalledTimes(1);
+  expect(showToast).toHaveBeenCalledWith('web.filteredByIdToast:commandId');
+
+  // Top-level data.cmdId is also recognized by eventIdentifiers
+  const getIds = fn('eventIdentifiers', 'copyPayload');
+  expect(getIds({ data: { cmdId: 'top-cmd-9' } })).toMatchObject({ commandId: 'top-cmd-9' });
+});
+
+test('filterSessions supports short ID, notedOnly filter, and sorts active sessions first by recency', () => {
+  const filter = fn('filterSessions', 'renderDeviceCards', { deviceLabel: session => session.device });
+  const sessions = [
+    { device: 'Old Online', sessionId: '11111111-aaaa', note: '', connectionState: 'active', lastSeenAt: '2026-12-10T10:00:00Z' },
+    { device: 'Offline Noted', sessionId: '22222222-bbbb', note: 'Garage test', connectionState: 'stale', lastSeenAt: '2026-12-10T10:05:00Z' },
+    { device: 'New Online', sessionId: '33333333-cccc', note: 'BLE ok', connectionState: 'active', lastSeenAt: '2026-12-10T10:02:00Z' },
+  ];
+  expect(filter(sessions, '', false, false).map(s => s.sessionId)).toEqual(['33333333-cccc', '11111111-aaaa', '22222222-bbbb']);
+  expect(filter(sessions, '', false, true).map(s => s.sessionId)).toEqual(['33333333-cccc', '22222222-bbbb']);
+  expect(filter(sessions, '#bbbb', false, false).map(s => s.sessionId)).toEqual(['22222222-bbbb']);
+});
+
+test('highlightJson escapes HTML safely without breaking tokens and Zustand diff renders changed fields', () => {
+  const esc = fn('esc', 'stringify');
+  const highlightJson = fn('highlightJson', 'api', { esc });
+  const highlighted = highlightJson('{"msg": "<img src=x onerror=1>", "ok": true, "n": 42}');
+  expect(highlighted).toContain('<span class="json-key">&quot;msg&quot;:</span>');
+  expect(highlighted).toContain('<span class="json-string">&quot;&lt;img src=x onerror=1&gt;&quot;</span>');
+  expect(highlighted).toContain('<span class="json-boolean">true</span>');
+  expect(highlighted).toContain('<span class="json-number">42</span>');
+  expect(highlighted).not.toContain('<img');
+
+  const start = html.indexOf('function findStateChanges(');
+  const end = html.indexOf('function renderEventData(', start);
+  const zustand = vm.runInNewContext(
+    html.slice(start, end) + '({ findStateChanges, renderZustandData })',
+    {
+      isRecord: v => v !== null && typeof v === 'object' && !Array.isArray(v),
+      esc,
+      t: (key, params) => (params?.count !== undefined ? `${key}(${params.count})` : key),
+      renderSection: (title, body) => `<section data-title="${title}">${body}</section>`,
+      renderCollapsedSection: (title, body) => `<details data-title="${title}">${body}</details>`,
+      renderRows: () => '<rows/>',
+      renderValue: () => '<val/>',
+    },
+  );
+  const markup = zustand.renderZustandData({
+    storeName: 'vehicle',
+    action: 'lock',
+    prevState: { locked: false, battery: 80 },
+    nextState: { locked: true, battery: 80 },
+  });
+  expect(markup).toContain('data-title="web.changedFields(1)"');
+  expect(markup).toContain('class="state-diff-key">locked</td>');
+  expect(markup).toContain('class="state-diff-before">false</td>');
+  expect(markup).toContain('class="state-diff-after">true</td>');
+  expect(markup).not.toContain('>battery<');
+
+  const unchanged = zustand.renderZustandData({ storeName: 'vehicle', prevState: { a: 1 }, nextState: { a: 1 } });
+  expect(unchanged).not.toContain('state-diff-table');
+});

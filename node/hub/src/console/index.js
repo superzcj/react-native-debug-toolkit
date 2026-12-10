@@ -8,7 +8,9 @@ const localePath = path.join(__dirname, 'locales');
 const sharedLocalePath = path.join(__dirname, '../../../../src/i18n/locales');
 const supportedLocales = new Set(['auto', 'en', 'zh-CN']);
 let cachedHtml = null;
+let cachedHtmlMtime = 0;
 let cachedMessages = null;
+let cachedMessagesKey = '';
 
 function normalizeLocaleOption(value) {
   if (value == null || value === '') return 'auto';
@@ -30,7 +32,12 @@ function readJson(filePath) {
 }
 
 function loadMessages() {
-  if (cachedMessages) return cachedMessages;
+  const files = ['en', 'zh-CN'].flatMap(locale => [
+    path.join(sharedLocalePath, `${locale}.json`),
+    path.join(localePath, `${locale}.json`),
+  ]);
+  const key = files.map(file => fs.statSync(file).mtimeMs).join(':');
+  if (cachedMessages && cachedMessagesKey === key) { return cachedMessages; }
   const messages = {};
   for (const locale of ['en', 'zh-CN']) {
     const shared = readJson(path.join(sharedLocalePath, `${locale}.json`));
@@ -38,6 +45,7 @@ function loadMessages() {
     messages[locale] = { ...shared, ...web };
   }
   cachedMessages = messages;
+  cachedMessagesKey = key;
   return messages;
 }
 
@@ -52,26 +60,28 @@ function escapeJsonForHtml(value) {
 
 function createConsoleHandler(options = {}) {
   const locale = resolveHubLocale(options.locale);
-  const messages = loadMessages();
+  loadMessages();
   return function handleConsole(req, res, url, method) {
     if (method !== 'GET') return false;
 
     const pathname = url.pathname || url;
     if (pathname !== '/' && pathname !== '/console') return false;
 
-    if (!cachedHtml) {
-      try {
+    try {
+      const mtime = fs.statSync(consolePath).mtimeMs;
+      if (!cachedHtml || cachedHtmlMtime !== mtime) {
         cachedHtml = fs.readFileSync(consolePath, 'utf8');
-      } catch {
-        res.writeHead(500, { 'content-type': 'text/plain' });
-        res.end('Web Console not found');
-        return true;
+        cachedHtmlMtime = mtime;
       }
+    } catch {
+      res.writeHead(500, { 'content-type': 'text/plain' });
+      res.end('Web Console not found');
+      return true;
     }
 
     // Keep the template immutable: each Hub instance gets its own startup locale
     // and dictionary payload without mutating the module-level HTML cache.
-    const config = { locale, messages };
+    const config = { locale, messages: loadMessages() };
     const injected = `<script>window.__DT_HUB_CONFIG__=${escapeJsonForHtml(config)};</script>`;
     const html = cachedHtml
       .replace('<html lang="en">', `<html lang="${locale === 'zh-CN' ? 'zh-CN' : 'en'}">`)
