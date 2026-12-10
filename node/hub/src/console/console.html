@@ -15,13 +15,14 @@ header{display:flex;align-items:center;justify-content:space-between;padding:0 2
 header h1{font-size:15px;font-weight:600;letter-spacing:-.01em}header h1 span,.header-meta{font-family:var(--font-mono);font-size:11px;color:var(--text3);font-weight:400}.header-select{width:220px;max-width:26vw}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:32px;padding:0 12px;font:500 12px var(--font-sans);border:1px solid var(--border2);border-radius:var(--radius);background:var(--surface2);color:var(--text2);cursor:pointer;transition:all .15s;white-space:nowrap}.btn:hover:not(:disabled){background:var(--surface3);color:var(--text);border-color:var(--cyan-mid)}.btn:active:not(:disabled){transform:scale(.97)}.btn:disabled{opacity:.42;cursor:not-allowed}.btn.on{background:var(--cyan-dim);color:var(--cyan);border-color:var(--cyan-mid)}
 select,input[type=text],input[type=search],input[type=date],input[type=datetime-local]{width:100%;height:32px;padding:0 10px;font:12px var(--font-sans);background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:var(--radius);outline:none;transition:border-color .15s,background-color .15s,color .15s}select:focus,input:focus{border-color:var(--cyan)}input::placeholder{color:var(--text3)}
-.container{max-width:1160px;margin:0 auto;padding:28px 24px}.empty{text-align:center;padding:80px 20px;color:var(--text3)}.empty-icon{font:40px var(--font-mono);margin-bottom:16px;opacity:.3}.empty p{font-size:14px;line-height:1.8}
+.container{max-width:1160px;margin:0 auto;padding:28px 24px}.container.is-wide{max-width:none;padding-inline:24px}.empty{text-align:center;padding:80px 20px;color:var(--text3)}.empty-icon{font:40px var(--font-mono);margin-bottom:16px;opacity:.3}.empty p{font-size:14px;line-height:1.8}
 .section-title{font-size:13px;font-weight:600;color:var(--text2);text-transform:uppercase;letter-spacing:.08em;margin-bottom:12px;display:flex;align-items:center;gap:8px}.section-title::after{content:'';flex:1;height:1px;background:var(--border)}.session-toolbar{display:flex;align-items:center;gap:10px;margin-bottom:14px;padding:8px 12px;background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius);flex-wrap:wrap}
 .device-grid{display:flex;flex-direction:column;gap:6px}.device-card{display:grid;grid-template-columns:minmax(0,1.6fr) auto auto 20px;align-items:center;gap:14px;width:100%;padding:14px 18px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);color:var(--text);font-family:var(--font-sans);text-align:left;cursor:pointer;transition:all .15s}.device-card:hover{background:var(--surface2);border-color:var(--border2);transform:translateX(3px);box-shadow:0 0 0 1px var(--cyan-dim),0 4px 16px rgba(0,0,0,.3)}.device-card:focus-visible{outline:1px solid var(--cyan);outline-offset:2px}.device-note{font-size:13.5px;font-weight:600;color:var(--cyan);line-height:1.4;margin-bottom:3px;word-break:break-word}.device-title{font-size:13px;font-weight:600;line-height:1.45;word-break:break-word}.device-card.has-note .device-title{font-size:11.5px;font-weight:500;color:var(--text2);font-family:var(--font-mono)}.device-subtitle,.device-meta-line{font:11px var(--font-mono);color:var(--text2);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.device-sid{color:var(--text3);font-family:var(--font-mono);font-weight:500}.device-meta-line{color:var(--text3)}.device-meta-line strong{font-family:var(--font-sans);font-weight:600;color:var(--text2);margin-right:5px}.device-tags{display:flex;gap:6px;flex-wrap:wrap}.note-edit-btn{display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 10px;font:500 11px var(--font-sans);border:1px solid var(--border2);border-radius:4px;background:var(--surface2);color:var(--text2);cursor:pointer;transition:all .15s;white-space:nowrap}.note-edit-btn:hover{border-color:var(--cyan-mid);color:var(--cyan);background:var(--surface3)}.tag,.badge{font:500 10px var(--font-mono);padding:2px 8px;border-radius:3px}.tag{background:var(--cyan-dim);color:var(--cyan);border:1px solid rgba(0,229,255,.1)}.tag-live{background:var(--green-dim);color:var(--green)}.tag-paused{background:var(--amber-dim);color:var(--amber)}.tag-offline{background:var(--surface3);color:var(--text3)}.device-arrow{color:var(--text3);font-size:16px}.device-card:hover .device-arrow{color:var(--cyan)}
 .back-link{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text3);margin-bottom:0;padding:6px 0;cursor:pointer;background:none;border:0}.back-link:hover{color:var(--cyan)}.detail-chrome{position:sticky;top:56px;z-index:90;background:var(--bg);padding:4px 0 12px;margin-bottom:8px}.detail-bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:4px 0 10px}.detail-bar-meta{font:11px var(--font-mono);color:var(--text3);flex:1;min-width:0}.detail-header{background:var(--surface);border:1px solid var(--border);border-left:3px solid var(--cyan);border-radius:var(--radius);padding:20px 24px;margin-bottom:20px}.detail-meta{display:flex;gap:20px;flex-wrap:wrap}.detail-meta-item{font:11px var(--font-mono);color:var(--text3)}.detail-meta-item strong{color:var(--text2);font-weight:500}.device-info{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px;padding-top:10px;border-top:1px solid var(--border)}.device-badge{font:11px var(--font-mono);padding:3px 10px;border:1px solid var(--border);border-radius:4px;background:var(--surface2);color:var(--text2)}.live-badge{font:11px var(--font-mono);padding:3px 10px;border:1px solid rgba(0,229,255,.15);border-radius:4px;background:var(--cyan-dim);color:var(--cyan)}
 .detail-note-btn{display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 10px;font:500 11px var(--font-sans);border:1px solid var(--border2);border-radius:4px;background:var(--surface2);color:var(--text2);cursor:pointer;transition:all .15s;white-space:nowrap;max-width:340px;overflow:hidden;text-overflow:ellipsis}.detail-note-btn:hover{border-color:var(--cyan-mid);color:var(--cyan);background:var(--surface3)}.detail-note-btn.has-note{border-color:var(--cyan-mid);background:var(--cyan-dim);color:var(--cyan)}.note-dialog{margin:auto;padding:0;border:1px solid var(--border2);border-radius:8px;background:var(--surface);color:var(--text);width:min(460px,calc(100vw - 32px));box-shadow:0 16px 48px rgba(0,0,0,.6)}.note-dialog::backdrop{background:rgba(4,8,18,.68);backdrop-filter:blur(4px)}.note-dialog-form{padding:18px 20px;display:flex;flex-direction:column;gap:12px}.note-dialog-title{font-size:14px;font-weight:600;color:var(--text)}.note-dialog-sub{font:11px var(--font-mono);color:var(--text3);margin-top:-6px}.note-dialog-counter{font:11px var(--font-mono);color:var(--text3);text-align:right;margin-top:-6px}.note-dialog-actions{display:flex;align-items:center;gap:8px;justify-content:flex-end;margin-top:4px}.note-dialog-clear{margin-right:auto}
 .tabs{display:flex;gap:2px;margin-bottom:12px;padding:3px;background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius);overflow-x:auto}.tab{padding:7px 16px;font:500 12px var(--font-sans);border:0;border-radius:4px;background:transparent;color:var(--text3);cursor:pointer;white-space:nowrap}.tab:hover{color:var(--text2);background:var(--surface)}.tab.active{background:var(--cyan);color:var(--bg);font-weight:600;box-shadow:0 0 12px rgba(0,229,255,.25)}.tab .count{font-weight:400;opacity:.7;margin-left:3px;font-size:11px}.tab .tab-err{color:var(--red);font-weight:600;margin-left:4px;font-size:11px}.tab.active .tab-err{color:#fff;background:rgba(255,23,68,.85);padding:0 5px;border-radius:9px}.tab .tab-err[hidden]{display:none}
 .newer-session-banner{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 10px;padding:8px 14px;background:var(--green-dim);border:1px solid rgba(0,230,118,.32);border-radius:var(--radius);font:12px var(--font-sans);color:var(--green)}.newer-session-banner[hidden]{display:none}.newer-session-banner .banner-actions{display:flex;align-items:center;gap:6px;margin-left:auto}.newer-session-banner .btn{height:26px;padding:0 10px;font-size:11px}
+.context-banner{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 10px;padding:7px 12px;background:var(--cyan-dim);border:1px solid var(--cyan-mid);border-radius:var(--radius);font:12px var(--font-sans);color:var(--cyan)}.context-banner[hidden]{display:none}.context-banner .banner-actions{display:flex;align-items:center;gap:6px;margin-left:auto}.context-banner .btn{height:26px;padding:0 10px;font-size:11px}
 .state-diff-table{width:100%;border-collapse:collapse;font:11px/1.5 var(--font-mono)}.state-diff-table th,.state-diff-table td{padding:6px 8px;text-align:left;vertical-align:top;border-top:1px solid rgba(30,45,74,.5);word-break:break-word}.state-diff-table thead th{border-top:0;color:var(--text3);font-weight:600;font-size:10px;text-transform:uppercase}.state-diff-key{color:var(--cyan);font-weight:600;white-space:nowrap}.state-diff-before{color:var(--red);background:rgba(255,23,68,.06)}.state-diff-after{color:var(--green);background:rgba(0,230,118,.06)}
 .channel-toggle.on::before{content:'✓ ';font-weight:700}
   .toolbar{display:flex;align-items:center;gap:10px;margin-bottom:10px;padding:8px 12px;background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius);flex-wrap:wrap}.search-wrap{flex:1;min-width:180px;position:relative;display:flex;align-items:center}input[type=text].search-input,input[type=search].search-input{padding:0 30px 0 32px;font-family:var(--font-mono)}.search-icon{position:absolute;left:10px;top:50%;transform:translateY(-50%);width:14px;height:14px;display:inline-flex;align-items:center;justify-content:center;color:var(--text3);pointer-events:none}.search-clear{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:20px;height:20px;display:inline-flex;align-items:center;justify-content:center;background:none;border:0;border-radius:4px;color:var(--text3);cursor:pointer;font-size:14px;line-height:1}.search-clear:hover{color:var(--text);background:var(--surface2)}.search-clear[hidden]{display:none}.search-nav{display:inline-flex;align-items:center;gap:4px;flex:0 0 auto}.search-nav[hidden]{display:none}.search-hit-count{font:11px var(--font-mono);color:var(--text2);padding:0 4px;white-space:nowrap}.search-nav-btn{height:32px;padding:0 9px;font-size:11px}mark.search-hit{background:rgba(255,171,0,.32);color:var(--text);border-radius:2px;padding:0 1px}mark.search-hit.active{background:var(--amber);color:var(--bg);box-shadow:0 0 0 2px rgba(255,171,0,.45);font-weight:600}.time-window-wrap{position:relative;display:inline-flex;align-items:center;flex:0 0 auto}.time-window-icon,.time-window-caret{position:absolute;top:50%;transform:translateY(-50%);display:inline-flex;align-items:center;justify-content:center;color:var(--text3);pointer-events:none}.time-window-icon{left:10px;width:13px;height:13px}.time-window-caret{right:9px;width:12px;height:12px}select.time-window-select{width:auto;min-width:124px;padding:0 26px 0 28px;font:500 12px var(--font-sans);background:var(--surface2);color:var(--text2);border:1px solid var(--border2);cursor:pointer;appearance:none;-webkit-appearance:none}select.time-window-select:hover:not(:disabled){background:var(--surface3);color:var(--text);border-color:var(--cyan-mid)}select.time-window-select.on{background:var(--cyan-dim);color:var(--cyan);border-color:var(--cyan-mid)}.time-window-wrap.on .time-window-icon,.time-window-wrap.on .time-window-caret{color:var(--cyan)}.custom-time-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 10px;padding:8px 12px;background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius);font:12px var(--font-mono);color:var(--text2)}.custom-time-bar[hidden],.history-banner[hidden]{display:none}.custom-time-bar input[type=datetime-local]{width:auto;height:30px;padding:0 8px;font:12px var(--font-mono);background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:var(--radius);color-scheme:dark}.history-banner{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 10px;padding:7px 12px;background:var(--cyan-dim);border:1px solid var(--cyan-mid);border-radius:var(--radius);font:12px var(--font-mono);color:var(--cyan)}.history-banner.is-capped{color:var(--amber);border-color:rgba(255,171,0,.4);background:var(--amber-dim)}.history-banner .btn{margin-left:auto;height:26px;padding:0 10px;font-size:11px}.toggle-label{font:12px var(--font-mono);color:var(--text2);display:flex;align-items:center;gap:6px;cursor:pointer;background:none;border:0;padding:0}.toggle{position:relative;width:32px;height:18px;background:var(--surface3);border:1px solid var(--border2);border-radius:9px}.toggle.on{background:var(--red);border-color:var(--red)}.toggle::after{content:'';position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:#fff;transition:transform .15s}.toggle.on::after{transform:translateX(14px)}
@@ -59,6 +60,7 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
 .channel-aligned{--channel-columns:104px repeat(var(--module-count),minmax(0,1fr))}
 .channel-head,.channel-entry{display:grid;grid-template-columns:var(--channel-columns,88px 48px minmax(0,1fr));gap:10px;align-items:start;padding:7px 8px;border-bottom:1px solid var(--border);font:12px/1.55 var(--font-mono);font-variant-numeric:tabular-nums}
 .channel-head{color:var(--text2);background:var(--surface);border-radius:var(--radius) var(--radius) 0 0}
+.channel-aligned .channel-head{position:sticky;top:var(--channel-head-top,168px);z-index:80;box-shadow:0 2px 8px rgba(0,0,0,.35);border-bottom:1px solid var(--border2)}
 .channel-head small,.channel-time small,.channel-muted{color:var(--text2);font-size:11px}
 .channel-time{color:var(--text2)}
 .channel-time small,.channel-muted{display:block}
@@ -74,11 +76,43 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
 .channel-entry:has(.channel-details):hover{background:rgba(255,255,255,.025)}
 .channel-raw{background:var(--surface);border-radius:var(--radius);padding:8px;margin-top:6px}
 .channel-raw-bar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px}
-.channel-raw .channel-copy{display:flex;margin:0 0 0 auto}
+.channel-raw-actions{display:inline-flex;align-items:center;gap:6px;margin-left:auto}
+.channel-view-switch{display:inline-flex;gap:0}
+.channel-view-switch .btn{height:24px;padding:0 8px;font-size:11px;border-radius:0;margin-right:-1px}
+.channel-view-switch .btn:first-child{border-radius:4px 0 0 4px}
+.channel-view-switch .btn:last-child{border-radius:0 4px 4px 0;margin-right:0}
+.channel-raw .channel-copy{display:flex;height:24px;padding:0 9px;font-size:11px;margin:0}
+.channel-body[hidden],.channel-fmt[hidden]{display:none}
+.channel-fmt{display:flex;flex-direction:column;gap:8px}
+.channel-fmt-hero{display:flex;align-items:flex-start;gap:8px;flex-wrap:wrap;padding:7px 10px;border:1px solid var(--border);border-radius:4px;background:rgba(0,0,0,.18);font:12px/1.5 var(--font-mono);word-break:break-all}
+.channel-fmt-dir{flex:0 0 auto;padding:1px 6px;border-radius:3px;font:600 10px var(--font-mono);background:var(--cyan-dim);color:var(--cyan)}
+.channel-fmt-dir.is-resp{background:var(--green-dim);color:var(--green)}
+.channel-fmt-dir.is-err{background:var(--red-dim);color:var(--red)}
+.channel-fmt-status{flex:0 0 auto;padding:1px 6px;border-radius:3px;font:700 11px var(--font-mono);background:var(--green-dim);color:var(--green)}
+.channel-fmt-status.is-err{background:var(--red-dim);color:var(--red)}
+.channel-fmt-timing{color:var(--text3);font-size:11px;margin-left:auto}
+.channel-fmt-timing.slow{color:var(--amber);font-weight:600}
+.channel-fmt-block{border:1px solid var(--border);border-radius:4px;background:rgba(0,0,0,.16);overflow:hidden}
+.channel-fmt-label{padding:4px 10px;font:600 10px var(--font-mono);text-transform:uppercase;letter-spacing:.06em;color:var(--text3);border-bottom:1px solid rgba(30,45,74,.6);background:rgba(0,229,255,.04)}
+.channel-fmt-block .json-block{padding:8px 10px;max-height:360px}
+.channel-fmt-collapse{border:1px solid var(--border);border-radius:4px;background:rgba(0,0,0,.14);overflow:hidden}
+.channel-fmt-collapse>summary{padding:5px 10px;cursor:pointer;font:600 10px var(--font-mono);text-transform:uppercase;letter-spacing:.06em;color:var(--text2);list-style:none;display:flex;align-items:center;gap:6px}
+.channel-fmt-collapse>summary::-webkit-details-marker{display:none}
+.channel-fmt-collapse>summary::before{content:'▸';color:var(--text3);transition:transform .15s}
+.channel-fmt-collapse[open]>summary::before{transform:rotate(90deg);color:var(--cyan)}
+.channel-fmt-collapse .json-block{padding:8px 10px;border-top:1px solid rgba(30,45,74,.6);max-height:240px}
 .channel-ids{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}
 .channel-ids-inline{margin-left:8px;vertical-align:middle}
-.id-chip{display:inline-flex;align-items:center;gap:4px;padding:2px 7px;font:11px var(--font-mono);border:1px solid var(--cyan-mid);border-radius:4px;background:var(--cyan-dim);color:var(--cyan);cursor:pointer;transition:all .15s;white-space:nowrap}
-.id-chip:hover{background:rgba(0,229,255,.22);border-color:var(--cyan)}
+.id-chip,.context-chip{display:inline-flex;align-items:center;gap:4px;padding:2px 7px;font:11px var(--font-mono);border:1px solid var(--cyan-mid);border-radius:4px;background:var(--cyan-dim);color:var(--cyan);cursor:pointer;transition:all .15s;white-space:nowrap}
+.id-chip:hover,.context-chip:hover{background:rgba(0,229,255,.22);border-color:var(--cyan)}
+.context-chip{border-color:var(--border2);background:var(--surface2);color:var(--text2)}
+.context-chip:hover{color:var(--cyan);border-color:var(--cyan-mid);background:var(--cyan-dim)}
+@keyframes contextPulse{0%{box-shadow:0 0 0 2px var(--cyan),inset 3px 0 0 var(--cyan);background:rgba(0,229,255,.16)}70%{box-shadow:0 0 0 2px rgba(0,229,255,.35),inset 3px 0 0 var(--cyan);background:rgba(0,229,255,.08)}100%{box-shadow:none;background:transparent}}
+.is-context-target{animation:contextPulse 2.4s ease-out}
+.scroll-nav{position:fixed;right:20px;bottom:74px;z-index:95;display:flex;flex-direction:column;gap:6px}
+.scroll-nav[hidden]{display:none}
+.scroll-nav-btn{width:34px;height:34px;padding:0;border-radius:50%;border:1px solid var(--border2);background:rgba(17,24,39,.9);color:var(--text2);font:600 14px var(--font-mono);cursor:pointer;backdrop-filter:blur(8px);box-shadow:0 4px 14px rgba(0,0,0,.4);transition:all .15s}
+.scroll-nav-btn:hover{color:var(--cyan);border-color:var(--cyan-mid);background:var(--surface2)}
 .channel-error .channel-preview,.channel-error-count{color:var(--red)}
 @media(max-width:640px){.channel-aligned{min-width:650px}#logMount:has(.channel-aligned){overflow:auto}}
 
@@ -98,6 +132,10 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
 </header>
 <main class="container" id="app"></main>
 <div class="toast" id="toast"></div>
+<div class="scroll-nav" id="scrollNav" hidden>
+  <button type="button" class="scroll-nav-btn" id="scrollTopBtn" aria-label="Scroll to top">↑</button>
+  <button type="button" class="scroll-nav-btn" id="scrollBottomBtn" aria-label="Scroll to bottom">↓</button>
+</div>
 <dialog class="note-dialog" id="noteDialog">
   <form class="note-dialog-form" id="noteForm" method="dialog">
     <div class="note-dialog-title" id="noteDialogTitle"></div>
@@ -152,7 +190,7 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
   const LIST_POLL_MS = 3000;
   const SESSION_WATCH_MS = 5000;
   const SEARCH_DEBOUNCE_MS = 150;
-  const state = { appId: '', sessions: [], sessionFilter: { search: '', notedOnly: false, onlineOnly: false }, sessionId: null, session: null, newerSession: null, dismissedNewerSessionId: null, sessionWatchTimer: null, searchTimer: null, activeHitIndex: -1, sortOrder: null, timeWindowPreset: '', eventBuckets: new Map(), selectedType: '', selectedCategory: '', failedOnly: false, channelMinLevel: 'info-error', channelLevels: ['info', 'error'], search: '', page: 1, stream: null, streamStatus: 'paused', streamGeneration: 0, maxSequence: 0, pendingLiveUpdates: 0, didAutoOpen: false, listPollTimer: null, sessionsLoaded: false, loadedAppId: null };
+  const state = { appId: '', sessions: [], sessionFilter: { search: '', notedOnly: false, onlineOnly: false }, sessionId: null, session: null, newerSession: null, dismissedNewerSessionId: null, contextReturn: null, sessionWatchTimer: null, searchTimer: null, activeHitIndex: -1, sortOrder: null, timeWindowPreset: '', eventBuckets: new Map(), selectedType: '', selectedCategory: '', failedOnly: false, channelMinLevel: 'info-error', channelLevels: ['info', 'error'], search: '', page: 1, stream: null, streamStatus: 'paused', streamGeneration: 0, maxSequence: 0, pendingLiveUpdates: 0, didAutoOpen: false, listPollTimer: null, sessionsLoaded: false, loadedAppId: null };
   const EVENT_WINDOW = 1000;
   const HISTORY_LIMIT = 5000;
   const TXT_MAX_BYTES = 8 * 1024 * 1024;
@@ -162,6 +200,10 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
   $('#appSelect').setAttribute('aria-label', t('web.app'));
   $('#appSelect option').textContent = t('web.loading');
   $('#refreshBtn').textContent = '↻ ' + t('web.refresh');
+  $('#scrollTopBtn')?.setAttribute('title', t('web.scrollTop'));
+  $('#scrollTopBtn')?.setAttribute('aria-label', t('web.scrollTop'));
+  $('#scrollBottomBtn')?.setAttribute('title', t('web.scrollBottom'));
+  $('#scrollBottomBtn')?.setAttribute('aria-label', t('web.scrollBottom'));
 
   function esc(value) {
     return String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -183,8 +225,19 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
   function formatTime(value) { if (!value) return '-'; const date = new Date(value); return Number.isNaN(date.getTime()) ? '-' : date.toLocaleString(LOCALE, { hour12: false }); }
   function formatTimeShort(value) { if (!value) return ''; const date = new Date(value); return Number.isNaN(date.getTime()) ? '' : date.toLocaleTimeString(LOCALE, { hour12: false }); }
   function formatAge(value) { const ms = Date.now() - new Date(value).getTime(); if (!Number.isFinite(ms)) return ''; const seconds = Math.max(0, Math.floor(ms / 1000)); if (seconds < 60) return t('web.secondsAgo', { count: seconds }); if (seconds < 3600) return t('web.minutesAgo', { count: Math.floor(seconds / 60) }); if (seconds < 86400) return t('web.hoursAgo', { count: Math.floor(seconds / 3600) }); return t('web.daysAgo', { count: Math.floor(seconds / 86400) }); }
-  function readHash() { const parts = (location.hash || '').replace(/^#\/?/, '').split('/').filter(Boolean).map(part => { try { return decodeURIComponent(part); } catch { return part; } }); return { appId: parts[0] || '', sessionId: parts[1] || '' }; }
-  function writeHash(appId, sessionId) { const next = appId ? '#/' + encodeURIComponent(appId) + (sessionId ? '/' + encodeURIComponent(sessionId) : '') : '#/'; if (location.hash !== next) history.replaceState(null, '', next); }
+  function readHash() {
+    const raw = (location.hash || '').replace(/^#\/?/, '');
+    const qIndex = raw.indexOf('?');
+    const pathPart = qIndex >= 0 ? raw.slice(0, qIndex) : raw;
+    const queryPart = qIndex >= 0 ? raw.slice(qIndex + 1) : '';
+    const parts = pathPart.split('/').filter(Boolean).map(part => { try { return decodeURIComponent(part); } catch { return part; } });
+    return { appId: parts[0] || '', sessionId: parts[1] || '', params: new URLSearchParams(queryPart) };
+  }
+  function writeHash(appId, sessionId, queryString) {
+    const query = queryString ? '?' + queryString : '';
+    const next = appId ? '#/' + encodeURIComponent(appId) + (sessionId ? '/' + encodeURIComponent(sessionId) + query : '') : '#/';
+    if (location.hash !== next) history.replaceState(null, '', next);
+  }
   function sessionStatus(session) { if (session.syncState === 'paused') return { label: t('web.pausedStatus'), cls: 'paused' }; if (session.connectionState === 'active') return { label: t('web.online'), cls: 'live' }; return { label: t('web.offline'), cls: 'offline' }; }
   function formatBytes(bytes) { if (bytes < 1024) return bytes + ' B'; if (bytes < 1048576) return (bytes / 1024).toFixed(1) + ' KB'; if (bytes < 1073741824) return (bytes / 1048576).toFixed(1) + ' MB'; return (bytes / 1073741824).toFixed(2) + ' GB'; }
   function isChannelType(type) { return channelDescriptors().some(channel => channel.id === type); }
@@ -205,7 +258,7 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
       commandId: data.data?.commandId ?? data.commandId ?? data.data?.cmdId ?? data.cmdId ?? data.response?.data?.commandId,
     };
   }
-  function copyPayload(event, kind) { if (!event) return ''; const data = isRecord(event.data) ? event.data : { value: event.data }; const request = isRecord(data.request) ? data.request : data; const response = isRecord(data.response) ? data.response : null; if (kind === 'correlationId' || kind === 'commandId') return String(eventIdentifiers(event)[kind] ?? ''); if (kind === 'url') return request.url || ''; if (kind === 'request') return request.body == null ? '' : formatJson(request.body); if (kind === 'response') return response && response.data != null ? formatJson(response.data) : data.error ? String(data.error) : ''; if (kind === 'curl') return buildCurl(request); if (kind === 'channel-message') return data.message ?? ''; if (kind === 'message') { const messages = Array.isArray(data.data) ? data.data : data.data !== undefined ? [data.data] : [data.message]; return messages.filter(value => value !== undefined).map(value => typeof value === 'string' ? value : formatJson(value)).join('\n'); } return stringify(event); }
+  function copyPayload(event, kind) { if (!event) return ''; if (kind === 'snippet') return typeof buildDiagnosticSnippet === 'function' ? buildDiagnosticSnippet(event) : stringify(event); const data = isRecord(event.data) ? event.data : { value: event.data }; const request = isRecord(data.request) ? data.request : data; const response = isRecord(data.response) ? data.response : null; if (kind === 'correlationId' || kind === 'commandId') return String(eventIdentifiers(event)[kind] ?? ''); if (kind === 'url') return request.url || ''; if (kind === 'request') return request.body == null ? '' : formatJson(request.body); if (kind === 'response') return response && response.data != null ? formatJson(response.data) : data.error ? String(data.error) : ''; if (kind === 'curl') return buildCurl(request); if (kind === 'channel-message') return data.message ?? ''; if (kind === 'message') { const messages = Array.isArray(data.data) ? data.data : data.data !== undefined ? [data.data] : [data.message]; return messages.filter(value => value !== undefined).map(value => typeof value === 'string' ? value : formatJson(value)).join('\n'); } return stringify(event); }
   function copyButton(kind, sequence, label) { const title = esc(t('common.copy') + ' ' + label); return '<button type="button" class="copy-btn" data-copy-kind="' + esc(kind) + '" data-copy-sequence="' + sequence + '" title="' + title + '" aria-label="' + title + '">⧉</button>'; }
   function idFilterButton(kind, value) {
     const label = esc(value ? t('web.filterByIdHint', { key: kind, value: String(value) }) : t('web.filterId', { kind }));
@@ -348,7 +401,8 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
       [t('web.received'), formatTime(event.receivedAt)],
       ...Object.entries(ids).map(([key, value]) => [key, value, copyButton(key, event.sequence, key) + idFilterButton(key, value)]),
     ]);
-    return '<div class="detail-sections">' + renderEventData(event) + renderCollapsedSection(t('web.eventMetadata'), metadata) + '<div data-raw-event="1">' + renderCollapsedSection(t('web.rawEvent'), renderValue(event)) + '</div></div>';
+    const snippetBar = '<div class="channel-raw-bar" style="margin-bottom:0"><div class="channel-raw-actions"><button type="button" class="btn channel-copy" data-copy-kind="snippet" data-copy-sequence="' + event.sequence + '" title="' + esc(t('web.copySnippetHint')) + '">⧉ ' + esc(t('web.copySnippet')) + '</button></div></div>';
+    return '<div class="detail-sections">' + snippetBar + renderEventData(event) + renderCollapsedSection(t('web.eventMetadata'), metadata) + '<div data-raw-event="1">' + renderCollapsedSection(t('web.rawEvent'), renderValue(event)) + '</div></div>';
   }
   function showToast(message) { const toast = $('#toast'); toast.textContent = message; toast.classList.add('show'); setTimeout(() => toast.classList.remove('show'), 1800); }
 
@@ -358,7 +412,9 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
     if (typeof stopSessionWatch === 'function') stopSessionWatch();
     cancelLogRequest();
     if (state.searchTimer) { clearTimeout(state.searchTimer); state.searchTimer = null; }
-    state.sessionId = null; state.session = null; state.newerSession = null; state.dismissedNewerSessionId = null; state.history = null; state.timeWindowPreset = ''; state.sortOrder = null; state.activeHitIndex = -1; state.eventBuckets.clear(); state.pendingLiveUpdates = 0;
+    state.sessionId = null; state.session = null; state.newerSession = null; state.dismissedNewerSessionId = null; state.contextReturn = null; state.history = null; state.timeWindowPreset = ''; state.sortOrder = null; state.activeHitIndex = -1; state.eventBuckets.clear(); state.pendingLiveUpdates = 0;
+    if (typeof applyLayoutWidth === 'function') applyLayoutWidth();
+    if (typeof updateScrollNav === 'function') updateScrollNav();
     writeHash(state.appId, '');
     if (!state.appId) { app.innerHTML = '<div class="empty"><div class="empty-icon">_</div><p>' + esc(t('web.noApps')) + '</p></div>'; scheduleListPolling(); return; }
     if (!state.sessions.length) { app.innerHTML = '<div class="empty"><div class="empty-icon">_</div><p>' + esc(t('web.noDeviceLogs')) + '</p><p style="margin-top:12px;font-size:13px">' + esc(t('web.openAppHint')) + '</p></div>'; scheduleListPolling(); return; }
@@ -720,6 +776,138 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
     }
     return flipForFold ? rows.reverse() : rows;
   }
+  function hasActiveFilter() {
+    if (typeof state === 'undefined') return false;
+    if (state.idFilter || String(state.search || '').trim()) return true;
+    if (isChannelType(state.selectedType)) {
+      const levels = activeChannelLevels();
+      const missingInfo = !levels.includes('info');
+      const hasRestrictiveOverride = Boolean(state.moduleLevels
+        && Object.values(state.moduleLevels).some(spec => spec === 'error'));
+      return missingInfo || hasRestrictiveOverride || Boolean(state.selectedCategory);
+    }
+    return Boolean(state.failedOnly);
+  }
+  function renderContextButton(sequence, compact = false) {
+    if (!hasActiveFilter()) return '';
+    const hint = esc(t('web.locateContextHint'));
+    if (compact) {
+      return '<button type="button" class="copy-btn" data-locate-context="' + sequence + '" title="' + hint + '" aria-label="' + hint + '">⌖</button>';
+    }
+    return '<button type="button" class="context-chip" data-locate-context="' + sequence + '" title="' + hint + '">⌖ ' + esc(t('web.locateContext')) + '</button>';
+  }
+  function parseChannelDetail(message) {
+    const raw = String(message || '');
+    if (!/[\r\n]/.test(raw)) return null;
+    const prefix = /^\d\d-\d\d \d\d:\d\d:\d\d\.\d\d\d \[\w+\][ \t]+(?:AppLog|AppBleLog|TFTLog|App4GLog|AppDiagLog)[:：][ \t]?/;
+    const content = raw.split(/\r?\n/).map(line => line.replace(prefix, '')).join('\n');
+    const firstLine = content.split('\n', 1)[0] || '';
+    const httpReq = /^App->Cloud ([A-Z]+)\s+(\S.*)$/.exec(firstLine.trimStart());
+    if (httpReq) {
+      const sections = content.split(/\n(?=[ \t]*(?:(?:Response )?Headers(?:[ \t]+…)?[ \t]*$|(?:Response )?Body\b|Cloud->App\b))/m);
+      const parsed = { kind: 'http', method: httpReq[1], url: httpReq[2].trim(), requestHeaders: '', requestBody: '', response: null, responseHeaders: '', responseBody: '', extra: [] };
+      for (const section of sections.slice(1)) {
+        const text = section.trimStart();
+        if (/^Headers(?:[ \t]+…)?[ \t]*(?:\n|$)/.test(text)) {
+          parsed.requestHeaders = text.replace(/^Headers[ \t]*/, '').trim();
+        } else if (/^Body\b/.test(text)) {
+          parsed.requestBody = text.slice(4).trim();
+        } else if (/^Cloud->App\b/.test(text)) {
+          const rest = text.slice('Cloud->App'.length).trim();
+          const statusMatch = /^(\d{3})\b/.exec(rest);
+          const timingMatch = /\((\d+)\s*ms\)\s*$/.exec(rest);
+          const status = statusMatch ? Number(statusMatch[1]) : null;
+          const timing = timingMatch ? Number(timingMatch[1]) : null;
+          const isErr = (status != null && (status < 200 || status >= 300)) || /\bError:/i.test(rest);
+          parsed.response = { raw: rest, status, timing, isErr };
+        } else if (/^Response Headers(?:[ \t]+…)?[ \t]*(?:\n|$)/.test(text)) {
+          parsed.responseHeaders = text.replace(/^Response Headers[ \t]*/, '').trim();
+        } else if (/^Response Body\b/.test(text)) {
+          parsed.responseBody = text.slice('Response Body'.length).trim();
+        } else if (text.trim()) {
+          parsed.extra.push(text.trim());
+        }
+      }
+      return parsed;
+    }
+    const firstBreak = content.indexOf('\n');
+    const dirMatch = /^(App->BT|BT->App|BT->VCU|VCU->BT)\b(.*)$/.exec(firstLine.trimStart());
+    if (firstBreak >= 0 && dirMatch) {
+      const bodyText = content.slice(firstBreak + 1).trim();
+      try {
+        const payload = JSON.parse(bodyText);
+        if (payload !== null && typeof payload === 'object') {
+          return { kind: 'frame', direction: dirMatch[1], header: dirMatch[2].trim(), payload };
+        }
+      } catch {
+        // Non-JSON multiline frame falls back to raw view.
+      }
+    }
+    return null;
+  }
+  function renderChannelCodeBlock(text, tryJson) {
+    const searching = Boolean(activeSearchTerm());
+    let formatted = String(text ?? '');
+    let isJson = false;
+    if (tryJson && formatted) {
+      try {
+        formatted = JSON.stringify(JSON.parse(formatted), null, 2);
+        isJson = true;
+      } catch {
+        isJson = false;
+      }
+    }
+    const content = searching
+      ? highlightSearch(formatted)
+      : (isJson && typeof highlightJson === 'function' ? highlightJson(formatted) : esc(formatted));
+    return '<pre class="json-block">' + content + '</pre>';
+  }
+  function renderChannelFormatted(detail) {
+    const term = activeSearchTerm();
+    const renderText = text => term ? highlightSearch(text) : esc(text);
+    const parts = [];
+    if (detail.kind === 'http') {
+      const methodCls = 'method-' + esc(detail.method.toLowerCase());
+      parts.push('<div class="channel-fmt-hero"><span class="channel-fmt-dir">App→Cloud</span><span class="method-badge ' + methodCls + '">' + esc(detail.method) + '</span><span>' + renderText(detail.url) + '</span></div>');
+      if (detail.requestHeaders) {
+        const open = term && detail.requestHeaders.toLowerCase().includes(term) ? ' open' : '';
+        parts.push('<details class="channel-fmt-collapse"' + open + '><summary>Headers</summary>' + renderChannelCodeBlock(detail.requestHeaders, false) + '</details>');
+      }
+      if (detail.requestBody) {
+        parts.push('<div class="channel-fmt-block"><div class="channel-fmt-label">Body</div>' + renderChannelCodeBlock(detail.requestBody, true) + '</div>');
+      }
+      if (detail.response) {
+        const { raw, status, timing, isErr } = detail.response;
+        const statusHtml = status != null
+          ? '<span class="channel-fmt-status' + (isErr ? ' is-err' : '') + '">' + status + '</span>'
+          : '';
+        const timingHtml = timing != null
+          ? '<span class="channel-fmt-timing' + (timing >= 1000 ? ' slow' : '') + '">' + timing + 'ms</span>'
+          : '';
+        const textOnly = raw.replace(/^\d{3}\s*/, '').replace(/\(\d+\s*ms\)\s*$/, '').trim();
+        parts.push('<div class="channel-fmt-hero"><span class="channel-fmt-dir ' + (isErr ? 'is-err' : 'is-resp') + '">Cloud→App</span>' + statusHtml + (textOnly ? '<span>' + renderText(textOnly) + '</span>' : '') + timingHtml + '</div>');
+      }
+      if (detail.responseHeaders) {
+        const open = term && detail.responseHeaders.toLowerCase().includes(term) ? ' open' : '';
+        parts.push('<details class="channel-fmt-collapse"' + open + '><summary>Response Headers</summary>' + renderChannelCodeBlock(detail.responseHeaders, false) + '</details>');
+      }
+      if (detail.responseBody) {
+        parts.push('<div class="channel-fmt-block"><div class="channel-fmt-label">Response Body</div>' + renderChannelCodeBlock(detail.responseBody, true) + '</div>');
+      }
+      for (const extra of detail.extra) {
+        parts.push('<div class="channel-fmt-block">' + renderChannelCodeBlock(extra, true) + '</div>');
+      }
+      return '<div class="channel-fmt">' + parts.join('') + '</div>';
+    }
+    if (detail.kind === 'frame') {
+      const isResp = detail.direction.startsWith('BT->App') || detail.direction.startsWith('VCU->');
+      const isErr = /\b(?:FAILED|REJECTED)\b/.test(detail.header);
+      parts.push('<div class="channel-fmt-hero"><span class="channel-fmt-dir ' + (isErr ? 'is-err' : isResp ? 'is-resp' : '') + '">' + esc(detail.direction.replace('->', '→')) + '</span>' + (detail.header ? '<span>' + renderText(detail.header) + '</span>' : '') + '</div>');
+      parts.push('<div class="channel-fmt-block"><div class="channel-fmt-label">Payload</div>' + renderChannelCodeBlock(JSON.stringify(detail.payload, null, 2), true) + '</div>');
+      return '<div class="channel-fmt">' + parts.join('') + '</div>';
+    }
+    return '';
+  }
   function renderChannelIdChips(event) {
     const rawIds = typeof eventIdentifiers === 'function' ? eventIdentifiers(event) : null;
     if (!rawIds) return '';
@@ -735,9 +923,25 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
   }
   function renderChannelRaw(event) {
     const message = event.data?.message || '';
+    const snippetBtn = '<button type="button" class="btn channel-copy" data-copy-kind="snippet" data-copy-sequence="' + event.sequence + '" title="' + esc(t('web.copySnippetHint')) + '">' + esc(t('web.copySnippet')) + '</button>';
     const copy = '<button type="button" class="btn channel-copy" data-copy-kind="channel-message" data-copy-sequence="' + event.sequence + '">' + esc(t('common.copy')) + '</button>';
     const idChips = renderChannelIdChips(event);
-    return '<div class="channel-raw"><div class="channel-raw-bar">' + (idChips ? '<div class="channel-ids">' + idChips + '</div>' : '') + copy + '</div><pre class="channel-body">' + highlightSearch(message) + '</pre></div>';
+    const contextBtn = renderContextButton(event.sequence, false);
+    const leftBar = (idChips || contextBtn) ? '<div class="channel-ids">' + idChips + contextBtn + '</div>' : '';
+    const detail = parseChannelDetail(message);
+    if (!detail) {
+      return '<div class="channel-raw"><div class="channel-raw-bar">' + leftBar + '<div class="channel-raw-actions">' + snippetBtn + copy + '</div></div><pre class="channel-body">' + highlightSearch(message) + '</pre></div>';
+    }
+    const formattedHtml = renderChannelFormatted(detail);
+    const term = activeSearchTerm();
+    const defaultRaw = Boolean(term && !formattedHtml.includes('mark class="search-hit"'));
+    const viewSwitch = '<div class="channel-view-switch" role="group">'
+      + '<button type="button" class="btn' + (defaultRaw ? '' : ' on') + '" data-raw-view="formatted" aria-pressed="' + (!defaultRaw) + '">' + esc(t('web.viewFormatted')) + '</button>'
+      + '<button type="button" class="btn' + (defaultRaw ? ' on' : '') + '" data-raw-view="raw" aria-pressed="' + defaultRaw + '">' + esc(t('web.viewRaw')) + '</button>'
+      + '</div>';
+    const rawPre = '<pre class="channel-body"' + (defaultRaw ? '' : ' hidden') + '>' + (defaultRaw ? highlightSearch(message) : esc(message)) + '</pre>';
+    const fmtWrap = '<div class="channel-fmt-wrap"' + (defaultRaw ? ' hidden' : '') + '>' + formattedHtml + '</div>';
+    return '<div class="channel-raw"><div class="channel-raw-bar">' + leftBar + '<div class="channel-raw-actions">' + viewSwitch + snippetBtn + copy + '</div></div>' + fmtWrap + rawPre + '</div>';
   }
   function renderChannelEntry(event, columns, delta) {
     const vehicle = event.type === 'channel.vehicle';
@@ -760,7 +964,9 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
       content = '<details class="channel-details"><summary>' + previewHtml + '</summary>' + (preRenderRaw ? renderChannelRaw(event) : '') + '</details>';
     } else {
       const idChips = renderChannelIdChips(event);
-      content = previewHtml + (idChips ? '<span class="channel-ids channel-ids-inline">' + idChips + '</span>' : '');
+      const contextBtn = renderContextButton(event.sequence, false);
+      const inlineChips = idChips + contextBtn;
+      content = previewHtml + (inlineChips ? '<span class="channel-ids channel-ids-inline">' + inlineChips + '</span>' : '');
     }
     return '<article class="channel-entry' + (channelLevel(event.data, vehicle) === 'error' ? ' channel-error' : '') + '" id="entry-' + event.sequence + '">'
       + timeCell + moduleCell + '<div class="channel-cell" style="grid-column:' + col + '">' + content + folded + truncated + '</div></article>';
@@ -789,13 +995,14 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
       const rendered = renderEventDetails(event);
       if (rendered.includes('mark class="search-hit"')) detailHtml = rendered;
     }
-    return '<article class="log-entry' + (failed ? ' is-failed' : '') + '" id="entry-' + event.sequence + '"><div class="log-row">' + typeHtml + '<div class="log-summary-col"><div class="log-summary">' + highlightSearch(summary(event)) + '</div><div class="log-timestamp">' + esc(meta) + '</div></div><div class="log-status">' + badge + '</div>' + durationHtml + '<div class="log-copy"><button type="button" class="copy-btn" data-copy-kind="' + copyKind + '" data-copy-sequence="' + event.sequence + '" title="' + esc(t('common.copy')) + '">⧉</button></div><button type="button" class="log-expand" aria-expanded="false" aria-controls="detail-' + event.sequence + '" aria-label="' + esc(t('web.toggleDetails')) + '">›</button></div><div class="log-detail" id="detail-' + event.sequence + '"><div class="log-detail-inner">' + detailHtml + '</div></div></article>';
+    const contextBtn = renderContextButton(event.sequence, true);
+    return '<article class="log-entry' + (failed ? ' is-failed' : '') + '" id="entry-' + event.sequence + '"><div class="log-row">' + typeHtml + '<div class="log-summary-col"><div class="log-summary">' + highlightSearch(summary(event)) + '</div><div class="log-timestamp">' + esc(meta) + '</div></div><div class="log-status">' + badge + '</div>' + durationHtml + '<div class="log-copy">' + contextBtn + '<button type="button" class="copy-btn" data-copy-kind="' + copyKind + '" data-copy-sequence="' + event.sequence + '" title="' + esc(t('common.copy')) + '">⧉</button></div><button type="button" class="log-expand" aria-expanded="false" aria-controls="detail-' + event.sequence + '" aria-label="' + esc(t('web.toggleDetails')) + '">›</button></div><div class="log-detail" id="detail-' + event.sequence + '"><div class="log-detail-inner">' + detailHtml + '</div></div></article>';
   }
   function bindLogEntry(entry) {
     const toggle = entry.querySelector('.log-expand');
     const item = () => windowEvents().find(value => 'entry-' + value.sequence === entry.id);
     entry.querySelector('.log-row')?.addEventListener('click', event => {
-      if (event.target.closest('[data-copy-kind], [data-filter-id]')) return;
+      if (event.target.closest('[data-copy-kind], [data-filter-id], [data-locate-context]')) return;
       const expanded = entry.classList.toggle('expanded');
       toggle.setAttribute('aria-expanded', String(expanded));
       if (expanded) {
@@ -814,6 +1021,32 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
       channelDetails.insertAdjacentHTML('beforeend', rawHtml);
     });
     entry.addEventListener('click', event => {
+      const viewBtn = event.target.closest('[data-raw-view]');
+      if (viewBtn) {
+        event.preventDefault();
+        event.stopPropagation();
+        const mode = viewBtn.dataset.rawView;
+        const rawBox = viewBtn.closest('.channel-raw');
+        if (rawBox) {
+          const fmt = rawBox.querySelector('.channel-fmt-wrap');
+          const pre = rawBox.querySelector('.channel-body');
+          if (fmt) fmt.hidden = mode === 'raw';
+          if (pre) pre.hidden = mode !== 'raw';
+          rawBox.querySelectorAll('[data-raw-view]').forEach(btn => {
+            const active = btn.dataset.rawView === mode;
+            btn.classList.toggle('on', active);
+            btn.setAttribute('aria-pressed', String(active));
+          });
+        }
+        return;
+      }
+      const locateBtn = event.target.closest('[data-locate-context]');
+      if (locateBtn) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (typeof locateEventContext === 'function') locateEventContext(Number(locateBtn.dataset.locateContext));
+        return;
+      }
       const filter = event.target.closest('[data-filter-id]');
       if (filter) {
         event.preventDefault();
@@ -843,7 +1076,8 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
       if (!button) return;
       event.preventDefault();
       event.stopPropagation();
-      copyText(copyPayload(item(), button.dataset.copyKind));
+      const kind = button.dataset.copyKind;
+      copyText(copyPayload(item(), kind), kind === 'snippet' ? 'web.snippetCopied' : 'web.copiedClipboard');
     });
   }
   function updateLiveUpdateButton() { const button = $('#liveUpdateButton'); if (!button) return; button.hidden = state.pendingLiveUpdates === 0; button.textContent = t(state.pendingLiveUpdates === 1 ? 'web.newLogsSingular' : 'web.newLogsPlural', { count: state.pendingLiveUpdates }); }
@@ -999,6 +1233,10 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
     updateChannelControls();
     updateLiveCounters();
     if (typeof updateSearchNav === 'function') updateSearchNav();
+    if (typeof applyLayoutWidth === 'function') applyLayoutWidth();
+    if (typeof syncStickyHeadOffset === 'function') syncStickyHeadOffset();
+    if (typeof updateScrollNav === 'function') updateScrollNav();
+    if (typeof syncViewHash === 'function') syncViewHash();
   }
   function retainEvent(event) {
     const key = isChannelType(event.type) ? event.type : '';
@@ -1171,6 +1409,10 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
       badge.hidden = !count;
       badge.textContent = ' (' + count + ')';
     }
+    const expandAllBtn = $('#expandContextAllBtn');
+    if (expandAllBtn && typeof canExpandContextAll === 'function') {
+      expandAllBtn.hidden = !canExpandContextAll();
+    }
     const day = $('#channelExportDay');
     if (day && !day.value) {
       const latest = scope.reduce((max, event) => Math.max(max, eventTime(event)), -Infinity);
@@ -1198,13 +1440,14 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
     const newerBanner = '<div class="newer-session-banner" id="newerSessionBanner"' + (state.newerSession ? '' : ' hidden') + '>'
       + '<span id="newerSessionText">' + (state.newerSession ? esc(t('web.newerSessionBanner', { time: formatTimeShort(state.newerSession.startedAt || state.newerSession.lastSeenAt) })) : '') + '</span>'
       + '<div class="banner-actions"><button type="button" class="btn" id="switchNewerSessionBtn">' + esc(t('web.switchNewerSession')) + '</button><button type="button" class="btn" id="dismissNewerSessionBtn" aria-label="' + esc(t('common.close')) + '">×</button></div></div>';
+    const linkButton = '<button type="button" class="detail-note-btn" id="copyShareLinkBtn" title="' + esc(t('web.copyLinkHint')) + '">🔗 ' + esc(t('web.copyLink')) + '</button>';
     const noteButton = '<button type="button" class="detail-note-btn' + (session.note ? ' has-note' : '') + '" id="detailNoteBtn" title="' + esc(t(session.note ? 'web.editNote' : 'web.addNote')) + '">' + (session.note ? '✎ ' + esc(session.note) : '+ ' + esc(t('web.addNote'))) + '</button>';
     const errSpan = type => {
       if (isChannelType(type)) return '';
       const failed = failedCounts[type] || 0;
       return '<span class="tab-err"' + (failed ? '' : ' hidden') + '>' + (failed ? '· ' + failed : '') + '</span>';
     };
-    let html = '<div class="detail-chrome"><div class="detail-bar"><button type="button" class="back-link" id="backButton">← ' + esc(t('web.backDevices')) + '</button><div class="detail-bar-meta">' + barMeta + '</div>' + noteButton + '<span class="tag tag-' + status.cls + '">' + esc(status.label) + '</span></div>' + newerBanner;
+    let html = '<div class="detail-chrome"><div class="detail-bar"><button type="button" class="back-link" id="backButton">← ' + esc(t('web.backDevices')) + '</button><div class="detail-bar-meta">' + barMeta + '</div>' + linkButton + noteButton + '<span class="tag tag-' + status.cls + '">' + esc(status.label) + '</span></div>' + newerBanner;
     html += '<nav class="tabs"><button class="tab ' + (!state.selectedType ? 'active' : '') + '" data-type="">' + esc(t('common.all')) + '<span class="count">' + total + '</span>' + errSpan('') + '</button>';
     types.forEach(type => { html += '<button class="tab ' + (state.selectedType === type ? 'active' : '') + '" data-type="' + esc(type) + '">' + esc(typeLabel(type)) + '<span class="count">' + (counts[type] || 0) + '</span>' + errSpan(type) + '</button>'; });
     const currentPreset = state.timeWindowPreset || (state.history ? (state.history.preset || 'custom') : '');
@@ -1230,13 +1473,22 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
       + '<button type="button" class="btn" id="clearTimeWindowBtn">' + esc(t('web.backLive')) + '</button>'
       + '</form>';
     const historyBanner = '<div class="history-banner" id="historyBanner" hidden><span id="historyStatus" role="status"></span><button type="button" class="btn" id="backLive">' + esc(t('web.backLive')) + '</button></div>';
+    const ctx = state.contextReturn;
+    const showExpandAll = Boolean(ctx && typeof canExpandContextAll === 'function' && canExpandContextAll());
+    const contextBanner = '<div class="context-banner" id="contextBanner"' + (ctx ? '' : ' hidden') + '>'
+      + '<span id="contextStatus" role="status">' + (ctx ? esc(t('web.contextBanner', { sequence: ctx.sequence })) : '') + '</span>'
+      + '<div class="banner-actions">'
+      + '<button type="button" class="btn on" id="restoreContextBtn">← ' + esc(t('web.restoreFilter')) + '</button>'
+      + '<button type="button" class="btn" id="expandContextAllBtn"' + (showExpandAll ? '' : ' hidden') + '>' + esc(t('web.expandContextAll')) + '</button>'
+      + '<button type="button" class="btn" id="dismissContextBtn" aria-label="' + esc(t('common.close')) + '">×</button>'
+      + '</div></div>';
     html += '</nav><div class="toolbar"><div class="search-wrap">' + searchIcon + '<input class="search-input" id="searchInput" type="text" value="' + esc(searchVal) + '" placeholder="' + esc(t('web.searchPlaceholder')) + '" aria-label="' + esc(t('panel.searchLogs')) + '" autocomplete="off"><button type="button" class="search-clear" id="clearSearchBtn" aria-label="' + esc(t('common.clear')) + '"' + (searchVal ? '' : ' hidden') + '>×</button></div>'
       + searchNav
       + '<div class="time-window-wrap' + (timeActive ? ' on' : '') + '">' + clockIcon + '<select class="time-window-select' + (timeActive ? ' on' : '') + '" id="timeWindowSelect" aria-label="' + esc(t('web.timeWindow')) + '">' + timeOptions + '</select>' + caretIcon + '</div>'
       + '<button type="button" class="btn" id="sortOrderBtn" title="' + esc(t('web.sortToggleHint')) + '"></button>'
       + '<button type="button" class="toggle-label" id="failedToggle" aria-pressed="' + (state.failedOnly ? 'true' : 'false') + '">' + esc(t('web.failedOnly')) + ' <span class="toggle ' + (state.failedOnly ? 'on' : '') + '"></span></button>'
       + '<button type="button" class="btn" id="liveButton"></button><button type="button" class="btn" id="liveUpdateButton" hidden></button></div>'
-      + customBar + historyBanner + '</div>';
+      + customBar + historyBanner + contextBanner + '</div>';
     html += '<div id="channelControls">' + renderChannelControls() + '</div>';
     html += '<div id="logMount"></div>';
     html += '<div class="pager"><span id="pagerRange"></span><button class="page-btn" id="previousPage" data-page>' + esc(t('web.prev')) + '</button><span id="pagerPage"></span><button class="page-btn" id="nextPage" data-page>' + esc(t('web.next')) + '</button></div>';
@@ -1319,6 +1571,7 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
         if (state.searchTimer) { clearTimeout(state.searchTimer); state.searchTimer = null; }
         state.search = '';
         state.idFilter = null;
+        state.contextReturn = null;
         state.activeHitIndex = -1;
         state.history = null;
         state.timeWindowPreset = '';
@@ -1327,6 +1580,8 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
           renderDetail();
           return;
         }
+        const ctxBanner = $('#contextBanner');
+        if (ctxBanner) ctxBanner.hidden = true;
         const input = $('#searchInput');
         if (input) { input.value = ''; input.title = ''; }
         const clearButton = $('#clearSearchBtn');
@@ -1356,6 +1611,10 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
       if (focus) $(focus)?.focus();
     }
     bindChannelControls();
+    $('#copyShareLinkBtn')?.addEventListener('click', () => {
+      if (typeof syncViewHash === 'function') syncViewHash();
+      copyText(window.location.href, 'web.linkCopied');
+    });
     $('#detailNoteBtn')?.addEventListener('click', () => openNoteEditor(session.sessionId));
     $('#switchNewerSessionBtn')?.addEventListener('click', () => {
       if (state.newerSession) void openSession(state.newerSession.sessionId);
@@ -1365,6 +1624,19 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
       state.newerSession = null;
       const banner = $('#newerSessionBanner');
       if (banner) banner.hidden = true;
+      if (typeof syncStickyHeadOffset === 'function') syncStickyHeadOffset();
+    });
+    $('#restoreContextBtn')?.addEventListener('click', () => {
+      if (typeof restoreContextFilter === 'function') restoreContextFilter();
+    });
+    $('#expandContextAllBtn')?.addEventListener('click', () => {
+      if (typeof expandContextAll === 'function') expandContextAll();
+    });
+    $('#dismissContextBtn')?.addEventListener('click', () => {
+      state.contextReturn = null;
+      const banner = $('#contextBanner');
+      if (banner) banner.hidden = true;
+      if (typeof syncStickyHeadOffset === 'function') syncStickyHeadOffset();
     });
     $('#searchInput').title = state.idFilter ? t('web.exactId') : '';
     const exitHistory = () => {
@@ -1399,10 +1671,12 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
         event.target.closest('.time-window-wrap')?.classList.add('on');
         const bar = $('#customTimeBar');
         if (bar) bar.hidden = false;
+        if (typeof syncStickyHeadOffset === 'function') syncStickyHeadOffset();
         return;
       }
       const bar = $('#customTimeBar');
       if (bar) bar.hidden = true;
+      if (typeof syncStickyHeadOffset === 'function') syncStickyHeadOffset();
       const { since, until } = presetWindow(preset);
       if (fromInput) fromInput.value = localInputTime(since);
       if (toInput) toInput.value = localInputTime(until);
@@ -1422,6 +1696,9 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
       if (!tab) return;
       state.selectedType = tab.dataset.type || '';
       state.selectedCategory = '';
+      state.contextReturn = null;
+      const ctxBanner = $('#contextBanner');
+      if (ctxBanner) ctxBanner.hidden = true;
       state.activeHitIndex = -1;
       state.page = 1;
       saveTab(state.appId, state.selectedType);
@@ -1731,15 +2008,17 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
   }
 
   async function openSession(sessionId) {
+    const initialHash = typeof readHash === 'function' ? readHash() : null;
+    const preserveQuery = initialHash && initialHash.sessionId === sessionId && initialHash.params ? initialHash.params.toString() : '';
     const session = state.sessions.find(value => value.sessionId === sessionId);
     closeStream(); stopListPolling();
     if (typeof stopSessionWatch === 'function') stopSessionWatch();
     cancelLogRequest();
     if (state.searchTimer && typeof clearTimeout === 'function') { clearTimeout(state.searchTimer); state.searchTimer = null; }
     const buckets = new Map();
-    Object.assign(state, { sessionId, session, newerSession: null, dismissedNewerSessionId: null, eventBuckets: buckets, history: null, historyLoading: false, timeWindowPreset: '', sortOrder: null, activeHitIndex: -1, idFilter: null, selectedType: '', selectedCategory: '',
+    Object.assign(state, { sessionId, session, newerSession: null, dismissedNewerSessionId: null, contextReturn: null, eventBuckets: buckets, history: null, historyLoading: false, timeWindowPreset: '', sortOrder: null, activeHitIndex: -1, idFilter: null, selectedType: '', selectedCategory: '',
       failedOnly: false, channelMinLevel: 'info-error', channelLevels: ['info', 'error'], moduleLevels: {}, disabledModules: [], foldChannels: true, search: '', page: 1, pendingLiveUpdates: 0 });
-    writeHash(state.appId, sessionId);
+    writeHash(state.appId, sessionId, preserveQuery);
     app.innerHTML = '<div class="empty"><p>' + esc(t('web.loadingLogs')) + '</p></div>';
     const appId = state.appId;
     const path = '/api/v1/apps/' + encodeURIComponent(appId) + '/sessions/' + encodeURIComponent(sessionId);
@@ -1759,11 +2038,17 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
       if (!current()) return;
       for (const { events } of [ordinary, ...windows]) for (const event of events) retainEvent(event);
       state.maxSequence = through;
-      if (typeof resolveInitialTab === 'function' && typeof countsByType === 'function') {
+      let pendingHistory = null;
+      if (preserveQuery && typeof applyHashParams === 'function' && typeof countsByType === 'function') {
+        pendingHistory = applyHashParams(initialHash.params, countsByType());
+      } else if (typeof resolveInitialTab === 'function' && typeof countsByType === 'function') {
         state.selectedType = resolveInitialTab(appId, countsByType());
       }
       renderDetail();
       startStream();
+      if (pendingHistory && typeof loadHistory === 'function') {
+        void loadHistory(pendingHistory.since, pendingHistory.until, 'custom');
+      }
       if (typeof scheduleSessionWatch === 'function') scheduleSessionWatch();
     } catch (error) {
       if (!current()) return;
@@ -1853,7 +2138,7 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
     state.streamStatus = 'paused';
     updateLiveButton();
   }
-  function copyText(text) { if (!navigator.clipboard?.writeText) { showToast(t('web.copyUnavailable')); return; } navigator.clipboard.writeText(text).then(() => showToast(t('web.copiedClipboard'))).catch(() => showToast(t('web.copyUnavailable'))); }
+  function copyText(text, toastKey = 'web.copiedClipboard') { if (!navigator.clipboard?.writeText) { showToast(t('web.copyUnavailable')); return; } navigator.clipboard.writeText(text).then(() => showToast(t(toastKey))).catch(() => showToast(t('web.copyUnavailable'))); }
 
   function stopListPolling() { if (state.listPollTimer) { clearTimeout(state.listPollTimer); state.listPollTimer = null; } }
   function scheduleListPolling() {
@@ -1953,11 +2238,13 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
     if (!banner) return;
     if (!state.newerSession) {
       banner.hidden = true;
+      syncStickyHeadOffset();
       return;
     }
     const label = $('#newerSessionText');
     if (label) label.textContent = t('web.newerSessionBanner', { time: formatTimeShort(state.newerSession.startedAt || state.newerSession.lastSeenAt) });
     banner.hidden = false;
+    syncStickyHeadOffset();
   }
   function stopSessionWatch() {
     if (state.sessionWatchTimer) { clearTimeout(state.sessionWatchTimer); state.sessionWatchTimer = null; }
@@ -2162,6 +2449,308 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
   $('#noteDialog')?.addEventListener('click', event => {
     if (event.target === event.currentTarget) closeNoteEditor();
   });
+
+  function locateEventContext(sequence) {
+    if (!Number.isFinite(sequence)) return;
+    if (state.searchTimer) { clearTimeout(state.searchTimer); state.searchTimer = null; }
+    const currentLevels = typeof activeChannelLevels === 'function'
+      ? [...activeChannelLevels()]
+      : (Array.isArray(state.channelLevels) ? [...state.channelLevels] : ['info', 'error']);
+    state.contextReturn = {
+      sequence,
+      selectedType: state.selectedType,
+      selectedCategory: state.selectedCategory,
+      search: state.search,
+      idFilter: state.idFilter ? { ...state.idFilter } : null,
+      failedOnly: Boolean(state.failedOnly),
+      channelMinLevel: state.channelMinLevel,
+      channelLevels: currentLevels,
+      moduleLevels: { ...(state.moduleLevels || {}) },
+      disabledModules: [...(state.disabledModules || [])],
+      foldChannels: state.foldChannels,
+      page: state.page,
+    };
+    state.search = '';
+    state.idFilter = null;
+    state.activeHitIndex = -1;
+    state.failedOnly = false;
+    state.selectedCategory = '';
+    if (isChannelType(state.selectedType)) {
+      // Keep user's module toggles and Debug preference; only ensure Info+Error are visible around the target row.
+      const nextLevels = [...currentLevels];
+      if (!nextLevels.includes('info')) nextLevels.push('info');
+      if (!nextLevels.includes('error')) nextLevels.push('error');
+      state.channelLevels = nextLevels;
+      state.channelMinLevel = nextLevels.includes('debug') ? 'debug' : 'info-error';
+      if (state.moduleLevels && Object.keys(state.moduleLevels).length) {
+        const nextOverrides = { ...state.moduleLevels };
+        for (const [mod, spec] of Object.entries(nextOverrides)) {
+          if (spec === 'error') {
+            if (nextLevels.includes('debug')) nextOverrides[mod] = 'info-error';
+            else delete nextOverrides[mod];
+          }
+        }
+        state.moduleLevels = nextOverrides;
+      }
+      state.foldChannels = false;
+    }
+    const rows = channelDisplayRows(filteredEvents());
+    const index = rows.findIndex(event => event.sequence === sequence);
+    state.page = index >= 0 ? Math.floor(index / PAGE_SIZE) + 1 : 1;
+    renderDetail();
+    focusEventRow(sequence);
+    showToast(t('web.locatedContextToast', { page: state.page }));
+  }
+  function canExpandContextAll() {
+    if (!isChannelType(state.selectedType)) return false;
+    const levels = typeof activeChannelLevels === 'function'
+      ? activeChannelLevels()
+      : (Array.isArray(state.channelLevels) ? state.channelLevels : ['info', 'error']);
+    const allLevels = ['info', 'error', 'debug'].every(level => levels.includes(level));
+    const hasDisabled = state.selectedType === 'channel.vehicle' && Boolean(state.disabledModules?.length);
+    const hasOverrides = state.selectedType === 'channel.vehicle'
+      && Object.values(state.moduleLevels || {}).some(spec => typeof levelSpecToList === 'function' ? !levelSpecToList(spec).includes('debug') : spec !== 'debug');
+    return !allLevels || hasDisabled || hasOverrides;
+  }
+  function expandContextAll() {
+    if (!state.contextReturn || !isChannelType(state.selectedType)) return;
+    const sequence = state.contextReturn.sequence;
+    state.channelMinLevel = 'debug';
+    state.channelLevels = ['info', 'error', 'debug'];
+    state.moduleLevels = {};
+    state.disabledModules = [];
+    state.foldChannels = false;
+    const rows = channelDisplayRows(filteredEvents());
+    const index = rows.findIndex(event => event.sequence === sequence);
+    state.page = index >= 0 ? Math.floor(index / PAGE_SIZE) + 1 : 1;
+    renderDetail();
+    focusEventRow(sequence);
+    showToast(t('web.expandedContextAllToast', { page: state.page }));
+  }
+  function restoreContextFilter() {
+    const saved = state.contextReturn;
+    if (!saved) return;
+    if (state.searchTimer) { clearTimeout(state.searchTimer); state.searchTimer = null; }
+    state.contextReturn = null;
+    state.selectedType = saved.selectedType;
+    state.selectedCategory = saved.selectedCategory;
+    state.search = saved.search;
+    state.idFilter = saved.idFilter ? { ...saved.idFilter } : null;
+    state.activeHitIndex = -1;
+    state.failedOnly = saved.failedOnly;
+    state.channelMinLevel = saved.channelMinLevel;
+    state.channelLevels = [...saved.channelLevels];
+    state.moduleLevels = { ...saved.moduleLevels };
+    state.disabledModules = [...saved.disabledModules];
+    state.foldChannels = saved.foldChannels;
+    state.page = saved.page;
+    renderDetail();
+    focusEventRow(saved.sequence);
+    showToast(t('web.restoredFilterToast'));
+  }
+  function focusEventRow(sequence) {
+    const target = $('#entry-' + sequence);
+    if (!target) return;
+    target.classList.remove('is-context-target');
+    if (typeof target.offsetWidth === 'number') void target.offsetWidth;
+    target.classList.add('is-context-target');
+    if (typeof target.scrollIntoView === 'function') target.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    setTimeout(() => target.classList.remove('is-context-target'), 2500);
+  }
+
+  function applyLayoutWidth() {
+    if (!app?.classList) return;
+    app.classList.toggle('is-wide', Boolean(state.sessionId));
+  }
+  function syncStickyHeadOffset() {
+    if (typeof document === 'undefined' || !document.documentElement?.style) return;
+    const header = $('header');
+    const chrome = $('.detail-chrome');
+    const top = (header?.getBoundingClientRect?.().height || 56) + (chrome?.getBoundingClientRect?.().height || 0);
+    document.documentElement.style.setProperty('--channel-head-top', Math.round(top) + 'px');
+  }
+  function updateScrollNav() {
+    const nav = $('#scrollNav');
+    if (nav) nav.hidden = !state.sessionId;
+  }
+  $('#scrollTopBtn')?.addEventListener('click', () => {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  });
+  $('#scrollBottomBtn')?.addEventListener('click', () => {
+    window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'smooth' });
+  });
+  window.addEventListener('resize', () => { if (state.sessionId) syncStickyHeadOffset(); });
+  applyLayoutWidth();
+
+  function serializeViewParams() {
+    const params = new URLSearchParams();
+    if (state.selectedType) params.set('tab', state.selectedType);
+    else params.set('tab', '__all__');
+    if (state.idFilter?.kind && state.idFilter?.value) {
+      params.set('idKind', state.idFilter.kind);
+      params.set('id', state.idFilter.value);
+    } else if (String(state.search || '').trim()) {
+      params.set('q', state.search.trim());
+    }
+    if (state.failedOnly && !isChannelType(state.selectedType)) params.set('failed', '1');
+    if (isChannelType(state.selectedType)) {
+      const levels = activeChannelLevels();
+      const defaultLevels = levels.length === 2 && levels.includes('info') && levels.includes('error');
+      if (!defaultLevels) params.set('levels', levels.join(','));
+      if (state.disabledModules?.length) params.set('disabled', state.disabledModules.join(','));
+      const overrides = Object.entries(state.moduleLevels || {}).filter(([, value]) => Boolean(value));
+      if (overrides.length) params.set('ml', overrides.map(([k, v]) => k + ':' + (Array.isArray(v) ? v.join('|') : v)).join(','));
+      if (state.selectedCategory) params.set('cat', state.selectedCategory);
+      if (state.foldChannels === false) params.set('fold', '0');
+    }
+    if (state.sortOrder === 'asc' || state.sortOrder === 'desc') params.set('sort', state.sortOrder);
+    if (state.history && Number.isFinite(state.history.since) && Number.isFinite(state.history.until)) {
+      params.set('since', String(state.history.since));
+      params.set('until', String(state.history.until));
+    }
+    // Keep URL clean when viewing default tab with no active filters.
+    const keys = [...params.keys()];
+    if (keys.length === 1 && keys[0] === 'tab' && !state.selectedType) return '';
+    return params.toString();
+  }
+  function syncViewHash() {
+    if (!state.appId || !state.sessionId) return;
+    writeHash(state.appId, state.sessionId, serializeViewParams());
+  }
+  function applyHashParams(params, counts) {
+    if (!params) return null;
+    const validTypes = new Set(orderedTypes(counts));
+    const tab = params.get('tab');
+    if (tab === '__all__') state.selectedType = '';
+    else if (tab && validTypes.has(tab)) state.selectedType = tab;
+    else if (typeof resolveInitialTab === 'function') state.selectedType = resolveInitialTab(state.appId, counts);
+
+    const idKind = params.get('idKind');
+    const idVal = params.get('id');
+    if ((idKind === 'correlationId' || idKind === 'commandId') && idVal) {
+      state.idFilter = { kind: idKind, value: idVal };
+      state.search = '';
+    } else {
+      const q = params.get('q');
+      if (q) state.search = q;
+    }
+    if (params.get('failed') === '1') state.failedOnly = true;
+    if (params.has('levels')) {
+      const allowed = new Set(['info', 'error', 'debug']);
+      const parsed = params.get('levels').split(',').filter(item => allowed.has(item));
+      state.channelLevels = parsed;
+    }
+    const disabled = params.get('disabled');
+    if (disabled) {
+      const validModules = new Set(Object.keys(VEHICLE_MODULES));
+      state.disabledModules = disabled.split(',').filter(item => validModules.has(item));
+    }
+    const ml = params.get('ml');
+    if (ml) {
+      const validModules = new Set(Object.keys(VEHICLE_MODULES));
+      const validLevels = new Set(['info-error', 'info', 'error', 'debug']);
+      const next = {};
+      for (const pair of ml.split(',')) {
+        const [mod, lvl] = pair.split(':');
+        if (validModules.has(mod) && validLevels.has(lvl)) next[mod] = lvl;
+      }
+      state.moduleLevels = next;
+    }
+    const cat = params.get('cat');
+    if (cat) state.selectedCategory = cat;
+    if (params.get('fold') === '0') state.foldChannels = false;
+    const sort = params.get('sort');
+    if (sort === 'asc' || sort === 'desc') state.sortOrder = sort;
+
+    const since = Number(params.get('since'));
+    const until = Number(params.get('until'));
+    if (Number.isFinite(since) && Number.isFinite(until) && since > 0 && until >= since) {
+      return { since, until };
+    }
+    return null;
+  }
+
+  function redactSensitiveText(input) {
+    let text = String(input ?? '');
+    if (!text) return '';
+    // Redact sensitive HTTP header lines (even when prefixed by log timestamps/tags).
+    text = text.replace(/((?:^|[ \t])(?:authorization|proxy-authorization|cookie|set-cookie|x-[a-z0-9-]*(?:token|secret|key|auth|cookie))[ \t]*:[ \t]*)(.+)$/gim, '$1[REDACTED]');
+    // Redact Bearer tokens and JWTs anywhere in text.
+    text = text.replace(/\b(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}/gi, '$1[REDACTED]');
+    text = text.replace(/\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g, '[REDACTED_JWT]');
+    // Redact sensitive JSON string/number fields by key name.
+    text = text.replace(/("(?:access_?token|refresh_?token|id_?token|auth_?token|session_?token|token|secret|password|passwd|pin|otp|verify_?code|sms_?code|cookie|authorization|api_?key|phone|mobile|phone_?number)"\s*:\s*)(?:"(?:\\.|[^"\\])*"|\d+)/gi, '$1"[REDACTED]"');
+    // Mask standalone 11-digit China mainland phone numbers (preserve first 3 and last 4).
+    text = text.replace(/(?<!\d)(\+?86[\s-]?)?(1[3-9]\d)\d{4}(\d{4})(?!\d)/g, '$1$2****$3');
+    return text;
+  }
+
+  function buildDiagnosticSnippet(event) {
+    if (!event) return '';
+    const session = state.session || {};
+    const sid = shortSessionId(session.sessionId);
+    const data = isRecord(event.data) ? event.data : { value: event.data };
+    const vehicle = event.type === 'channel.vehicle';
+    const typeText = typeLabel(event.type);
+    const category = isChannelType(event.type) ? channelCategory(data, vehicle) : '';
+    const levelText = isChannelType(event.type) ? channelLevel(data, vehicle).toUpperCase() : String(event.severity || 'info').toUpperCase();
+    const headerParts = [typeText, category, levelText].filter(Boolean).join(' · ');
+    const date = new Date(event.timestamp || event.receivedAt);
+    const timeText = Number.isNaN(date.getTime())
+      ? '-'
+      : date.toLocaleString(LOCALE, { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', fractionalSecondDigits: 3, hour12: false });
+    const ids = eventIdentifiers(event);
+    const idParts = [
+      ids.correlationId ? 'corrId=' + ids.correlationId : '',
+      ids.commandId ? 'cmdId=' + ids.commandId : '',
+    ].filter(Boolean).join(', ');
+    const lines = [
+      '[' + t('web.copySnippet') + '] ' + headerParts,
+      t('web.devices') + ': ' + [deviceLabel(session), sid].filter(Boolean).join(' · '),
+      t('web.eventTime') + ': ' + timeText + ' (seq #' + event.sequence + ')',
+    ];
+    if (idParts) lines.push('ID: ' + idParts);
+    if (session.note) lines.push(t('web.sessionNote') + ': ' + session.note);
+    lines.push('---');
+
+    let body = '';
+    if (isChannelType(event.type)) {
+      const msg = String(data.message || '');
+      const detail = parseChannelDetail(msg);
+      if (detail?.kind === 'http') {
+        const blocks = [detail.method + ' ' + detail.url];
+        if (detail.requestHeaders) blocks.push('Headers:\n' + detail.requestHeaders);
+        if (detail.requestBody) blocks.push('Body:\n' + formatJson(detail.requestBody));
+        if (detail.response) blocks.push('Response: ' + detail.response.raw);
+        if (detail.responseBody) blocks.push('Response Body:\n' + formatJson(detail.responseBody));
+        body = blocks.join('\n\n');
+      } else if (detail?.kind === 'frame') {
+        body = detail.direction + (detail.header ? ' ' + detail.header : '') + '\n' + JSON.stringify(detail.payload, null, 2);
+      } else {
+        body = msg;
+      }
+    } else if (event.type === 'network') {
+      const request = isRecord(data.request) ? data.request : data;
+      const response = isRecord(data.response) ? data.response : null;
+      const blocks = [String(request.method || 'GET').toUpperCase() + ' ' + (request.url || '')];
+      if (response?.status !== undefined) blocks.push('Status: ' + response.status + (data.duration != null ? ' (' + data.duration + 'ms)' : ''));
+      if (data.error) blocks.push('Error: ' + (typeof data.error === 'string' ? data.error : stringify(data.error)));
+      if (request.body != null && request.body !== '') blocks.push('Request Body:\n' + formatJson(request.body));
+      if (response?.data != null) blocks.push('Response Data:\n' + formatJson(response.data));
+      body = blocks.join('\n\n');
+    } else if (event.type === 'zustand') {
+      const changes = findStateChanges(data.prevState, data.nextState);
+      const diffLines = changes.map(key => '  ' + key + ': ' + formatDiffCell(data.prevState?.[key]) + ' -> ' + formatDiffCell(data.nextState?.[key]));
+      body = [data.storeName, data.action].filter(Boolean).join(' · ') + (diffLines.length ? '\n' + diffLines.join('\n') : '\n' + formatJson(data.nextState));
+    } else {
+      body = summary(event) + (data.message && data.message !== summary(event) ? '\n' + data.message : '');
+    }
+
+    const redacted = redactSensitiveText(body).trim();
+    const capped = redacted.length > 4000 ? redacted.slice(0, 4000) + '\n… (truncated)' : redacted;
+    lines.push(capped);
+    return lines.join('\n');
+  }
 
   loadApps(false);
 })();
