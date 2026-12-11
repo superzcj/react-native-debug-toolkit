@@ -296,4 +296,111 @@ describe('createDevConnectFeature v4', () => {
     expect(resolveAndApplyHubEndpoint).not.toHaveBeenCalled();
     expect(connect).not.toHaveBeenCalled();
   });
+
+  it('auto-connects live logs in a release build when autoLive is true with an endpoint', async () => {
+    // @ts-expect-error __DEV__ is a React Native global
+    global.__DEV__ = false;
+    NativeModules.DebugToolkitDevConnect = { isDebugBuild: async () => false };
+    const { getHubActivation } = jest.requireMock('../../utils/hubActivation');
+    getHubActivation.mockReturnValue({ enabled: false, port: 3800 });
+    const connect = jest.spyOn(hubClient, 'connect');
+    const { resolveAndApplyHubEndpoint } = jest.requireMock(
+      '../../features/devConnect/resolveAndApplyHubEndpoint',
+    );
+
+    const feature = createDevConnectFeature({
+      appId: 'com.example.audit',
+      endpoint: 'http://172.16.55.55:3800',
+      autoLive: true,
+    });
+    feature.setup();
+    await flushPromises();
+
+    expect(resolveAndApplyHubEndpoint).toHaveBeenCalledTimes(1);
+    expect(connect).toHaveBeenCalledWith({ live: true });
+    expect(hubClient.isActive()).toBe(true);
+    expect(hubClient.isSyncPaused()).toBe(false);
+    feature.dispose();
+  });
+
+  it('waits for an endpoint before autoLive discovery and respects manual pause across foreground changes', async () => {
+    // @ts-expect-error __DEV__ is a React Native global
+    global.__DEV__ = false;
+    NativeModules.DebugToolkitDevConnect = { isDebugBuild: async () => false };
+    const { getHubActivation } = jest.requireMock('../../utils/hubActivation');
+    getHubActivation.mockReturnValue({ enabled: false, port: 3800 });
+    const { AppState } = require('react-native');
+    let onAppStateChange: ((state: string) => void) | undefined;
+    jest.spyOn(AppState, 'addEventListener').mockImplementation((_event: unknown, listener: unknown) => {
+      onAppStateChange = listener as (state: string) => void;
+      return { remove: jest.fn() };
+    });
+    const connect = jest.spyOn(hubClient, 'connect');
+    const { resolveAndApplyHubEndpoint } = jest.requireMock(
+      '../../features/devConnect/resolveAndApplyHubEndpoint',
+    );
+
+    const feature = createDevConnectFeature({
+      appId: 'com.example.audit',
+      autoLive: true,
+    });
+    feature.setup();
+    await flushPromises();
+    expect(resolveAndApplyHubEndpoint).not.toHaveBeenCalled();
+
+    hubClient.setRuntimeEndpoint('http://172.16.55.55:3800');
+    await flushPromises();
+    expect(resolveAndApplyHubEndpoint).toHaveBeenCalledTimes(1);
+    expect(connect).toHaveBeenCalledWith({ live: true });
+
+    hubClient.pauseSync();
+    expect(hubClient.isSyncPaused()).toBe(true);
+
+    onAppStateChange?.('background');
+    onAppStateChange?.('active');
+    await flushPromises();
+    expect(resolveAndApplyHubEndpoint).toHaveBeenCalledTimes(1);
+    expect(hubClient.isSyncPaused()).toBe(true);
+    feature.dispose();
+  });
+
+  it('cancels failed autoLive retry in background and resumes discovery on foreground return', async () => {
+    jest.useFakeTimers();
+    // @ts-expect-error __DEV__ is a React Native global
+    global.__DEV__ = false;
+    NativeModules.DebugToolkitDevConnect = { isDebugBuild: async () => false };
+    const { getHubActivation } = jest.requireMock('../../utils/hubActivation');
+    getHubActivation.mockReturnValue({ enabled: false, port: 3800 });
+    const { AppState } = require('react-native');
+    let onAppStateChange: ((state: string) => void) | undefined;
+    jest.spyOn(AppState, 'addEventListener').mockImplementation((_event: unknown, listener: unknown) => {
+      onAppStateChange = listener as (state: string) => void;
+      return { remove: jest.fn() };
+    });
+    const { resolveAndApplyHubEndpoint } = jest.requireMock(
+      '../../features/devConnect/resolveAndApplyHubEndpoint',
+    );
+    resolveAndApplyHubEndpoint.mockResolvedValueOnce(null);
+
+    const feature = createDevConnectFeature({
+      appId: 'com.example.audit',
+      endpoint: 'http://172.16.55.55:3800',
+      autoLive: true,
+    });
+    feature.setup();
+    await flushPromises();
+    expect(resolveAndApplyHubEndpoint).toHaveBeenCalledTimes(1);
+    expect(jest.getTimerCount()).toBe(1);
+
+    onAppStateChange?.('background');
+    expect(jest.getTimerCount()).toBe(0);
+
+    resolveAndApplyHubEndpoint.mockResolvedValueOnce('http://172.16.55.55:3800');
+    onAppStateChange?.('active');
+    await flushPromises();
+    expect(resolveAndApplyHubEndpoint).toHaveBeenCalledTimes(2);
+    expect(hubClient.isActive()).toBe(true);
+    expect(hubClient.isSyncPaused()).toBe(false);
+    feature.dispose();
+  });
 });
