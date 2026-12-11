@@ -1,6 +1,6 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { memo, useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Animated, PanResponder, SafeAreaView, StyleSheet, Text, View, useWindowDimensions,
+  Animated, Easing, PanResponder, SafeAreaView, StyleSheet, Text, View, useWindowDimensions,
 } from 'react-native';
 import type { DebugQuickAction } from '../../types/config';
 import { t } from '../../i18n';
@@ -40,63 +40,72 @@ interface LiveUploadBadgeProps {
   animate: boolean;
 }
 
-function LiveUploadBadge({ animate }: LiveUploadBadgeProps) {
-  const upper = useRef(new Animated.Value(0)).current;
-  const lower = useRef(new Animated.Value(0)).current;
+const LiveUploadBadge = memo(function LiveUploadBadge({ animate }: LiveUploadBadgeProps) {
+  const phase = useRef(new Animated.Value(0)).current;
+  const animatedStyles = useRef<{
+    upper: { opacity: Animated.AnimatedInterpolation<number>; transform: Array<{ translateY: Animated.AnimatedInterpolation<number> } | { rotate: string }> };
+    lower: { opacity: Animated.AnimatedInterpolation<number>; transform: Array<{ translateY: Animated.AnimatedInterpolation<number> } | { rotate: string }> };
+  } | null>(null);
+
+  if (!animatedStyles.current) {
+    animatedStyles.current = {
+      lower: {
+        opacity: phase.interpolate({ inputRange: [0, 0.35, 0.7, 1], outputRange: [0.42, 1, 0.42, 0.42] }),
+        transform: [
+          { translateY: phase.interpolate({ inputRange: [0, 0.35, 0.7, 1], outputRange: [0.8, -1.2, 0.8, 0.8] }) },
+          { rotate: '45deg' },
+        ],
+      },
+      upper: {
+        opacity: phase.interpolate({ inputRange: [0, 0.2, 0.55, 0.9, 1], outputRange: [0.42, 0.42, 1, 0.42, 0.42] }),
+        transform: [
+          { translateY: phase.interpolate({ inputRange: [0, 0.2, 0.55, 0.9, 1], outputRange: [0.8, 0.8, -1.2, 0.8, 0.8] }) },
+          { rotate: '45deg' },
+        ],
+      },
+    };
+  }
 
   useEffect(() => {
     if (!animate) {
-      upper.stopAnimation();
-      lower.stopAnimation();
-      upper.setValue(1);
-      lower.setValue(1);
+      phase.stopAnimation();
+      phase.setValue(0);
       return;
     }
-    upper.setValue(0);
-    lower.setValue(0);
-    const createWave = (value: Animated.Value) => Animated.loop(
-      Animated.sequence([
-        Animated.timing(value, { toValue: 1, duration: 550, useNativeDriver: true }),
-        Animated.timing(value, { toValue: 0, duration: 550, useNativeDriver: true }),
-      ]),
+    phase.setValue(0);
+    const loop = Animated.loop(
+      Animated.timing(phase, {
+        toValue: 1,
+        duration: 1100,
+        easing: Easing.linear,
+        useNativeDriver: true,
+      }),
     );
-    const lowerLoop = createWave(lower);
-    const upperLoop = createWave(upper);
-    lowerLoop.start();
-    const delayTimer = setTimeout(() => { upperLoop.start(); }, 220);
+    loop.start();
     return () => {
-      clearTimeout(delayTimer);
-      upperLoop.stop();
-      lowerLoop.stop();
-      upper.stopAnimation();
-      lower.stopAnimation();
+      loop.stop();
+      phase.stopAnimation();
     };
-  }, [animate, upper, lower]);
-
-  const upperStyle = {
-    opacity: upper.interpolate({ inputRange: [0, 1], outputRange: [0.42, 1] }),
-    transform: [
-      { translateY: upper.interpolate({ inputRange: [0, 1], outputRange: [0.8, -1.2] }) },
-      { rotate: '45deg' },
-    ],
-  };
-  const lowerStyle = {
-    opacity: lower.interpolate({ inputRange: [0, 1], outputRange: [0.42, 1] }),
-    transform: [
-      { translateY: lower.interpolate({ inputRange: [0, 1], outputRange: [0.8, -1.2] }) },
-      { rotate: '45deg' },
-    ],
-  };
+  }, [animate, phase]);
 
   return (
     <View pointerEvents="none" testID="debug-toolkit-live-badge" style={styles.liveBadge}>
       <View style={styles.chevronStack}>
-        <Animated.View style={[styles.chevron, styles.chevronUpper, upperStyle]} />
-        <Animated.View style={[styles.chevron, styles.chevronLower, lowerStyle]} />
+        {animate ? (
+          <>
+            <Animated.View style={[styles.chevron, styles.chevronUpper, animatedStyles.current.upper]} />
+            <Animated.View style={[styles.chevron, styles.chevronLower, animatedStyles.current.lower]} />
+          </>
+        ) : (
+          <>
+            <View style={[styles.chevron, styles.chevronUpper, styles.chevronStatic]} />
+            <View style={[styles.chevron, styles.chevronLower, styles.chevronStatic]} />
+          </>
+        )}
       </View>
     </View>
   );
-}
+});
 
 export function FloatIcon({ visible, onPress, badge, streaming, quickActions = NO_ACTIONS }: FloatIconProps) {
   const window = useWindowDimensions();
@@ -396,6 +405,7 @@ const styles = StyleSheet.create({
   },
   chevronUpper: { top: 2 },
   chevronLower: { top: 6 },
+  chevronStatic: { transform: [{ rotate: '45deg' }] },
   badge: { position: 'absolute', top: -6, minWidth: 22, maxWidth: 48, height: 18, borderRadius: Radius.Pill, paddingHorizontal: 6, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: Colors.background },
   badgeRight: { right: -8 },
   badgeLeft: { left: -8 },

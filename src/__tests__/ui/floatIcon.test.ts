@@ -21,13 +21,13 @@ jest.mock('react-native', () => {
   return {
     ...actual,
     SafeAreaView: 'SafeAreaView',
+    Easing: { linear: (v: number) => v },
     useWindowDimensions: () => ({ width: 390, height: 844, scale: 3, fontScale: 1 }),
     Animated: {
       ...actual.Animated,
       Value: MockAnimatedValue,
       ValueXY: MockAnimatedValueXY,
       timing: jest.fn((value: unknown, config: unknown) => ({ value, config, start: jest.fn(), stop: jest.fn() })),
-      sequence: jest.fn((steps: unknown[]) => ({ steps, start: jest.fn(), stop: jest.fn() })),
       loop: jest.fn((animation: unknown) => ({ animation, start: jest.fn(), stop: jest.fn(), reset: jest.fn() })),
     },
   };
@@ -35,6 +35,7 @@ jest.mock('react-native', () => {
 
 jest.mock('react', () => ({
   ...jest.requireActual('react'),
+  memo: (component: unknown) => component,
   useCallback: (callback: unknown) => callback,
   useEffect: jest.fn(),
   useRef: (current: unknown) => ({ current }),
@@ -76,6 +77,20 @@ function findByTestId(node: ReactNode, testID: string): ReactNode | undefined {
   return undefined;
 }
 
+function collectByType(node: ReactNode, type: string, out: Array<Record<string, unknown>> = []): Array<Record<string, unknown>> {
+  const resolved = renderElement(node);
+  if (!isValidElement<Record<string, unknown>>(resolved)) {
+    return out;
+  }
+  if (resolved.type === type) {
+    out.push(resolved.props);
+  }
+  for (const child of Children.toArray(resolved.props.children as ReactNode)) {
+    collectByType(child, type, out);
+  }
+  return out;
+}
+
 function findBadgeStyle(node: ReactNode, label: string): Record<string, unknown> | undefined {
   const resolved = renderElement(node);
   if (!isValidElement<{ style?: unknown; children?: ReactNode }>(resolved)) {
@@ -109,14 +124,18 @@ function resetHooks() {
 
 describe('FloatIcon live upload badge (D1)', () => {
   beforeEach(() => {
-    jest.useFakeTimers();
     jest.clearAllMocks();
+    jest.mocked(Animated.loop).mockImplementation((animation: unknown) => ({
+      animation,
+      start: jest.fn(),
+      stop: jest.fn(),
+      reset: jest.fn(),
+    }) as never);
     jest.mocked(useReducedMotion).mockReturnValue(false);
     resetHooks();
   });
 
   afterEach(() => {
-    jest.useRealTimers();
     jest.restoreAllMocks();
   });
 
@@ -131,48 +150,49 @@ describe('FloatIcon live upload badge (D1)', () => {
     expect(isValidElement(liveBadge) ? liveBadge.props.pointerEvents : undefined).toBe('none');
   });
 
-  test('starts bottom-to-top staggered wave animation when visible and stops cleanly on cleanup', () => {
-    const starts: jest.Mock[] = [];
-    const stops: jest.Mock[] = [];
-    jest.mocked(Animated.loop).mockImplementation(() => {
-      const start = jest.fn();
-      const stop = jest.fn();
-      starts.push(start);
-      stops.push(stop);
-      return { start, stop, reset: jest.fn() };
-    });
+  test('drives bottom-to-top staggered wave with a single Animated.loop and stops cleanly on cleanup', () => {
+    const start = jest.fn();
+    const stop = jest.fn();
+    jest.mocked(Animated.loop).mockImplementationOnce(() => ({ start, stop, reset: jest.fn() }) as never);
 
     const liveTree = FloatIcon({ visible: true, onPress: jest.fn(), badge: null, streaming: true });
-    findByTestId(liveTree, 'debug-toolkit-live-badge');
+    const liveBadge = findByTestId(liveTree, 'debug-toolkit-live-badge');
+    const animatedChevrons = collectByType(liveBadge, 'AnimatedView');
+    expect(animatedChevrons).toHaveLength(2);
+
+    const upperStyle = StyleSheet.flatten(animatedChevrons[0]!.style as never) as { opacity: { __interpolated: { inputRange: number[] } } };
+    const lowerStyle = StyleSheet.flatten(animatedChevrons[1]!.style as never) as { opacity: { __interpolated: { inputRange: number[] } } };
+    // Lower chevron peaks at phase 0.35 before upper chevron peaks at phase 0.55.
+    expect(lowerStyle.opacity.__interpolated.inputRange).toEqual([0, 0.35, 0.7, 1]);
+    expect(upperStyle.opacity.__interpolated.inputRange).toEqual([0, 0.2, 0.55, 0.9, 1]);
+
     const cleanups = jest.mocked(useEffect).mock.calls.map(([effect]) => effect()).filter(Boolean) as Array<() => void>;
-
-    expect(starts).toHaveLength(2);
-    expect(starts[0]).toHaveBeenCalledTimes(1);
-    expect(starts[1]).not.toHaveBeenCalled();
-
-    jest.advanceTimersByTime(220);
-    expect(starts[1]).toHaveBeenCalledTimes(1);
+    expect(Animated.loop).toHaveBeenCalledTimes(1);
+    expect(start).toHaveBeenCalledTimes(1);
 
     cleanups.forEach(cleanup => cleanup());
-    expect(stops[0]).toHaveBeenCalledTimes(1);
-    expect(stops[1]).toHaveBeenCalledTimes(1);
-    expect(jest.getTimerCount()).toBe(0);
+    expect(stop).toHaveBeenCalledTimes(1);
   });
 
-  test('skips loop animation when reduceMotion is enabled or launcher is hidden', () => {
+  test('renders static chevrons without loop animation when reduceMotion is enabled or launcher is hidden', () => {
     jest.mocked(useReducedMotion).mockReturnValue(true);
-
     const reducedTree = FloatIcon({ visible: true, onPress: jest.fn(), badge: null, streaming: true });
-    expect(findByTestId(reducedTree, 'debug-toolkit-live-badge')).toBeDefined();
-    jest.mocked(useEffect).mock.calls.forEach(([effect]) => effect());
+    const reducedBadge = findByTestId(reducedTree, 'debug-toolkit-live-badge');
+    expect(reducedBadge).toBeDefined();
+    expect(collectByType(reducedBadge, 'AnimatedView')).toHaveLength(0);
+    const reducedCleanups = jest.mocked(useEffect).mock.calls.map(([effect]) => effect()).filter(Boolean) as Array<() => void>;
     expect(Animated.loop).not.toHaveBeenCalled();
+    reducedCleanups.forEach(cleanup => cleanup());
 
     resetHooks();
     jest.mocked(useReducedMotion).mockReturnValue(false);
     const hiddenTree = FloatIcon({ visible: false, onPress: jest.fn(), badge: null, streaming: true });
-    expect(findByTestId(hiddenTree, 'debug-toolkit-live-badge')).toBeDefined();
-    jest.mocked(useEffect).mock.calls.forEach(([effect]) => effect());
+    const hiddenBadge = findByTestId(hiddenTree, 'debug-toolkit-live-badge');
+    expect(hiddenBadge).toBeDefined();
+    expect(collectByType(hiddenBadge, 'AnimatedView')).toHaveLength(0);
+    const hiddenCleanups = jest.mocked(useEffect).mock.calls.map(([effect]) => effect()).filter(Boolean) as Array<() => void>;
     expect(Animated.loop).not.toHaveBeenCalled();
+    hiddenCleanups.forEach(cleanup => cleanup());
   });
 
   test('moves optional env badge to the left while top-right live badge is active', () => {
