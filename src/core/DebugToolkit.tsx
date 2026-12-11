@@ -8,7 +8,8 @@ import { FEATURE_LABELS, isChannelKey, isLogKey } from './featureCatalog';
 import { normalizeConfig } from './config';
 import { createToolkitRuntime } from './runtime';
 import { createFeatureDrivers, type FeatureDriverBinding } from './createFeatureDrivers';
-import { nativeIsDebugBuild } from '../features/devConnect/nativeDevConnect';
+import { nativeIsDebugBuild } from '../utils/nativeBridge';
+import { normalizeHubEndpoint, type HubConnectionState } from '../utils/HubClient';
 import { createLogRuntime, type LogRuntimeContext } from '../utils/logRuntime';
 import { createDefaultLogStorage } from '../utils/StorageAdapter';
 import { bindPreferenceStorage } from '../utils/debugPreferences';
@@ -18,30 +19,55 @@ import { sanitizeDebugLogEntry } from '../utils/deviceReport';
 
 const originalConsoleError = console.error.bind(console);
 
+export interface ToolkitHubStatus {
+  readonly state: HubConnectionState | 'disabled';
+  readonly streaming: boolean;
+  readonly endpoint?: string;
+}
+
 export interface ToolkitHostSnapshot {
   features: AnyDebugFeature[];
   panelOpen: boolean;
   panelTarget?: FeatureKey;
   panelRequest?: number;
   quickActions: readonly DebugQuickAction[];
+  hubStatus: ToolkitHubStatus;
 }
+
 export interface ToolkitHost extends ToolkitRuntime, FeatureDataProvider {
   readonly actions: DebugActions;
   getSnapshot(): ToolkitHostSnapshot;
+  subscribe(listener: () => void): () => void;
   clearPanelTarget(): void;
 }
+
+const DISABLED_HUB_STATUS: ToolkitHubStatus = Object.freeze({ state: 'disabled', streaming: false });
 
 /** Internal assembly entry. It allocates no storage, collectors or native work until start. */
 export function createToolkitHost(input?: unknown): ToolkitHost {
   const config = normalizeConfig(input);
   const featureKeys = new Set(Object.keys(config.features) as FeatureKey[]);
   const panelOrder = [...new Set([...config.tabOrder.filter(key => featureKeys.has(key)), ...featureKeys])];
+  const connectEnabled = config.features.connect.enabled && !config.features.connect.issues.length;
+  const rawConnectEndpoint = config.features.connect.options.endpoint;
+  const configuredEndpoint = typeof rawConnectEndpoint === 'string' && rawConnectEndpoint.trim()
+    ? (normalizeHubEndpoint(rawConnectEndpoint) || rawConnectEndpoint.trim())
+    : undefined;
+  const initialHubStatus: ToolkitHubStatus = connectEnabled
+    ? { state: 'invalid_config', streaming: false, ...(configuredEndpoint ? { endpoint: configuredEndpoint } : {}) }
+    : DISABLED_HUB_STATUS;
+
   const lifetime = new AbortController();
   const listeners = new Set<() => void>();
   const pages = new Map<FeatureKey, AnyDebugFeature>();
   const bindings = new Map<FeatureKey, FeatureDriverBinding>();
   let states: Partial<Record<FeatureKey, FeatureStatus>> = {};
-  let snapshot: ToolkitHostSnapshot = { features: [], panelOpen: false, quickActions: [] };
+  let snapshot: ToolkitHostSnapshot = {
+    features: [],
+    panelOpen: false,
+    quickActions: [],
+    hubStatus: initialHubStatus,
+  };
   let result: ReadyResult = { status: 'not_started', features: {}, issues: [] };
   let started = false;
   let disposed = false;
@@ -87,7 +113,7 @@ export function createToolkitHost(input?: unknown): ToolkitHost {
   const startServices = () => {
     if (!initialize) {
       logs = createLogRuntime({
-        channels: Object.values(config.features).filter(feature => isChannelKey(feature.key)).map(feature => ({id:String(feature.options.id),title:String(feature.options.title)})),
+        channels: Object.values(config.features).filter(feature => isChannelKey(feature.key)).map(feature => ({ id: String(feature.options.id), title: String(feature.options.title) })),
         history: { enabled: config.features.history.enabled && !config.features.history.issues.length,
           maxSessions: config.features.history.options.maxSessions as number },
         logDisk: createDefaultLogStorage(), preferenceDisk: createDefaultLogStorage(),
@@ -97,8 +123,25 @@ export function createToolkitHost(input?: unknown): ToolkitHost {
         if (disposed || lifetime.signal.aborted) { return; }
         configureLocale(config.locale);
         drivers = createFeatureDrivers({
-          logs: logs!, debugBuild: nativeDebug ?? fallbackDev ?? false, panel,
-          connectEnabled: config.features.connect.enabled && !config.features.connect.issues.length,
+          logs: logs!,
+          debugBuild: nativeDebug ?? fallbackDev ?? false,
+          panel,
+          connectEnabled,
+          configuredEndpoint,
+          signal: lifetime.signal,
+          getFeatureStatus: (key) => states[key],
+          onHubStatusChange(nextHub) {
+            if (
+              disposed ||
+              (snapshot.hubStatus.state === nextHub.state &&
+                snapshot.hubStatus.streaming === nextHub.streaming &&
+                snapshot.hubStatus.endpoint === nextHub.endpoint)
+            ) {
+              return;
+            }
+            snapshot = { ...snapshot, hubStatus: nextHub };
+            emit();
+          },
         });
       });
     }
@@ -122,18 +165,26 @@ export function createToolkitHost(input?: unknown): ToolkitHost {
       if (disposed) { return; }
       configureLocale(config.locale);
       states = next;
-      snapshot = { ...snapshot, features: panelOrder.filter(key => !!states[key]).map(key => {
-        let page = pages.get(key);
-        if (!page) {
-          page = {
-            name: key, label: isChannelKey(key) ? String(config.features[key]!.options.title) : FEATURE_LABELS[key], get status() { return states[key]!; },
-            setup() {}, cleanup() {}, getSnapshot: () => [],
-            ...(config.features[key]!.action ? { action: true } : {}),
-          };
-          pages.set(key, page);
-        }
-        return page;
-      }), quickActions: config.quickActions.enabled ? config.quickActions.items : [] };
+      snapshot = {
+        ...snapshot,
+        features: panelOrder.filter(key => !!states[key]).map(key => {
+          let page = pages.get(key);
+          if (!page) {
+            page = {
+              name: key,
+              label: isChannelKey(key) ? String(config.features[key]!.options.title) : FEATURE_LABELS[key],
+              get status() { return states[key]!; },
+              start() {},
+              dispose() {},
+              getSnapshot: () => [],
+              ...(config.features[key]!.action ? { action: true } : {}),
+            };
+            pages.set(key, page);
+          }
+          return page;
+        }),
+        quickActions: config.quickActions.enabled ? config.quickActions.items : [],
+      };
       emit();
     },
     createDriver(feature) {
@@ -146,7 +197,6 @@ export function createToolkitHost(input?: unknown): ToolkitHost {
           if (!context.isCurrent() || context.signal.aborted) { binding.dispose(); return; }
           bindings.set(feature.key, binding);
           const page = binding.feature;
-          Object.defineProperty(page, 'status', { configurable: true, get: () => states[feature.key]! });
           pages.set(feature.key, page);
           snapshot = { ...snapshot, features: snapshot.features.map(existing => existing.name === feature.key ? page : existing) };
           emit();
@@ -232,7 +282,8 @@ export function createToolkitHost(input?: unknown): ToolkitHost {
       if (disposed) { return; }
       disposed = true; releaseServices(); runtime.dispose();
       result = { status: 'cancelled', features: {}, issues: [] };
-      snapshot = { features: [], panelOpen: false, quickActions: [] }; emit(); listeners.clear();
+      snapshot = { features: [], panelOpen: false, quickActions: [], hubStatus: DISABLED_HUB_STATUS };
+      emit(); listeners.clear();
     },
   };
   return host;

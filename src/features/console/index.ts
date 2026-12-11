@@ -1,12 +1,13 @@
 import { sanitizeDebugLogEntry } from '../../utils/deviceReport';
 import { ConsoleLogTab } from './ConsoleLogTab';
 import type { ConsoleLogEntry, DebugFeature } from '../../types';
+import type { FeatureContext, FeatureSummary } from '../../types/feature';
 import { createPersistedObservableStore } from '../../utils/createPersistedObservableStore';
 import { persistedLogLimit, type LogRuntimeContext } from '../../utils/logRuntime';
+import { matchesSearchQuery } from '../../ui/panel/filterFeatureSnapshot';
+import { t } from '../../i18n';
 
 const LEVELS: ConsoleLogEntry['level'][] = ['log', 'info', 'warn', 'error'];
-
-// ─── Console capture manager (encapsulated mutable state) ──
 
 const consoleCapture = (() => {
   const originalMethods: Partial<Record<ConsoleLogEntry['level'], (...args: unknown[]) => void>> = {};
@@ -42,7 +43,37 @@ const consoleCapture = (() => {
   };
 })();
 
-// ─── Feature factory ──────────────────────────────────
+function isBadConsoleLevel(level?: string): boolean {
+  return level === 'warn' || level === 'error' || level === 'fatal';
+}
+
+function formatConsoleMessage(data: unknown[] | undefined): string | undefined {
+  if (!data || data.length === 0) return undefined;
+  const joined = data
+    .map((item) => (typeof item === 'string' ? item : JSON.stringify(item)))
+    .join(' ')
+    .slice(0, 60);
+  return joined || undefined;
+}
+
+function summarizeConsole(items: ConsoleLogEntry[]): FeatureSummary {
+  const count = items.length;
+  let badCount = 0;
+  let latestLabel: string | undefined;
+  if (count > 0) {
+    for (const item of items) {
+      if (isBadConsoleLevel(item.level)) badCount++;
+    }
+    latestLabel = formatConsoleMessage(items[count - 1]?.data);
+  }
+  return {
+    capabilityText: t('summary.console'),
+    count,
+    badCount: badCount > 0 ? badCount : undefined,
+    latestLabel,
+    supportsBadFilter: count > 0,
+  };
+}
 
 const DEFAULT_MAX_LOGS = 200;
 
@@ -69,44 +100,74 @@ export const createConsoleLogFeature = (
     isActive: () => runtime.active,
   });
   let initialized = false;
+  let context: FeatureContext | undefined;
   let stopCapture: (() => void) | null = null;
+
+  const isCurrent = () =>
+    initialized &&
+    runtime.active &&
+    (!context || (context.isCurrent() && !context.signal.aborted));
+
+  const publishStatus = () => {
+    if (isCurrent()) {
+      context?.setStatus({
+        phase: logStore.getData().length ? 'ready' : 'empty',
+        issues: [],
+      });
+    }
+  };
+
+  const dispose = () => {
+    context?.signal.removeEventListener('abort', dispose);
+    context = undefined;
+    if (!initialized) {
+      return;
+    }
+    stopCapture?.();
+    stopCapture = null;
+    logStore.dispose();
+    initialized = false;
+  };
 
   return {
     name: 'console',
     label: 'Console',
     status: { phase: 'initializing', issues: [] },
     renderContent: ConsoleLogTab,
-    setup: () => {
-      if (initialized || !runtime.active) {
+    getSummary: summarizeConsole,
+    filterSnapshot: (entries, query, onlyErrors) =>
+      entries.filter((item) => (!onlyErrors || isBadConsoleLevel(item.level)) && matchesSearchQuery(item, query)),
+    start: (ctx: FeatureContext) => {
+      if (initialized || !runtime.active || ctx.signal.aborted || !ctx.isCurrent()) {
         return;
       }
-
+      context = ctx;
+      ctx.signal.addEventListener('abort', dispose, { once: true });
       stopCapture = consoleCapture.start((entry) => {
+        if (!isCurrent()) return;
         if (config?.levels && !config.levels.includes(entry.level)) { return; }
         const snapshot = sanitizeDebugLogEntry({ ...entry, id: logStore.nextId() }) as ConsoleLogEntry;
         logStore.push(snapshot, maxLogs);
         onAppend?.(snapshot);
+        publishStatus();
       });
       initialized = true;
-      return logStore.ready;
+      return logStore.ready.then(() => {
+        publishStatus();
+      });
     },
+    dispose,
     record(text, label) {
-      if (!initialized || !runtime.active) { return; }
+      if (!isCurrent()) { return; }
       const entry: ConsoleLogEntry = { id: logStore.nextId(), timestamp: Date.now(), level: 'log', data: label ? [label, text] : [text] };
       logStore.push(entry, maxLogs);
+      publishStatus();
       return entry;
     },
     getSnapshot: () => logStore.getData(),
-    clear: () => { logStore.clearPersisted(); },
-    cleanup: () => {
-      if (!initialized) {
-        return;
-      }
-
-      stopCapture?.();
-      stopCapture = null;
-      logStore.dispose();
-      initialized = false;
+    clear: () => {
+      logStore.clearPersisted();
+      publishStatus();
     },
     subscribe: (listener) => {
       let active = true;
@@ -117,7 +178,7 @@ export const createConsoleLogFeature = (
         // Console calls can occur during React render; notify observers after that call stack.
         queueMicrotask(() => {
           queued = false;
-          if (active && initialized && runtime.active) { listener(); }
+          if (active && isCurrent()) { listener(); }
         });
       });
       return () => { active = false; unsubscribe(); };

@@ -1,24 +1,37 @@
 import { AppState } from 'react-native';
-import { DevConnectTabV4 } from './DevConnectTabV4';
+import { DevConnectTab } from './DevConnectTab';
 import { extractIpv4SubnetPrefix } from './hubAddressRecommendations';
 import { isHubForeground, normalizeHubEndpoint, type HubClient } from '../../utils/HubClient';
 import { getPreference, KEYS } from '../../utils/debugPreferences';
 import { getHubActivation } from '../../utils/hubActivation';
-import { getDeviceLocalIp, getNativeAppInfo, nativeIsDebugBuild, resolveAppId } from './nativeDevConnect';
+import { getDeviceLocalIp, getNativeAppInfo, nativeIsDebugBuild, resolveAppId } from '../../utils/nativeBridge';
 import { resolveAndApplyHubEndpoint } from './resolveAndApplyHubEndpoint';
-import type { DebugFeature, DebugFeatureListener } from '../../types';
+import type { DebugFeature, DebugFeatureListener, FeatureSummary } from '../../types/feature';
 import type { FeatureContext, FeatureDriver } from '../../core/runtimeTypes';
-import type { DevConnectV4Config, DevConnectV4State } from './types';
+import type { DevConnectConfig, DevConnectState } from './types';
+import { Colors } from '../../ui/theme/colors';
+import { t } from '../../i18n';
 
-export type { DevConnectV4Config, DevConnectV4State } from './types';
-export { nativeIsDebugBuild } from './nativeDevConnect';
+export type { DevConnectConfig, DevConnectState } from './types';
+export { nativeIsDebugBuild } from '../../utils/nativeBridge';
 export { resolveAndApplyHubEndpoint } from './resolveAndApplyHubEndpoint';
 
 const owners = new WeakMap<HubClient, symbol>();
-export interface DevConnectFeature extends DebugFeature<DevConnectV4State>, FeatureDriver {}
+export interface DevConnectFeature extends DebugFeature<DevConnectState>, FeatureDriver {}
+
+function summarizeDevConnect(snap: DevConnectState): FeatureSummary {
+  const endpoint = snap?.canonicalEndpoint?.trim() || undefined;
+  return {
+    capabilityText: t('summary.connect'),
+    latestLabel: endpoint,
+    statusLabel: endpoint ? t('summary.hubConfigured') : t('summary.hubNotConfigured'),
+    statusColor: endpoint ? Colors.success : undefined,
+    supportsBadFilter: false,
+  };
+}
 
 export function createDevConnectFeature(
-  config: DevConnectV4Config,
+  config: DevConnectConfig,
   dependencies: { client: HubClient; isDebugBuild?: boolean },
 ): DevConnectFeature {
   const client = dependencies.client;
@@ -36,9 +49,13 @@ export function createDevConnectFeature(
   let owner: symbol | undefined;
   const current = () => !!owner && owners.get(client) === owner && !!context?.isCurrent()
     && !context.signal.aborted && !lifecycle?.signal.aborted;
-  const state: DevConnectV4State = {
-    appId: resolveAppId(config.appId, undefined), canonicalEndpoint: configuredEndpoint,
-    configuredEndpoint, subnetPrefix: null, client, isCurrent: current,
+  const state: DevConnectState = {
+    appId: resolveAppId(config.appId, undefined),
+    canonicalEndpoint: configuredEndpoint,
+    configuredEndpoint,
+    subnetPrefix: null,
+    client,
+    isCurrent: current,
   };
   const notify = () => {
     if (!current()) { return; }
@@ -80,6 +97,7 @@ export function createDevConnectFeature(
   const dispose = () => {
     lifecycle?.abort();
     context?.signal.removeEventListener('abort', dispose);
+    context = undefined;
     cancelDiscovery();
     releases.forEach(release => release()); releases = [];
     if (owner && owners.get(client) === owner) { owners.delete(client); client.disconnect(); }
@@ -139,12 +157,13 @@ export function createDevConnectFeature(
     if (shouldAutoConnect() && current()) { void discover(); }
   };
   return {
-    name: 'connect', label: 'Connect', status: { phase: 'initializing', issues: [] }, renderContent: DevConnectTabV4,
-    start, dispose, cleanup: dispose,
-    setup() {
-      const controller = new AbortController();
-      return start({ owner: Symbol('connect-setup'), signal: controller.signal, isCurrent: () => !controller.signal.aborted, setStatus() {} });
-    },
+    name: 'connect',
+    label: 'Connect',
+    status: { phase: 'initializing', issues: [] },
+    renderContent: DevConnectTab,
+    getSummary: summarizeDevConnect,
+    start,
+    dispose,
     getSnapshot: () => ({ ...state, canonicalEndpoint: current() ? client.getEffectiveEndpoint() || state.canonicalEndpoint : state.canonicalEndpoint }),
     subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
   };

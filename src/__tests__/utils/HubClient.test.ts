@@ -2,13 +2,11 @@
 global.__DEV__ = true;
 
 import { AppState, type AppStateStatus } from 'react-native';
-import * as nativeDevConnect from '../../features/devConnect/nativeDevConnect';
+import * as nativeBridge from '../../utils/nativeBridge';
 import { HubClient } from '../../utils/HubClient';
+import { isHttpUrlIgnored } from '../../utils/httpInterceptor';
 import type { FeatureDataProvider } from '../../types';
-import {
-  _isNetworkUrlBlacklistedForTesting,
-  _resetNetworkForTesting,
-} from '../../features/network';
+import { _resetNetworkForTesting } from '../../features/network';
 
 function response(status: number, body: Record<string, unknown>) {
   return {
@@ -27,7 +25,6 @@ async function flushPromises(): Promise<void> {
 function createFeatureProvider(): FeatureDataProvider {
   return {
     features: [],
-    subscribe: () => () => undefined,
   };
 }
 
@@ -227,7 +224,7 @@ describe('HubClient transport', () => {
       return { remove: jest.fn() };
     });
     let deviceReady!: (value: null) => void;
-    jest.spyOn(nativeDevConnect, 'getNativeAppInfo')
+    jest.spyOn(nativeBridge, 'getNativeAppInfo')
       .mockImplementationOnce(() => new Promise(resolve => { deviceReady = resolve; }))
       .mockResolvedValue(null);
     const setState = (state: AppStateStatus) => { AppState.currentState = state; appState(state); };
@@ -386,13 +383,16 @@ describe('HubClient transport', () => {
     _resetNetworkForTesting();
   });
 
-  it('excludes the configured Hub origin from captured network logs', () => {
+  it('excludes the configured Hub origin via instance-scoped ignoredEndpoints and releases on disconnect', () => {
     const client = new HubClient({ fetch: jest.fn(), featureProvider: createFeatureProvider() });
 
     client.configure({ appId: 'com.example.audit', endpoint: 'http://10.20.4.10:3800' });
-
-    expect(_isNetworkUrlBlacklistedForTesting('http://10.20.4.10:3800/api/v1/apps/com.example.audit/sessions'))
+    expect(isHttpUrlIgnored('http://10.20.4.10:3800/api/v1/apps/com.example.audit/sessions'))
       .toBe(true);
+
+    client.disconnect();
+    expect(isHttpUrlIgnored('http://10.20.4.10:3800/api/v1/apps/com.example.audit/sessions'))
+      .toBe(false);
   });
 
   it('uploads events without payloadHash or generation', async () => {
@@ -595,5 +595,17 @@ describe('HubClient transport', () => {
         sequence: 1, type: 'gap', data: { dropped: 1, byType: { console: 1 }, stage: 'hub-buffer' },
       })] }]);
     } finally { client.disconnect(); }
+  });
+
+  it('retains endpoint ignore lease across disconnect and releases it on dispose', async () => {
+    const { isHttpUrlIgnored } = require('../../utils/httpInterceptor') as typeof import('../../utils/httpInterceptor');
+    const fetch = transport();
+    const client = makeClient(fetch);
+    client.configure({ appId: 'com.test.app', endpoint: 'http://hub.example.test:3800' });
+    expect(isHttpUrlIgnored('http://hub.example.test:3800/api/v1/apps/com.test.app/sessions')).toBe(true);
+    client.disconnect();
+    expect(isHttpUrlIgnored('http://hub.example.test:3800/api/v1/apps/com.test.app/sessions')).toBe(true);
+    client.dispose();
+    expect(isHttpUrlIgnored('http://hub.example.test:3800/api/v1/apps/com.test.app/sessions')).toBe(false);
   });
 });

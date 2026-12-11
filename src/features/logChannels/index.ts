@@ -226,10 +226,7 @@ export function createLogChannelFeature(
     limits: { maxLogs, maxBytes },
     channelDescriptor,
     status: { phase: 'initializing', issues: [] },
-    async setup() {
-      await restore;
-      if (current()) {ready = true;}
-    },
+    filterSnapshot: (items) => items,
     async start(ctx) {
       if (context || disposed || ctx.signal.aborted || !ctx.isCurrent()) {return;}
       context = ctx;
@@ -241,7 +238,6 @@ export function createLogChannelFeature(
       }
     },
     dispose,
-    cleanup: dispose,
     getSnapshot: snapshot,
     subscribe(listener) {
       listeners.add(listener);

@@ -1,4 +1,4 @@
-import { acquireRewriter } from './xhrService';
+import { acquireRewriter } from './httpInterceptor';
 
 type UrlRewriter = (url: string) => string;
 const owner = Symbol('environment-url-rewriter');

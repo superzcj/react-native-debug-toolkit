@@ -2,10 +2,14 @@ import { AppState, type AppStateStatus, Platform } from 'react-native';
 import type { FeatureDataProvider } from '../types';
 import type { LogChannelDescriptor } from '../types/logChannel';
 import type { ConsoleLogEntry } from '../types/logs';
-import { addToBlacklist } from '../features/network';
 import { utf8ByteLength } from './deviceReport';
+import {
+  acquireIgnoredEndpoints,
+  matchesIgnoredEndpoint,
+  normalizeIgnoredEndpoint,
+} from './httpInterceptor';
 import { HUB_DEFAULT_PORT, HUB_PROTOCOL_VERSION } from './HubEndpointResolver';
-import { getNativeAppInfo } from '../features/devConnect/nativeDevConnect';
+import { getNativeAppInfo } from './nativeBridge';
 
 // ---- Protocol Constants ----
 
@@ -221,12 +225,45 @@ export class HubClient {
   private _appStateSubscription: (() => void) | undefined;
   private _onStatusChange?: (status: HubStatus) => void;
   private _published?: HubStatus;
+  private readonly _ignoreOwner = Symbol('hub-client');
+  private readonly _ignoredEndpoints = new Set<string>();
+  private _releaseIgnored: (() => void) | undefined;
 
   constructor(private readonly options: HubClientOptions) {}
+
+  private _syncIgnoredEndpoints(): void {
+    this._ignoredEndpoints.clear();
+    for (const candidate of [this._config?.endpoint, this._runtimeEndpoint, this._discoveredEndpoint]) {
+      if (candidate) {
+        const normalized = normalizeIgnoredEndpoint(candidate);
+        if (normalized) this._ignoredEndpoints.add(normalized);
+      }
+    }
+    if (this._ignoredEndpoints.size === 0) {
+      this._releaseIgnored?.();
+      this._releaseIgnored = undefined;
+      return;
+    }
+    if (!this._releaseIgnored) {
+      this._releaseIgnored = acquireIgnoredEndpoints(this._ignoreOwner, (url) => {
+        for (const ep of this._ignoredEndpoints) {
+          if (matchesIgnoredEndpoint(url, ep)) return true;
+        }
+        return false;
+      });
+    }
+  }
+
+  private _notifyEndpoint(): void {
+    for (const listener of this._endpointListeners) {
+      try { listener(); } catch { /* Isolated observer. */ }
+    }
+  }
 
   setDebugBuild(value: boolean): void { this._debugBuild = value; }
 
   configure(config: HubConfig): void {
+    const oldEndpoint = this.getEffectiveEndpoint();
     if (this._config || this._hasConnected) this.disconnect();
     const endpoint = config.endpoint ? normalizeHubEndpoint(config.endpoint) : null;
     this._config = isValidAppId(config.appId) && (!config.endpoint || endpoint) ? { appId: config.appId, endpoint } : null;
@@ -235,10 +272,11 @@ export class HubClient {
     this._lastError = undefined;
     this._accepting = !!this._config;
     if (!this._accepting) this._clearPending();
-    if (endpoint) addToBlacklist(endpoint);
+    this._syncIgnoredEndpoints();
     this._syncPaused = !(this._debugBuild ?? isDevRuntime());
     this._state = !this._config ? 'invalid_config' : this._syncPaused ? 'paused' : 'connecting';
     this._emitStatus();
+    if (oldEndpoint !== this.getEffectiveEndpoint()) this._notifyEndpoint();
   }
 
   setRuntimeEndpoint(value: string): void {
@@ -246,23 +284,25 @@ export class HubClient {
     if (!endpoint) return;
     const old = this.getEffectiveEndpoint();
     this._runtimeEndpoint = endpoint;
-    addToBlacklist(endpoint);
+    this._syncIgnoredEndpoints();
     this._endpointChanged(old);
-    this._endpointListeners.forEach(listener => listener());
+    this._notifyEndpoint();
   }
 
   clearRuntimeEndpoint(): void {
     const old = this.getEffectiveEndpoint();
     this._runtimeEndpoint = null;
+    this._syncIgnoredEndpoints();
     this._endpointChanged(old);
-    this._endpointListeners.forEach(listener => listener());
+    this._notifyEndpoint();
   }
 
   setDiscoveredEndpoint(value: string | null): void {
     const old = this.getEffectiveEndpoint();
     this._discoveredEndpoint = value ? normalizeHubEndpoint(value) : null;
-    if (this._discoveredEndpoint) addToBlacklist(this._discoveredEndpoint);
+    this._syncIgnoredEndpoints();
     this._endpointChanged(old);
+    if (old !== this.getEffectiveEndpoint()) this._notifyEndpoint();
   }
 
   private _endpointChanged(old: string | null): void {
@@ -330,6 +370,7 @@ export class HubClient {
 
   connect(options?: { live?: boolean }): void {
     if (this._active || !this._config || !this.getEffectiveEndpoint()) return;
+    this._syncIgnoredEndpoints();
     this._syncPaused = !(options?.live ?? this._debugBuild ?? isDevRuntime());
     this._accepting = this._active = this._hasConnected = true;
     this._foreground = isHubForeground();
@@ -344,11 +385,21 @@ export class HubClient {
     this._clearPending();
     this._appStateSubscription?.();
     this._appStateSubscription = undefined;
+    this._syncIgnoredEndpoints();
     this._session = this._sessionId = null;
     this._inFlight = null;
     this._state = 'invalid_config';
     this._lastError = undefined;
     this._emitStatus();
+  }
+
+  dispose(): void {
+    this._config = null;
+    this._runtimeEndpoint = this._discoveredEndpoint = null;
+    this.disconnect();
+    this._ignoredEndpoints.clear();
+    this._releaseIgnored?.();
+    this._releaseIgnored = undefined;
   }
 
   isActive(): boolean { return this._active; }
@@ -441,6 +492,7 @@ export class HubClient {
   }
 
   sendCopy(text: string, label?: string, consoleEntry?: ConsoleLogEntry): Promise<'delivered' | 'unavailable'> {
+    this._syncIgnoredEndpoints();
     if (!this._canSend() || !this._session || this._terminal() || this._state === 'storage_full') {
       return Promise.resolve('unavailable');
     }
@@ -483,6 +535,7 @@ export class HubClient {
   }
 
   syncNow(): Promise<void> {
+    this._syncIgnoredEndpoints();
     if (this._once) return this._once.promise;
     if (!this._active) this.connect({ live: !this._syncPaused });
     const generation = this._generation;
@@ -806,9 +859,7 @@ export class HubClient {
   }
 
   _resetForTesting(): void {
-    this.disconnect();
-    this._config = null;
-    this._runtimeEndpoint = this._discoveredEndpoint = null;
+    this.dispose();
     this._debugBuild = undefined;
     this._accepting = true;
     this._hasConnected = false;

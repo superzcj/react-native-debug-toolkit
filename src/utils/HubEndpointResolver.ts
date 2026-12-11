@@ -1,6 +1,10 @@
 import { Platform } from 'react-native';
 import { isHubForeground, normalizeHubEndpoint } from './HubClient';
-import { addToBlacklist } from '../features/network';
+import {
+  acquireIgnoredEndpoints,
+  matchesIgnoredEndpoint,
+  normalizeIgnoredEndpoint,
+} from './httpInterceptor';
 import { getMetroBundleHost } from './metroBundleHost';
 
 export const HUB_DEFAULT_PORT = 3800;
@@ -177,9 +181,12 @@ export async function probeHubReady(
     }
     timer = setTimeout(cancel, timeoutMs);
     deps?.signal?.addEventListener('abort', cancel, { once: true });
-    return await Promise.race([cancelled, (async () => {
+    const normalizedIgnore = normalizeIgnoredEndpoint(endpoint);
+    const releaseIgnore = normalizedIgnore
+      ? acquireIgnoredEndpoints(Symbol('hub-probe'), (url) => matchesIgnoredEndpoint(url, normalizedIgnore))
+      : () => {};
+    const probeTask = (async () => {
       if (deps?.signal?.aborted || !isHubForeground()) return null;
-      addToBlacklist(endpoint);
       const response = await fetchImpl(`${endpoint}/ready`, {
         method: 'GET',
         headers: { Accept: 'application/json' },
@@ -190,7 +197,9 @@ export async function probeHubReady(
 
       const body = await response.json();
       return body && typeof body === 'object' ? body as HubReadyPayload : null;
-    })()]);
+    })().finally(releaseIgnore);
+
+    return await Promise.race([cancelled, probeTask]);
   } catch {
     return null;
   } finally {

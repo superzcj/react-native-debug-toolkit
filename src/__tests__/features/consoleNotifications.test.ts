@@ -1,6 +1,14 @@
 import { createConsoleLogFeature, _resetConsoleForTesting, type ConsoleFeature } from '../../features/console';
+import type { FeatureContext } from '../../types/feature';
 import { createLogRuntime, type LogRuntimeContext } from '../../utils/logRuntime';
 import { MemoryStorageAdapter } from '../../utils/StorageAdapter';
+
+const testCtx = (): FeatureContext => ({
+  owner: Symbol('console-test'),
+  signal: new AbortController().signal,
+  isCurrent: () => true,
+  setStatus() {},
+});
 
 describe('console subscription notifications', () => {
   let feature: ConsoleFeature;
@@ -16,11 +24,11 @@ describe('console subscription notifications', () => {
       preferenceDisk: new MemoryStorageAdapter(),
     });
     feature = createConsoleLogFeature({ maxLogs: 3 }, runtime);
-    await feature.setup();
+    await feature.start(testCtx());
   });
 
   afterEach(() => {
-    feature.cleanup();
+    feature.dispose();
     runtime.dispose();
     _resetConsoleForTesting();
     jest.restoreAllMocks();
@@ -54,7 +62,6 @@ describe('console subscription notifications', () => {
     feature.record('queued');
     unsubscribe();
 
-    // The sentinel runs after the notification microtask; no timer is involved.
     await new Promise<void>(resolve => queueMicrotask(resolve));
     expect(listener).not.toHaveBeenCalled();
     expect(feature.getSnapshot()[0]!.data).toEqual(['queued']);
@@ -76,11 +83,11 @@ describe('console subscription notifications', () => {
     unsubscribe();
   });
 
-  it('does not notify after feature cleanup', async () => {
+  it('does not notify after feature dispose', async () => {
     const listener = jest.fn();
     const unsubscribe = feature.subscribe!(listener);
-    feature.record('queued before cleanup');
-    feature.cleanup();
+    feature.record('queued before dispose');
+    feature.dispose();
 
     await new Promise<void>(resolve => queueMicrotask(resolve));
     expect(listener).not.toHaveBeenCalled();

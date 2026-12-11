@@ -1,8 +1,11 @@
 import { createPersistedObservableStore } from '../../utils/createPersistedObservableStore';
 import { createTrackFeature } from '../../features/track';
+import type { FeatureContext } from '../../types/feature';
 import { MemoryStorageAdapter } from '../../utils/StorageAdapter';
 import { SessionManager } from '../../utils/SessionManager';
 import { createLogRuntime } from '../../utils/logRuntime';
+
+const testCtx = (): FeatureContext => ({ owner: Symbol('track-storage'), signal: new AbortController().signal, isCurrent: () => true, setStatus() {} });
 
 describe('session log storage for built-in features', () => {
   afterEach(() => {
@@ -17,7 +20,7 @@ describe('session log storage for built-in features', () => {
     const feature = createTrackFeature(undefined, runtime);
     const storageKey = sessionManager.getLogStorageKey('track_logs');
 
-    feature.setup();
+    await feature.start(testCtx());
     feature.record({ eventName: 'opened_screen' });
     jest.advanceTimersByTime(2000);
 
@@ -26,7 +29,7 @@ describe('session log storage for built-in features', () => {
       expect.objectContaining({ eventName: 'opened_screen' }),
     ]);
 
-    feature.cleanup();
+    feature.dispose();
 
     expect(feature.getSnapshot()).toEqual([]);
     expect(await logStorage.getItem(storageKey)).toBe(persistedBeforeCleanup);
@@ -66,7 +69,7 @@ test('persisted logs keep the latest entries within maxLogs and snapshot busines
   const logDisk = new MemoryStorageAdapter();
   const runtime = createLogRuntime({ history: { enabled: true, maxSessions: 5 }, logDisk, preferenceDisk: new MemoryStorageAdapter() });
   const feature = createTrackFeature({ maxLogs: 2 }, runtime);
-  feature.setup();
+  await feature.start(testCtx());
   const toJSON = jest.fn();
   const data = { value: 1, toJSON };
   feature.record({ eventName: 'first' });
@@ -79,7 +82,7 @@ test('persisted logs keep the latest entries within maxLogs and snapshot busines
   expect(saved[0].data.value).toBe(1);
   expect(feature.getSnapshot()).toHaveLength(2);
   expect(toJSON).not.toHaveBeenCalled();
-  feature.cleanup();
+  feature.dispose();
   jest.useRealTimers();
 });
 

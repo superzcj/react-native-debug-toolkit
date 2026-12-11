@@ -27,11 +27,17 @@ test('History off never touches log disk and preserves history for the next enab
   await runtime.initialize(new AbortController().signal);
   await runtime.preferenceStorage.setItem('pref', 'kept');
   const feature = createTrackFeature({ maxLogs: 1 }, runtime);
-  feature.setup();
+  const controller = new AbortController();
+  await feature.start({
+    owner: Symbol('test'),
+    signal: controller.signal,
+    isCurrent: () => !controller.signal.aborted,
+    setStatus: () => {},
+  });
   feature.record({ eventName: 'off' });
   jest.advanceTimersByTime(2000);
   feature.clear?.();
-  feature.cleanup();
+  feature.dispose();
   await runtime.sessionManager.cleanupOldSessions();
   runtime.dispose();
   expect(log.getItem).not.toHaveBeenCalled();

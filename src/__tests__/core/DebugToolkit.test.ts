@@ -33,7 +33,12 @@ test('constructing the host is pure and disposing it before start is cancelled',
 });
 
 test('panel open, close and subscriptions are idempotent and owner-scoped', async () => {
-  const value = host(); value.start(); await value.ready;
+  const value = host({ connect: { appId: 'com.test.app', endpoint: 'http://192.0.2.55:3800' } });
+  value.start(); await value.ready;
+  expect(value.getSnapshot().hubStatus).toMatchObject({
+    streaming: false,
+    endpoint: 'http://192.0.2.55:3800',
+  });
   const listener = jest.fn(); const unsubscribe = value.subscribe(listener);
   value.actions.open(); value.actions.open();
   expect(value.getSnapshot().panelOpen).toBe(true);
@@ -44,6 +49,22 @@ test('panel open, close and subscriptions are idempotent and owner-scoped', asyn
   unsubscribe(); value.dispose();
   expect(listener).toHaveBeenCalledTimes(2);
   expect(value.getSnapshot().features).toEqual([]);
+  expect(value.getSnapshot().hubStatus).toEqual({ state: 'disabled', streaming: false });
+});
+
+test('preserves dynamic i18n feature label getters across locale switches without flattening', async () => {
+  configureLocale('en');
+  const value = host({ enabled: true });
+  value.start();
+  await value.ready;
+  const accountsFeature = value.features.find(f => f.name === 'accounts')!;
+  expect(accountsFeature.label).toBe('Accounts');
+  configureLocale('zh-CN');
+  try {
+    expect(accountsFeature.label).toBe('账号');
+  } finally {
+    configureLocale('en');
+  }
 });
 
 test('actions-only configuration publishes quick actions without creating feature pages', async () => {

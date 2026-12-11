@@ -7,6 +7,7 @@ import type { FeatureStatus } from '../../types/debug';
 import type { DebugFeature, FeatureConfig } from '../../types/feature';
 import { observeSource } from '../../utils/observeSource';
 import { TabsTab } from './TabsTab';
+import { t } from '../../i18n';
 
 export interface TabsItemState {
   id: string;
@@ -51,7 +52,8 @@ export function createTabsFeature<S extends readonly unknown[] = readonly never[
   };
   const feature: TabsFeature = {
     name: 'tabs', label: 'Custom', get status() { return status; }, renderContent: TabsTab,
-    setup() {}, cleanup: dispose, dispose,
+    getSummary: () => ({ capabilityText: t('summary.tabs'), supportsBadFilter: false }),
+    dispose,
     getSnapshot: () => snapshot,
     subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
     actions: {

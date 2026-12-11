@@ -1,7 +1,7 @@
 import type { HubClient } from '../../utils/HubClient';
 
 /** Unified Connect object configuration. */
-export interface DevConnectV4Config {
+export interface DevConnectConfig {
   /** Stable organization-wide product identifier. */
   appId?: string;
   /**
@@ -17,7 +17,7 @@ export interface DevConnectV4Config {
   autoLive?: boolean;
 }
 
-export interface DevConnectV4State {
+export interface DevConnectState {
   appId: string | null;
   canonicalEndpoint: string;
   configuredEndpoint: string;

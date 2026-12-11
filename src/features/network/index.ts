@@ -1,19 +1,21 @@
 import { NetworkLogTab } from './NetworkLogTab';
-
 import type { NetworkLogEntry } from '../../types';
+import type { FeatureSummary } from '../../types/feature';
 import { createChannelFeature } from '../../utils/createChannelFeature';
 import { createEventChannel } from '../../utils/createEventChannel';
 import { persistedLogLimit, type LogRuntimeContext } from '../../utils/logRuntime';
-import { startFetch, startXMLHttpRequest, resetInterceptors } from './networkInterceptor';
-import type { NetworkLogPayload } from './networkInterceptor';
+import {
+  resetInterceptors,
+  startFetch,
+  startXMLHttpRequest,
+  type NetworkLogPayload,
+} from '../../utils/httpInterceptor';
+import { matchesSearchQuery } from '../../ui/panel/filterFeatureSnapshot';
+import { t } from '../../i18n';
 
-// ─── Utilities ────────────────────────────────────────
-
-function isUrlBlacklisted(url: string, blacklist: Array<string | RegExp>): boolean {
-  if (!url) {
-    return false;
-  }
-  return blacklist.some((pattern) => {
+function isUrlExcluded(url: string, patterns: readonly (string | RegExp)[]): boolean {
+  if (!url) return false;
+  return patterns.some((pattern) => {
     if (!(pattern instanceof RegExp)) {
       return url.includes(pattern);
     }
@@ -22,9 +24,43 @@ function isUrlBlacklisted(url: string, blacklist: Array<string | RegExp>): boole
   });
 }
 
-// ─── Feature factory ──────────────────────────────────
+function isFailedNetworkEntry(item: NetworkLogEntry): boolean {
+  return Boolean(item.error || (item.response?.status ?? 0) >= 400);
+}
 
-const daemonEndpointBlacklist: Array<string | RegExp> = [];
+function extractPath(url: string): string {
+  try {
+    const parsed = new URL(url);
+    return parsed.pathname + parsed.search;
+  } catch {
+    return url;
+  }
+}
+
+function summarizeNetwork(items: NetworkLogEntry[]): FeatureSummary {
+  const count = items.length;
+  let badCount = 0;
+  let latestLabel: string | undefined;
+
+  if (count > 0) {
+    for (const item of items) {
+      if (isFailedNetworkEntry(item)) badCount++;
+    }
+    const last = items[count - 1]!;
+    const method = last.request?.method?.toUpperCase() ?? '';
+    const path = extractPath(last.request?.url ?? '');
+    const status = last.response?.status;
+    latestLabel = [method, path, status].filter(Boolean).join(' ');
+  }
+
+  return {
+    capabilityText: t('summary.network'),
+    count,
+    badCount: badCount > 0 ? badCount : undefined,
+    latestLabel,
+    supportsBadFilter: count > 0,
+  };
+}
 
 export interface NetworkFeatureConfig {
   excludeUrls?: readonly (string | RegExp)[];
@@ -38,7 +74,7 @@ export const createNetworkFeature = (
   onAppend?: (entry: NetworkLogEntry) => void,
 ) => {
   const networkChannel = createEventChannel<NetworkLogPayload>();
-  const userBlacklist = [...(config?.excludeUrls ?? [])];
+  const userExclusions = [...(config?.excludeUrls ?? [])];
 
   return createChannelFeature<NetworkLogPayload, NetworkLogEntry>(
     () => networkChannel,
@@ -47,6 +83,9 @@ export const createNetworkFeature = (
       name: 'network',
       label: 'Network',
       renderContent: NetworkLogTab,
+      getSummary: summarizeNetwork,
+      filterSnapshot: (entries, query, onlyErrors) =>
+        entries.filter((item) => (!onlyErrors || isFailedNetworkEntry(item)) && matchesSearchQuery(item, query)),
       maxLogs: config?.maxLogs,
       persist: {
         storage: runtime.logStorage,
@@ -57,7 +96,9 @@ export const createNetworkFeature = (
       onAppend,
       onSetup: () => {
         const emit = (entry: NetworkLogPayload) => networkChannel.emit(entry);
-        const excluded = (url: string) => isUrlBlacklisted(url, daemonEndpointBlacklist) || isUrlBlacklisted(url, userBlacklist);
+        const excluded = userExclusions.length
+          ? (url: string) => isUrlExcluded(url, userExclusions)
+          : undefined;
         const stopXhr = startXMLHttpRequest(emit, excluded);
         const stopFetch = startFetch(emit, excluded);
         return () => {
@@ -69,34 +110,7 @@ export const createNetworkFeature = (
   );
 };
 
-function normalizeDaemonEndpoint(endpoint: string): string {
-  const trimmed = endpoint.trim().replace(/\/+$/, '');
-  if (!trimmed) {
-    return trimmed;
-  }
-
-  try {
-    const url = new URL(trimmed);
-    return `${url.origin}${url.pathname === '/' ? '' : url.pathname}`;
-  } catch {
-    return trimmed;
-  }
-}
-
-export function addToBlacklist(endpoint: string): void {
-  const normalized = normalizeDaemonEndpoint(endpoint);
-  if (!normalized || daemonEndpointBlacklist.includes(normalized)) {
-    return;
-  }
-  daemonEndpointBlacklist.push(normalized);
-}
-
-export function _isNetworkUrlBlacklistedForTesting(url: string): boolean {
-  return isUrlBlacklisted(url, daemonEndpointBlacklist);
-}
-
-/** Reset module-level state for testing */
+/** Reset module-level interceptor registrations for testing */
 export function _resetNetworkForTesting(): void {
-  daemonEndpointBlacklist.splice(0, daemonEndpointBlacklist.length);
   resetInterceptors();
 }

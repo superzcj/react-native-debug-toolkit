@@ -1,10 +1,12 @@
 import { sanitizeDebugLogEntry } from '../../utils/deviceReport';
 import { TrackLogTab } from './TrackLogTab';
 import type { DebugFeature, TrackLogEntry } from '../../types';
+import type { FeatureSummary } from '../../types/feature';
 import { createEventChannel } from '../../utils/createEventChannel';
 import { createChannelFeature } from '../../utils/createChannelFeature';
 import { persistedLogLimit, type LogRuntimeContext } from '../../utils/logRuntime';
 import type { FeatureContext, FeatureDriver } from '../../core/runtimeTypes';
+import { t } from '../../i18n';
 
 export interface TrackEventData {
   eventName: string;
@@ -20,6 +22,16 @@ export interface TrackFeatureConfig {
 
 export interface TrackFeature extends DebugFeature<TrackLogEntry[]>, FeatureDriver {
   record(event: TrackEventData): void;
+}
+
+function summarizeTrack(items: TrackLogEntry[]): FeatureSummary {
+  const count = items.length;
+  return {
+    capabilityText: t('summary.track'),
+    count,
+    latestLabel: count > 0 ? items[count - 1]?.eventName : undefined,
+    supportsBadFilter: false,
+  };
 }
 
 export const createTrackFeature = (
@@ -38,6 +50,7 @@ export const createTrackFeature = (
       name: 'track',
       label: 'Track',
       renderContent: TrackLogTab,
+      getSummary: summarizeTrack,
       maxLogs: config?.maxLogs,
       onAppend,
       beforePush: payload => current() ? payload : null,
@@ -50,32 +63,31 @@ export const createTrackFeature = (
     },
   );
   const status = () => {
-    if (current()) {context?.setStatus({ phase: base.getSnapshot().length ? 'ready' : 'empty', issues: [] });}
+    if (current()) { context?.setStatus({ phase: base.getSnapshot().length ? 'ready' : 'empty', issues: [] }); }
   };
   const record = (event: TrackEventData) => {
-    if (!current()) {return;}
+    if (!current()) { return; }
     const snapshot = sanitizeDebugLogEntry(event) as TrackEventData;
     channel.emit({ ...snapshot, timestamp: Date.now() });
     status();
   };
-  const setup = () => {
-    if (active || !runtime.active) {return;}
-    active = true;
-    return base.setup();
-  };
   const dispose = () => {
     active = false;
     context?.signal.removeEventListener('abort', dispose);
-    base.cleanup();
+    context = undefined;
+    base.dispose();
   };
   return {
-    ...base, setup, cleanup: dispose, dispose, record,
+    ...base,
+    dispose,
+    record,
     clear() { base.clear?.(); status(); },
     async start(ctx) {
-      if (active || !runtime.active || ctx.signal.aborted || !ctx.isCurrent()) {return;}
-      context = ctx; const pending = setup();
+      if (active || !runtime.active || ctx.signal.aborted || !ctx.isCurrent()) { return; }
+      context = ctx;
+      active = true;
       ctx.signal.addEventListener('abort', dispose, { once: true });
-      await pending;
+      await base.start({ ...ctx, setStatus() {} });
       status();
     },
   };

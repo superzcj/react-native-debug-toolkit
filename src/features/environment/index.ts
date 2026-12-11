@@ -1,18 +1,31 @@
 import { EnvironmentTab } from './EnvironmentTab';
 import { normalizeEnvironment } from './environmentConfig';
 import { buildEnvironmentUrlRewriter } from './urlPrefixRewrite';
-import type { DebugFeature, DebugFeatureListener } from '../../types/feature';
+import type { DebugFeature, DebugFeatureListener, FeatureSummary } from '../../types/feature';
 import type { EnvironmentOptions, EnvironmentState } from '../../types/environment';
 import type { FeatureContext, FeatureDriver } from '../../core/runtimeTypes';
 import type { ConfigIssue } from '../../core/config';
 import type { LogRuntimeContext } from '../../utils/logRuntime';
 import { KEYS } from '../../utils/debugPreferences';
-import { acquireRewriter } from '../../utils/xhrService';
+import { acquireRewriter } from '../../utils/httpInterceptor';
+import { t } from '../../i18n';
 
 export interface EnvironmentFeatureAPI extends DebugFeature<EnvironmentState>, FeatureDriver {
   switchEnvironment(environmentId: string): Promise<void>;
   restoreDefaultEnvironment(): Promise<void>;
   getCurrentEnvironmentId(): string | null;
+}
+
+function summarizeEnvironment(env: EnvironmentState): FeatureSummary {
+  const envs = env?.environments ?? [];
+  const current = envs.find((item) => item.id === env?.currentEnvironmentId);
+  return {
+    capabilityText: t('summary.environment'),
+    count: envs.length || undefined,
+    latestLabel: current?.title,
+    statusLabel: current?.title,
+    supportsBadFilter: false,
+  };
 }
 
 export const createEnvironmentFeature = (
@@ -62,8 +75,6 @@ export const createEnvironmentFeature = (
           await runtime.preferenceStorage.setItem(KEYS.environmentId, id);
         } catch (cause) {
           if (!valid()) { return; }
-          // Business configuration has already changed successfully. A failed
-          // preference write must not put SDK requests back on the old server.
           error = cause instanceof Error ? cause.message : String(cause);
           publish([{ path: 'environment.preferences', message: error }]);
           return;
@@ -84,6 +95,8 @@ export const createEnvironmentFeature = (
     if (!active) { return; }
     active = false; ++token;
     context?.signal.removeEventListener('abort', dispose);
+    context = undefined;
+    pending = undefined;
     release?.(); release = undefined;
     selection = null; busy = false;
     notify();
@@ -107,12 +120,13 @@ export const createEnvironmentFeature = (
     return pending;
   };
   return {
-    name: 'environment', label: 'Environment', status: { phase: 'initializing', issues: [] }, renderContent: EnvironmentTab,
-    setup() {
-      const controller = new AbortController();
-      start({ owner: Symbol('environment'), signal: controller.signal, isCurrent: () => true, setStatus() {} });
-    },
-    start, dispose, cleanup: dispose,
+    name: 'environment',
+    label: 'Environment',
+    status: { phase: 'initializing', issues: [] },
+    renderContent: EnvironmentTab,
+    getSummary: summarizeEnvironment,
+    start,
+    dispose,
     getSnapshot: () => ({ environments: config.items, currentEnvironmentId: selection, defaultEnvironmentId: config.defaultId, busy, error }),
     subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
     switchEnvironment: id => select(id, true),

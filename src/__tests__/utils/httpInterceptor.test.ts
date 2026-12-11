@@ -1,4 +1,12 @@
-import { acquireCollector, acquireRewriter } from '../../utils/xhrService';
+import {
+  acquireCollector,
+  acquireIgnoredEndpoints,
+  acquireRewriter,
+  matchesIgnoredEndpoint,
+  normalizeIgnoredEndpoint,
+  resetInterceptors,
+  startFetch,
+} from '../../utils/httpInterceptor';
 
 type FakeXhrHandler = (xhr: FakeXMLHttpRequest) => void;
 
@@ -93,26 +101,33 @@ class FakeXMLHttpRequest {
   }
 }
 
-describe('XHR owner leases', () => {
+describe('httpInterceptor XHR and fetch owner leases', () => {
   const originalXhr = globalThis.XMLHttpRequest;
+  const originalFetch = globalThis.fetch;
   const originalOpen = FakeXMLHttpRequest.prototype.open;
   const originalSend = FakeXMLHttpRequest.prototype.send;
   const releases: Array<() => void> = [];
+
   beforeEach(() => {
     globalThis.XMLHttpRequest = FakeXMLHttpRequest as unknown as typeof XMLHttpRequest;
     FakeXMLHttpRequest.handler = undefined;
   });
+
   afterEach(() => {
+    resetInterceptors();
     releases.splice(0).forEach((release) => release());
     globalThis.XMLHttpRequest = originalXhr;
+    globalThis.fetch = originalFetch;
     jest.restoreAllMocks();
   });
-  function request() {
+
+  function request(url = 'https://prod.test/items') {
     const xhr = new FakeXMLHttpRequest();
-    xhr.open('GET', 'https://prod.test/items');
+    xhr.open('GET', url);
     xhr.send();
     return xhr;
   }
+
   it.each([
     [false, false],
     [true, false],
@@ -144,6 +159,7 @@ describe('XHR owner leases', () => {
       });
     }
   });
+
   it('keeps a new rewriter when an old release runs again', () => {
     const owner = Symbol();
     const releaseOld = acquireRewriter(owner, (url) => url);
@@ -152,6 +168,7 @@ describe('XHR owner leases', () => {
     releaseOld();
     expect(request().url).toBe('https://new.test/items');
   });
+
   it('replaces a registration by identity and rejects conflicting rewrite owners', () => {
     const owner = Symbol();
     const releaseOld = acquireRewriter(owner, (url) => url);
@@ -161,6 +178,7 @@ describe('XHR owner leases', () => {
     expect(() => acquireRewriter(Symbol(), (url) => url)).toThrow();
     expect(request().url).toBe('https://new.test/items');
   });
+
   it('only notifies active collectors and isolates a throwing collector', () => {
     const removed = jest.fn();
     const emit = jest.fn();
@@ -179,6 +197,7 @@ describe('XHR owner leases', () => {
     expect(emit).toHaveBeenCalledTimes(1);
     expect(Object.isFrozen(emit.mock.calls[0][0])).toBe(true);
   });
+
   it('copies response headers into an immutable completion snapshot', () => {
     const emit = jest.fn();
     releases.push(acquireCollector(Symbol(), emit));
@@ -193,6 +212,7 @@ describe('XHR owner leases', () => {
     xhr.responseHeaders['content-type'] = 'application/json';
     expect(record.responseHeaders).toEqual({ 'content-type': 'text/plain' });
   });
+
   it('does not notify replacement collectors about requests from a previous registration', () => {
     const owner = Symbol();
     const oldEmit = jest.fn();
@@ -208,6 +228,7 @@ describe('XHR owner leases', () => {
     request().respond({ status: 200, body: 'new' });
     expect(newEmit).toHaveBeenCalledTimes(1);
   });
+
   it('keeps collecting when rewriting stops and supports repeated mount cycles', () => {
     for (let cycle = 0; cycle < 3; cycle++) {
       const emit = jest.fn();
@@ -224,6 +245,7 @@ describe('XHR owner leases', () => {
       expect(FakeXMLHttpRequest.prototype.send).toBe(originalSend);
     }
   });
+
   it('releases during a request and restores hooks after the last lease', () => {
     const emit = jest.fn();
     const stopCollect = acquireCollector(Symbol(), emit);
@@ -240,5 +262,132 @@ describe('XHR owner leases', () => {
     releases.push(acquireCollector(Symbol(), emit));
     request().respond({ status: 200, body: 'next' });
     expect(emit).toHaveBeenCalledTimes(1);
+  });
+
+  it('rewrites native fetch string, URL, and unconsumed Request while skipping consumed Request.bodyUsed and ignored endpoints', async () => {
+    const calls: Array<{ url: string; method: string; body: string; header: string | null }> = [];
+    const transport = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (input instanceof Request) {
+        const merged = new Request(input, init);
+        calls.push({
+          url: merged.url,
+          method: merged.method,
+          body: merged.bodyUsed ? '[consumed]' : await merged.text(),
+          header: merged.headers.get('x-client-tag'),
+        });
+      } else {
+        calls.push({
+          url: String(input),
+          method: init?.method ?? 'GET',
+          body: typeof init?.body === 'string' ? init.body : '',
+          header: null,
+        });
+      }
+      return new Response('{"ok":true}', { status: 200, headers: { 'content-type': 'application/json' } });
+    });
+    globalThis.fetch = transport as unknown as typeof fetch;
+
+    const hubOrigin = normalizeIgnoredEndpoint('http://hub.example.test:3800/');
+    releases.push(
+      acquireIgnoredEndpoints(Symbol('hub'), (url) => matchesIgnoredEndpoint(url, hubOrigin)),
+      acquireRewriter(
+        Symbol('env'),
+        (url) => url
+          .replace('http://hub.example.test:3800', 'https://wrong.test')
+          .replace('https://prod.test', 'https://dev.test'),
+      ),
+    );
+    const captured = jest.fn();
+    releases.push(startFetch(captured));
+
+    // 1. Ignored Hub endpoint bypasses BOTH URL rewrite and network capture
+    await fetch('http://hub.example.test:3800/api/v1/apps/demo/sessions');
+    const hubXhr = request('http://hub.example.test:3800/ready');
+    hubXhr.respond({ status: 200, body: '{"ok":true}' });
+    expect(hubXhr.url).toBe('http://hub.example.test:3800/ready');
+    expect(calls[0]?.url).toBe('http://hub.example.test:3800/api/v1/apps/demo/sessions');
+
+    // 2. Native fetch(string) and fetch(URL) rewrite to dev.test
+    await fetch('https://prod.test/v1/users');
+    await fetch(new URL('https://prod.test/v1/orders'));
+
+    // 3. Native fetch(Request) with unconsumed body rewrites URL while preserving body & headers
+    const unconsumedReq = new Request('https://prod.test/v1/create', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-client-tag': 'tag-1' },
+      body: '{"item":42}',
+    });
+    await fetch(unconsumedReq);
+    expect(unconsumedReq.bodyUsed).toBe(false);
+
+    // 4. Consumed Request (bodyUsed === true) safely skips URL rewrite instead of crashing
+    const consumedReq = new Request('https://prod.test/v1/consumed', {
+      method: 'POST',
+      body: 'already-read',
+    });
+    await consumedReq.text();
+    expect(consumedReq.bodyUsed).toBe(true);
+    const passthroughTransport = jest.fn(async (input: RequestInfo | URL) => {
+      expect(input).toBe(consumedReq);
+      return new Response('ok');
+    });
+    releases.splice(0).forEach(r => r());
+    globalThis.fetch = passthroughTransport as unknown as typeof fetch;
+    releases.push(acquireRewriter(Symbol('env2'), (url) => url.replace('https://prod.test', 'https://dev.test')));
+    await expect(fetch(consumedReq)).resolves.toBeDefined();
+    expect(passthroughTransport).toHaveBeenCalledTimes(1);
+
+    await new Promise(resolve => setImmediate(resolve));
+    expect(calls.map(c => [c.url, c.method, c.body, c.header])).toEqual([
+      ['http://hub.example.test:3800/api/v1/apps/demo/sessions', 'GET', '', null],
+      ['https://dev.test/v1/users', 'GET', '', null],
+      ['https://dev.test/v1/orders', 'GET', '', null],
+      ['https://dev.test/v1/create', 'POST', '{"item":42}', 'tag-1'],
+    ]);
+    expect(captured).toHaveBeenCalledTimes(3);
+  });
+
+  it('preserves React Native whatwg-fetch _bodyInit on Request rewrite and clips oversized XHR responseText', async () => {
+    const rnReq = Object.create(Request.prototype) as Request & { _bodyInit?: string };
+    Object.assign(rnReq, {
+      url: 'https://prod.test/v1/rn-post',
+      method: 'POST',
+      headers: new Headers({ 'content-type': 'application/json' }),
+      body: undefined,
+      bodyUsed: false,
+      mode: 'navigate',
+      _bodyInit: '{"rn":true}',
+      clone: () => ({ text: async () => '{"rn":true}' }),
+    });
+
+    let rewrittenBody = '';
+    let rewrittenUrl = '';
+    globalThis.fetch = jest.fn(async (input: RequestInfo | URL) => {
+      const req = input as Request;
+      rewrittenUrl = req.url;
+      rewrittenBody = await req.text();
+      return new Response('{"ok":true}', { status: 200, headers: { 'content-type': 'application/json' } });
+    }) as unknown as typeof fetch;
+
+    const capturedFetch = jest.fn();
+    const capturedXhr = jest.fn();
+    releases.push(
+      acquireRewriter(Symbol('env-rn'), (url) => url.replace('https://prod.test', 'https://dev.test')),
+      startFetch(capturedFetch),
+      acquireCollector(Symbol('xhr-limit'), capturedXhr),
+    );
+
+    await fetch(rnReq);
+    await new Promise(resolve => setImmediate(resolve));
+    expect(rewrittenUrl).toBe('https://dev.test/v1/rn-post');
+    expect(rewrittenBody).toBe('{"rn":true}');
+    expect(capturedFetch.mock.calls[0][0].request.body).toBe('{"rn":true}');
+
+    const huge = 'x'.repeat(100_050);
+    const xhr = request('https://prod.test/v1/huge');
+    xhr.respond({ status: 200, body: huge });
+    const clipped = capturedXhr.mock.calls[0][0].responseBody as string;
+    expect(clipped.length).toBe(100_001);
+    expect(clipped.endsWith('…')).toBe(true);
   });
 });

@@ -1,5 +1,5 @@
 import { Alert, NativeModules } from 'react-native';
-import type { DebugFeature } from '../../types/feature';
+import type { DebugFeature, FeatureContext } from '../../types/feature';
 import { t } from '../../i18n';
 
 type ViewInspectorResult = 'opened' | 'unavailable';
@@ -10,8 +10,12 @@ export function createViewInspectorFeature(): DebugFeature<null> {
     label: 'View inspector',
     action: true,
     status: { phase: 'initializing', issues: [] },
-    setup() {},
-    cleanup() {},
+    start(ctx: FeatureContext) {
+      if (!ctx.signal.aborted && ctx.isCurrent()) {
+        ctx.setStatus({ phase: 'ready', issues: [] });
+      }
+    },
+    dispose() {},
     getSnapshot: () => null,
     async onSelect() {
       try {

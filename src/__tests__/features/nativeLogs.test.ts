@@ -1,7 +1,15 @@
 import { NativeModules } from 'react-native';
 import { createNativeLogsFeature, _resetNativeLogsForTesting } from '../../features/nativeLogs';
+import type { FeatureContext } from '../../types/feature';
 import { MemoryStorageAdapter } from '../../utils/StorageAdapter';
 import { createLogRuntime } from '../../utils/logRuntime';
+
+const testCtx = (): FeatureContext => ({
+  owner: Symbol('native-test'),
+  signal: new AbortController().signal,
+  isCurrent: () => true,
+  setStatus() {},
+});
 
 async function flushPromises(n = 5): Promise<void> {
   for (let i = 0; i < n; i++) {
@@ -37,7 +45,7 @@ describe('createNativeLogsFeature', () => {
       testRuntime(logStorage),
     );
 
-    feature.setup();
+    feature.start(testCtx());
     await flushPromises();
     jest.advanceTimersByTime(100);
     await flushPromises();
@@ -47,7 +55,7 @@ describe('createNativeLogsFeature', () => {
       source: 'logcat', tag: 'Demo', message: 'ready',
     }]);
 
-    feature.cleanup();
+    feature.dispose();
     expect(NativeModules.DebugToolkitNativeLogs.stopCapture).toHaveBeenCalled();
   });
 
@@ -55,9 +63,9 @@ describe('createNativeLogsFeature', () => {
     delete NativeModules.DebugToolkitNativeLogs;
     const logStorage = new MemoryStorageAdapter();
     const feature = createNativeLogsFeature(undefined, testRuntime(logStorage));
-    feature.setup();
+    feature.start(testCtx());
     expect(jest.getTimerCount()).toBe(0);
-    feature.cleanup();
+    feature.dispose();
   });
 
   it('filters levels and stateful tags repeatedly while respecting maxLogs', async () => {
@@ -65,13 +73,13 @@ describe('createNativeLogsFeature', () => {
     pattern.lastIndex = 3;
     const runtime = testRuntime();
     const feature = createNativeLogsFeature({ minLevel: 'info', includeTags: [pattern], maxLogs: 1 }, runtime);
-    feature.setup();
+    feature.start(testCtx());
     await flushPromises();
     for (let i = 0; i < 3; i++) { jest.advanceTimersByTime(500); await flushPromises(); }
     expect(feature.getSnapshot()).toHaveLength(1);
     expect(feature.getSnapshot()[0]!.message).toBe('ready');
     expect(pattern.lastIndex).toBe(3);
-    feature.cleanup();
+    feature.dispose();
   });
 
   it('does not install a timer after pending native start is cancelled', async () => {
@@ -79,8 +87,8 @@ describe('createNativeLogsFeature', () => {
     NativeModules.DebugToolkitNativeLogs.startCapture.mockImplementation(() => new Promise(r => { resolve = r; }));
     const runtime = testRuntime();
     const feature = createNativeLogsFeature(undefined, runtime);
-    feature.setup();
-    feature.cleanup();
+    feature.start(testCtx());
+    feature.dispose();
     NativeModules.DebugToolkitNativeLogs.stopCapture.mockClear();
     resolve({ ok: true });
     await flushPromises();
@@ -93,9 +101,9 @@ describe('createNativeLogsFeature', () => {
     NativeModules.DebugToolkitNativeLogs.startCapture.mockImplementationOnce(() => new Promise(r => { resolveFirst = r; }));
     const first = createNativeLogsFeature(undefined, testRuntime());
     const second = createNativeLogsFeature(undefined, testRuntime());
-    first.setup();
-    first.cleanup();
-    second.setup();
+    first.start(testCtx());
+    first.dispose();
+    second.start(testCtx());
     await flushPromises(10);
     expect(jest.getTimerCount()).toBe(1);
     NativeModules.DebugToolkitNativeLogs.stopCapture.mockClear();
@@ -106,60 +114,60 @@ describe('createNativeLogsFeature', () => {
     await flushPromises(10);
     expect(second.getSnapshot()).toHaveLength(2);
     expect(first.getSnapshot()).toHaveLength(0);
-    second.cleanup();
+    second.dispose();
     expect(NativeModules.DebugToolkitNativeLogs.stopCapture).toHaveBeenCalledTimes(1);
   });
 
   it('releasing one mounted owner leaves the other owner capturing', async () => {
     const first = createNativeLogsFeature(undefined, testRuntime());
     const second = createNativeLogsFeature(undefined, testRuntime());
-    first.setup(); second.setup();
+    first.start(testCtx()); second.start(testCtx());
     await flushPromises(10);
     NativeModules.DebugToolkitNativeLogs.stopCapture.mockClear();
-    first.cleanup();
+    first.dispose();
     expect(NativeModules.DebugToolkitNativeLogs.stopCapture).not.toHaveBeenCalled();
-    second.cleanup();
+    second.dispose();
     expect(NativeModules.DebugToolkitNativeLogs.stopCapture).toHaveBeenCalledTimes(1);
   });
 
   it('waits for a retiring stop before starting a replacement', async () => {
     const first = createNativeLogsFeature(undefined, testRuntime());
-    first.setup();
+    first.start(testCtx());
     await flushPromises(10);
     let finishStop!: (value: { ok: boolean }) => void;
     NativeModules.DebugToolkitNativeLogs.stopCapture.mockImplementationOnce(() => new Promise(r => { finishStop = r; }));
-    first.cleanup();
+    first.dispose();
     NativeModules.DebugToolkitNativeLogs.startCapture.mockClear();
     const second = createNativeLogsFeature(undefined, testRuntime());
-    second.setup();
+    second.start(testCtx());
     await flushPromises(10);
     expect(NativeModules.DebugToolkitNativeLogs.startCapture).not.toHaveBeenCalled();
     finishStop({ ok: true });
     await flushPromises(10);
     expect(NativeModules.DebugToolkitNativeLogs.startCapture).toHaveBeenCalledTimes(1);
     expect(jest.getTimerCount()).toBe(1);
-    second.cleanup();
+    second.dispose();
   });
 
   it('stops the retained capture when its replacement fails to start', async () => {
     const first = createNativeLogsFeature(undefined, testRuntime());
-    first.setup();
+    first.start(testCtx());
     await flushPromises(10);
     let failStart!: (value: { ok: boolean }) => void;
     NativeModules.DebugToolkitNativeLogs.startCapture.mockImplementationOnce(() => new Promise(r => { failStart = r; }));
     const second = createNativeLogsFeature(undefined, testRuntime());
-    second.setup();
-    first.cleanup();
+    second.start(testCtx());
+    first.dispose();
     NativeModules.DebugToolkitNativeLogs.stopCapture.mockClear();
     failStart({ ok: false });
     await flushPromises(10);
     expect(NativeModules.DebugToolkitNativeLogs.stopCapture).toHaveBeenCalledTimes(1);
-    second.cleanup();
+    second.dispose();
   });
 
   it.each(['false', 'reject'] as const)('releasing the last pending owner stops retained capture before its startup returns %s', async outcome => {
     const first = createNativeLogsFeature(undefined, testRuntime());
-    first.setup();
+    first.start(testCtx());
     await flushPromises(10);
     let resolveStart!: (value: { ok: boolean }) => void;
     let rejectStart!: (error: Error) => void;
@@ -168,11 +176,11 @@ describe('createNativeLogsFeature', () => {
       rejectStart = reject;
     }));
     const second = createNativeLogsFeature(undefined, testRuntime());
-    second.setup();
+    second.start(testCtx());
     NativeModules.DebugToolkitNativeLogs.stopCapture.mockClear();
-    first.cleanup();
+    first.dispose();
     expect(NativeModules.DebugToolkitNativeLogs.stopCapture).not.toHaveBeenCalled();
-    second.cleanup();
+    second.dispose();
     expect(NativeModules.DebugToolkitNativeLogs.stopCapture).toHaveBeenCalledTimes(1);
     if (outcome === 'false') { resolveStart({ ok: false }); }
     else { rejectStart(new Error('cancelled startup failed')); }
@@ -185,25 +193,32 @@ describe('createNativeLogsFeature', () => {
     NativeModules.DebugToolkitNativeLogs.startCapture.mockResolvedValue({ ok: false });
     const runtime = testRuntime();
     const feature = createNativeLogsFeature(undefined, runtime);
-    feature.setup();
+    feature.start(testCtx());
     await flushPromises();
     expect(jest.getTimerCount()).toBe(0);
     expect(runtime.getCapabilityIssues()).toContainEqual(expect.objectContaining({ path: 'native' }));
-    feature.cleanup();
+    feature.dispose();
   });
 
   it('clears persisted native logs', async () => {
     const logStorage = new MemoryStorageAdapter();
     const feature = createNativeLogsFeature({ pollIntervalMs: 100 }, testRuntime(logStorage));
 
-    feature.setup();
+    feature.start(testCtx());
     await flushPromises();
     jest.advanceTimersByTime(100);
     await flushPromises();
 
     feature.clear?.();
     expect(feature.getSnapshot()).toEqual([]);
+    feature.dispose();
   });
 });
 
-function testRuntime(logDisk = new MemoryStorageAdapter()) { return createLogRuntime({ history: { enabled: true, maxSessions: 5 }, logDisk, preferenceDisk: new MemoryStorageAdapter() }); }
+function testRuntime(logDisk = new MemoryStorageAdapter()) {
+  return createLogRuntime({
+    history: { enabled: true, maxSessions: 5 },
+    logDisk,
+    preferenceDisk: new MemoryStorageAdapter(),
+  });
+}

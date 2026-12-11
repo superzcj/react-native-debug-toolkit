@@ -2,15 +2,16 @@ import { normalizeConfig } from '../../core/config';
 import type { FeatureContext } from '../../core/runtimeTypes';
 import type { AccountsOptions, AccountsSnapshot, DebugAccount } from '../../types/config';
 import type { AccountsActions, AccountSwitchResult, FeatureStatus } from '../../types/debug';
-import type { DebugFeatureListener } from '../../types/feature';
+import type { DebugFeatureListener, FeatureSummary } from '../../types/feature';
 import { observeSource } from '../../utils/observeSource';
 import { createQuickAccountsController } from './controller';
 import { QuickAccountsTab } from './QuickAccountsTab';
+import { Colors } from '../../ui/theme/colors';
 import { t } from '../../i18n';
 import { getQuickAccountsLastUsedStorageKey } from './storage';
 import type {
   AccountsRuntimeContext, QuickAccountsCopy, QuickAccountsFeature,
-  QuickAccountsLastResult, QuickAccountsViewState,
+  QuickAccountsLastResult, QuickAccountsSnapshot, QuickAccountsViewState,
 } from './types';
 
 export const DEFAULT_QUICK_ACCOUNTS_COPY: QuickAccountsCopy = {
@@ -280,13 +281,31 @@ export function createQuickAccountsFeature<A extends DebugAccount = DebugAccount
       lastResult, errorMessage, copy: getDefaultQuickAccountsCopy(),
     };
   };
+  const summarizeAccounts = (snap: QuickAccountsSnapshot): FeatureSummary => {
+    const statusLabel = snap?.suspended
+      ? t('connect.paused')
+      : snap?.busy
+        ? t('accounts.switchingStatus')
+        : snap?.lastResult === 'error'
+          ? t('connect.error')
+          : undefined;
+    return {
+      capabilityText: t('summary.accounts'),
+      count: typeof snap?.accountCount === 'number' ? snap.accountCount : undefined,
+      statusLabel,
+      statusColor: snap?.lastResult === 'error' ? Colors.error : undefined,
+      supportsBadFilter: false,
+    };
+  };
   return {
     name: 'accounts',
     get status() { return status; },
     get label() { return getDefaultQuickAccountsCopy().tabLabel; },
-    renderContent: QuickAccountsTab, start, dispose, actions,
-    setup: () => start({ owner: Symbol('accounts'), signal: new AbortController().signal, isCurrent: () => true, setStatus: () => undefined }),
-    cleanup: dispose,
+    renderContent: QuickAccountsTab,
+    getSummary: summarizeAccounts,
+    start,
+    dispose,
+    actions,
     update: input => update(input),
     switchAccount: switchTo, suspend, resume,
     waitForIdle: actions.waitForIdle, waitForStorage,

@@ -91,9 +91,10 @@ const channel: DebugFeature<LogChannelEntry[]> & { channelDescriptor?: LogChanne
   label: '蓝牙',
   status: { phase: 'ready', issues: [] },
   channelDescriptor: { id: 'channel.ble', title: '蓝牙', categories: ['TX', 'RX', 'CTRL'] },
-  setup() {},
-  cleanup() {},
+  start() {},
+  dispose() {},
   getSnapshot: () => entries,
+  filterSnapshot: (items) => items,
 };
 
 test('panel passes through the snapshot for independent channel filters', () => {
@@ -102,8 +103,16 @@ test('panel passes through the snapshot for independent channel filters', () => 
 });
 
 test('built-in console search and bad filtering continue to run in the panel', () => {
-  const consoleFeature = { ...channel, name: 'console' };
-  const logs = [{ level: 'info', message: 'good' }, { level: 'error', message: 'bad' }];
+  const { createConsoleLogFeature } = require('../../features/console') as typeof import('../../features/console');
+  const { createLogRuntime } = require('../../utils/logRuntime') as typeof import('../../utils/logRuntime');
+  const { MemoryStorageAdapter } = require('../../utils/StorageAdapter') as typeof import('../../utils/StorageAdapter');
+  const runtime = createLogRuntime({
+    history: { enabled: false, maxSessions: 1 },
+    logDisk: new MemoryStorageAdapter(),
+    preferenceDisk: new MemoryStorageAdapter(),
+  });
+  const consoleFeature = createConsoleLogFeature(undefined, runtime);
+  const logs = [{ id: '1', timestamp: 1, level: 'info' as const, data: ['good'] }, { id: '2', timestamp: 2, level: 'error' as const, data: ['bad'] }];
   expect(filterFeatureSnapshot(consoleFeature, logs, 'bad', 'bad')).toEqual([logs[1]]);
 });
 
