@@ -111,11 +111,11 @@ export function createDevConnectFeature(
       ctx.setStatus({ phase: 'unavailable', issues: [{ path: 'connect.appId', message: state.reason }] }); notify(); return;
     }
     state.reason = undefined;
+    const manual = saved ? normalizeHubEndpoint(saved) : null;
     client.setDebugBuild(debugBuild);
     client.configure({ appId: state.appId, endpoint: configuredEndpoint || null });
-    if (debugBuild && !activation.enabled && !autoLive) { client.pauseSync(); }
+    if (debugBuild && !activation.enabled && !(autoLive && (manual || configuredEndpoint))) { client.pauseSync(); }
     if (!current()) { return; }
-    const manual = saved ? normalizeHubEndpoint(saved) : null;
     if (manual) { client.setRuntimeEndpoint(manual); }
     if (!current()) { return; }
     state.canonicalEndpoint = manual || configuredEndpoint;

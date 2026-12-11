@@ -6,7 +6,8 @@ import { createDevConnectFeature as createFeature } from '../../features/devConn
 import { HubClient } from '../../utils/HubClient';
 import { bindPreferenceStorage } from '../../utils/debugPreferences';
 import { createResilientStorage } from '../../utils/StorageAdapter';
-const hubClient = new HubClient({ featureProvider: { features: [], subscribe: () => () => {} } });
+const hubFetch = jest.fn(async () => ({ ok: true, status: 201, json: async () => ({ ok: true, sessionId: 'test-session', deviceId: 'test-device', ackThrough: 0 }) }));
+const hubClient = new HubClient({ fetch: hubFetch, featureProvider: { features: [], subscribe: () => () => {} } });
 const createDevConnectFeature = (config: Parameters<typeof createFeature>[0] = {}) => createFeature(config, { client: hubClient });
 import { NativeModules } from 'react-native';
 
@@ -51,6 +52,8 @@ describe('createDevConnectFeature v4', () => {
     jest.useRealTimers();
     // @ts-expect-error __DEV__ is a React Native global
     global.__DEV__ = true;
+    const { AppState } = require('react-native');
+    AppState.currentState = 'active';
     jest.restoreAllMocks();
     hubClient._resetForTesting();
   });
@@ -307,10 +310,11 @@ describe('createDevConnectFeature v4', () => {
     const { resolveAndApplyHubEndpoint } = jest.requireMock(
       '../../features/devConnect/resolveAndApplyHubEndpoint',
     );
+    resolveAndApplyHubEndpoint.mockResolvedValueOnce('http://192.0.2.55:3800');
 
     const feature = createDevConnectFeature({
       appId: 'com.example.audit',
-      endpoint: 'http://172.16.55.55:3800',
+      endpoint: 'http://192.0.2.55:3800',
       autoLive: true,
     });
     feature.setup();
@@ -330,15 +334,21 @@ describe('createDevConnectFeature v4', () => {
     const { getHubActivation } = jest.requireMock('../../utils/hubActivation');
     getHubActivation.mockReturnValue({ enabled: false, port: 3800 });
     const { AppState } = require('react-native');
-    let onAppStateChange: ((state: string) => void) | undefined;
+    const listeners = new Set<(state: string) => void>();
     jest.spyOn(AppState, 'addEventListener').mockImplementation((_event: unknown, listener: unknown) => {
-      onAppStateChange = listener as (state: string) => void;
-      return { remove: jest.fn() };
+      const fn = listener as (state: string) => void;
+      listeners.add(fn);
+      return { remove: jest.fn(() => { listeners.delete(fn); }) };
     });
+    const setAppState = (next: string) => {
+      AppState.currentState = next;
+      [...listeners].forEach(fn => fn(next));
+    };
     const connect = jest.spyOn(hubClient, 'connect');
     const { resolveAndApplyHubEndpoint } = jest.requireMock(
       '../../features/devConnect/resolveAndApplyHubEndpoint',
     );
+    resolveAndApplyHubEndpoint.mockResolvedValueOnce('http://192.0.2.55:3800');
 
     const feature = createDevConnectFeature({
       appId: 'com.example.audit',
@@ -347,21 +357,24 @@ describe('createDevConnectFeature v4', () => {
     feature.setup();
     await flushPromises();
     expect(resolveAndApplyHubEndpoint).not.toHaveBeenCalled();
+    expect(listeners.size).toBe(1);
 
-    hubClient.setRuntimeEndpoint('http://172.16.55.55:3800');
+    hubClient.setRuntimeEndpoint('http://192.0.2.55:3800');
     await flushPromises();
     expect(resolveAndApplyHubEndpoint).toHaveBeenCalledTimes(1);
     expect(connect).toHaveBeenCalledWith({ live: true });
+    expect(listeners.size).toBe(2);
 
     hubClient.pauseSync();
     expect(hubClient.isSyncPaused()).toBe(true);
 
-    onAppStateChange?.('background');
-    onAppStateChange?.('active');
+    setAppState('background');
+    setAppState('active');
     await flushPromises();
     expect(resolveAndApplyHubEndpoint).toHaveBeenCalledTimes(1);
     expect(hubClient.isSyncPaused()).toBe(true);
     feature.dispose();
+    expect(listeners.size).toBe(0);
   });
 
   it('cancels failed autoLive retry in background and resumes discovery on foreground return', async () => {
@@ -372,11 +385,16 @@ describe('createDevConnectFeature v4', () => {
     const { getHubActivation } = jest.requireMock('../../utils/hubActivation');
     getHubActivation.mockReturnValue({ enabled: false, port: 3800 });
     const { AppState } = require('react-native');
-    let onAppStateChange: ((state: string) => void) | undefined;
+    const listeners = new Set<(state: string) => void>();
     jest.spyOn(AppState, 'addEventListener').mockImplementation((_event: unknown, listener: unknown) => {
-      onAppStateChange = listener as (state: string) => void;
-      return { remove: jest.fn() };
+      const fn = listener as (state: string) => void;
+      listeners.add(fn);
+      return { remove: jest.fn(() => { listeners.delete(fn); }) };
     });
+    const setAppState = (next: string) => {
+      AppState.currentState = next;
+      [...listeners].forEach(fn => fn(next));
+    };
     const { resolveAndApplyHubEndpoint } = jest.requireMock(
       '../../features/devConnect/resolveAndApplyHubEndpoint',
     );
@@ -384,7 +402,7 @@ describe('createDevConnectFeature v4', () => {
 
     const feature = createDevConnectFeature({
       appId: 'com.example.audit',
-      endpoint: 'http://172.16.55.55:3800',
+      endpoint: 'http://192.0.2.55:3800',
       autoLive: true,
     });
     feature.setup();
@@ -392,15 +410,65 @@ describe('createDevConnectFeature v4', () => {
     expect(resolveAndApplyHubEndpoint).toHaveBeenCalledTimes(1);
     expect(jest.getTimerCount()).toBe(1);
 
-    onAppStateChange?.('background');
+    setAppState('background');
     expect(jest.getTimerCount()).toBe(0);
 
-    resolveAndApplyHubEndpoint.mockResolvedValueOnce('http://172.16.55.55:3800');
-    onAppStateChange?.('active');
+    resolveAndApplyHubEndpoint.mockResolvedValueOnce('http://192.0.2.55:3800');
+    setAppState('active');
     await flushPromises();
     expect(resolveAndApplyHubEndpoint).toHaveBeenCalledTimes(2);
     expect(hubClient.isActive()).toBe(true);
     expect(hubClient.isSyncPaused()).toBe(false);
+    feature.dispose();
+  });
+
+  it('keeps Debug autoLive paused instead of stuck connecting when activation is off and no endpoint is set', async () => {
+    const { getHubActivation } = jest.requireMock('../../utils/hubActivation');
+    getHubActivation.mockReturnValue({ enabled: false, port: 3800 });
+    const { resolveAndApplyHubEndpoint } = jest.requireMock(
+      '../../features/devConnect/resolveAndApplyHubEndpoint',
+    );
+
+    const feature = createDevConnectFeature({
+      appId: 'com.example.audit',
+      autoLive: true,
+    });
+    feature.setup();
+    await flushPromises();
+
+    expect(resolveAndApplyHubEndpoint).not.toHaveBeenCalled();
+    expect(hubClient.getStatus().state).toBe('paused');
+    expect(hubClient.isSyncPaused()).toBe(true);
+    feature.dispose();
+  });
+
+  it('auto-connects in Release from a saved endpoint when autoLive is true and stops probing after clearing it', async () => {
+    // @ts-expect-error __DEV__ is a React Native global
+    global.__DEV__ = false;
+    NativeModules.DebugToolkitDevConnect = { isDebugBuild: async () => false };
+    const { getHubActivation } = jest.requireMock('../../utils/hubActivation');
+    getHubActivation.mockReturnValue({ enabled: false, port: 3800 });
+    const { getPreference } = jest.requireMock('../../utils/debugPreferences');
+    getPreference.mockResolvedValue('http://192.0.2.55:3800');
+    const { resolveAndApplyHubEndpoint } = jest.requireMock(
+      '../../features/devConnect/resolveAndApplyHubEndpoint',
+    );
+    resolveAndApplyHubEndpoint.mockResolvedValueOnce('http://192.0.2.55:3800');
+
+    const feature = createDevConnectFeature({
+      appId: 'com.example.audit',
+      autoLive: true,
+    });
+    feature.setup();
+    await flushPromises();
+
+    expect(resolveAndApplyHubEndpoint).toHaveBeenCalledTimes(1);
+    expect(hubClient.isActive()).toBe(true);
+    expect(hubClient.isSyncPaused()).toBe(false);
+
+    hubClient.clearRuntimeEndpoint();
+    await flushPromises();
+    expect(resolveAndApplyHubEndpoint).toHaveBeenCalledTimes(1);
     feature.dispose();
   });
 });
