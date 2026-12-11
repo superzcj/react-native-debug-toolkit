@@ -57,9 +57,7 @@ Demo/npm-debug.log
 Demo/yarn-error.log
 
 # Local tooling
-.claude/*
-!.claude/skills/
-!.claude/skills/**
+.claude/
 .superset/
 .debug-toolkit/
 .superpowers/sdd/
