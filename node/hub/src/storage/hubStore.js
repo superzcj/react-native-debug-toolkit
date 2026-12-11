@@ -144,6 +144,14 @@ class HubStore {
     }
   }
 
+  setSessionMeta(session, meta) {
+    try {
+      return session.setMeta(meta);
+    } finally {
+      this._measure(session);
+    }
+  }
+
   getSession(sessionId) {
     const store = this._sessions.get(sessionId);
     if (store?.getSessionInfo().connectionState === 'stale') {

@@ -5,6 +5,7 @@ const os = require('os');
 const path = require('path');
 const { DatabaseSync } = require('node:sqlite');
 const { SessionStore } = require('../src/storage/sessionStore');
+const { normalizeSessionMeta } = require('../src/protocol/validation');
 
 const sessionId = '423e4567-e89b-42d3-a456-426614174000';
 
@@ -206,5 +207,55 @@ describe('SessionStore SQLite persistence', () => {
     expect(() => new SessionStore(damagedDir, 'com.example.sqlite', sessionId).initialize())
       .toThrow(`无法打开会话数据库 ${path.join(damagedDir, 'session.db')}`);
     fs.rmSync(damagedDir, { recursive: true, force: true });
+  });
+
+  it('migrates legacy session_state for meta_json, persists normalized account/items, and clears to null', async () => {
+    const { dir, store } = makeStore();
+    let legacy, reopened;
+    try {
+      await open(store);
+      store._db.exec('ALTER TABLE session_state DROP COLUMN meta_json');
+      store.close();
+      legacy = new SessionStore(dir, 'com.example.sqlite', sessionId);
+      legacy.initialize();
+      expect(legacy.getSessionInfo().meta).toBeNull();
+
+      const validated = normalizeSessionMeta({
+        account: { id: '  u-100  ', label: '138****8001' },
+        items: [
+          { id: 'VIN-001', label: 'BD250', detail: '车主', active: true },
+          { id: 'VIN-001', label: 'duplicate-ignored' },
+          { id: 'VIN-002', label: 'BD500', active: false },
+        ],
+        tags: { env: 'dev' },
+      });
+      const updated = legacy.setMeta(validated.meta);
+      expect(updated).toEqual({
+        ok: true,
+        meta: {
+          account: { id: 'u-100', label: '138****8001' },
+          items: [
+            { id: 'VIN-001', label: 'BD250', detail: '车主', active: true },
+            { id: 'VIN-002', label: 'BD500' },
+          ],
+          tags: { env: 'dev' },
+        },
+      });
+      legacy.close();
+
+      reopened = new SessionStore(dir, 'com.example.sqlite', sessionId);
+      reopened.initialize();
+      expect(reopened.getSessionInfo().meta).toEqual(updated.meta);
+
+      expect(reopened.setMeta(null)).toEqual({ ok: true, meta: null });
+      expect(reopened.getSessionInfo().meta).toBeNull();
+      expect(normalizeSessionMeta({ account: {}, items: [] })).toEqual({ ok: true, meta: null });
+      expect(normalizeSessionMeta({ items: [{ id: '' }] })).toMatchObject({ ok: false });
+    } finally {
+      reopened?.close();
+      legacy?.close();
+      store.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
