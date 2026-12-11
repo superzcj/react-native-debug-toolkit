@@ -5,10 +5,9 @@ const {
   deriveResumeState,
   decodeResumeToken,
   mergeResumeOptions,
-  MISSING_SESSION_AUTH,
-  buildResumeArgs,
 } = require('../src/cli/diagnoseResumeToken');
-const { validateDiagnoseResult, getDiagnoseExitCode } = require('../src/cli/diagnoseResultSchema');
+const { getDiagnoseExitCode } = require('../src/cli/diagnoseResultSchema');
+const { validateDiagnoseResult } = require('./helpers/diagnoseResultValidator');
 const { makeFinalTargetCandidate } = require('../src/cli/diagnoseTargetResolver');
 const {
   materializeDiagnoseDecision,
@@ -196,7 +195,7 @@ describe('one-attempt actions', () => {
     state = deriveResumeState(state, {
       select: { hub: 'http://127.0.0.1:3800', appId: 'com.example.app', sessionId: 'sess-1' },
     }).state;
-    state = deriveResumeState(state, { releaseSessionForCapture: MISSING_SESSION_AUTH }).state;
+    state = deriveResumeState(state, { releaseSessionForCapture: true }).state;
     const materialized = materializeDiagnoseDecision({
       kind: 'fact',
       reasonCode: 'no_session',

@@ -12,7 +12,7 @@ export type {
 export type { FeatureConfig } from './types/feature';
 export type { FeatureKey, LogFeatureKey } from './core/featureCatalog';
 export type { ConfigIssue } from './core/config';
-export type { DebugEnvironment, EnvironmentOptions } from './types/environment';
+export type { DebugEnvironment, EnvironmentOptions, EnvironmentSwitchResult } from './types/environment';
 export type { DebugNavigationRef } from './types/navigation';
 export type {
   StateEvent, StateLogEntry, NavigationEvent, NavigationLogEntry,

@@ -91,10 +91,9 @@ In the Hub, select the current App and Session and search for that marker in Con
 
 ```sh
 npx --no-install debug-toolkit diagnose --json
-npx --no-install debug-toolkit status
 ```
 
-Existing context/inspect/tail commands can inspect evidence; use `debug-toolkit <command> --help` for target flags. Hub /ready proves only that the server is ready. Old sessions or old logs do not prove the current app integration works. Report dependency/static checks, native build, current panel and current-session event receipt separately.
+Existing `inspect` and `tail` commands can inspect evidence; use `debug-toolkit <command> --help` for target flags. Programmatic `await debug.environment.switchTo(id)` resolves an `EnvironmentSwitchResult` (`{ status: 'success' | 'not_found' | 'busy' | 'disabled' | 'error', error? }`). Hub /ready proves only that the server is ready. Old sessions or old logs do not prove the current app integration works. Report dependency/static checks, native build, current panel and current-session event receipt separately.
 
 ## 5. Initialization, Release and troubleshooting
 

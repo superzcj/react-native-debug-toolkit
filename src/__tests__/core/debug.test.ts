@@ -25,7 +25,7 @@ test('the unmounted facade never creates channels or storage', async () => {
   debug.clear(); debug.open(); debug.close();
   expect(debug.getReport()).toEqual({ status: 'not_started', features: {}, logs: {} });
   expect((await debug.accounts.switchTo('a')).status).toBe('disabled');
-  await debug.environment.switchTo('staging');
+  expect(await debug.environment.switchTo('staging')).toEqual({ status: 'disabled' });
   expect((await debug.copyToComputer('secret')).status).toBe('disabled');
   expect(NativeModules.DebugToolkitDevConnect.isDebugBuild).not.toHaveBeenCalled();
 });
@@ -44,13 +44,14 @@ test('the public environment action drives selection, business callback, badge, 
   });
   await debug.ready();
 
-  await debug.environment.switchTo('staging');
+  expect(await debug.environment.switchTo('missing')).toEqual({ status: 'not_found' });
+  expect(await debug.environment.switchTo('staging')).toEqual({ status: 'success' });
   const feature = host.features.find(item => item.name === 'environment')!;
   expect(feature.getSnapshot()).toMatchObject({ currentEnvironmentId: 'staging', busy: false, error: null });
   expect(feature.badge?.()).toEqual({ label: 'STA', color: '#FF9500' });
   expect(businessEnvironments).toEqual(['dev', 'staging']);
 
-  await debug.environment.switchTo('dev');
+  expect(await debug.environment.switchTo('dev')).toEqual({ status: 'success' });
   expect(feature.getSnapshot()).toMatchObject({ currentEnvironmentId: 'dev', busy: false, error: null });
   expect(businessEnvironments).toEqual(['dev', 'staging', 'dev']);
 });

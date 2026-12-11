@@ -230,8 +230,9 @@ export function createToolkitHost(input?: unknown): ToolkitHost {
       ? bindings.get('clipboard')!.actions.copyToComputer!(text, options)
       : copyToComputer(text, { ...options, enabled: false, channels: {} }),
     environment: {
-      switchTo: id => usable() ? bindings.get('environment')?.actions.environment?.switchTo(id) ?? Promise.resolve()
-        : Promise.resolve(),
+      switchTo: id => usable()
+        ? bindings.get('environment')?.actions.environment?.switchTo(id) ?? Promise.resolve({ status: 'disabled' })
+        : Promise.resolve({ status: 'disabled' }),
     },
     getReport() {
       const report: DebugReport = { status: result.status, features: {}, logs: {} };
@@ -249,10 +250,9 @@ export function createToolkitHost(input?: unknown): ToolkitHost {
       return report;
     },
     accounts: {
-      switchTo: id => usable() ? bindings.get('accounts')?.actions.accounts?.switchTo(id) ?? Promise.resolve({ status: 'disabled' }) : Promise.resolve({ status: 'disabled' }),
-      suspend: () => { if (usable()) { bindings.get('accounts')?.actions.accounts?.suspend(); } },
-      resume: () => { if (usable()) { bindings.get('accounts')?.actions.accounts?.resume(); } },
-      waitForIdle: () => bindings.get('accounts')?.actions.accounts?.waitForIdle() ?? Promise.resolve(),
+      switchTo: id => usable()
+        ? bindings.get('accounts')?.actions.accounts?.switchTo(id) ?? Promise.resolve({ status: 'disabled' })
+        : Promise.resolve({ status: 'disabled' }),
     },
   };
   const host: ToolkitHost = {

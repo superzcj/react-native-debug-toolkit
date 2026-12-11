@@ -9,7 +9,6 @@ const {
 const {
   deriveResumeState,
   buildResumeArgs,
-  decodeResumeToken,
 } = require('./diagnoseResumeToken');
 const { parseIsoInstant, toIsoInstant } = require('../protocol/time');
 

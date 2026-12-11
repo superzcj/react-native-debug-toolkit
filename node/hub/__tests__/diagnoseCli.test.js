@@ -2,7 +2,8 @@
 
 const { HubReadError } = require('../src/cli/httpClient');
 const { diagnoseCommand, windowToHttpQuery } = require('../src/cli/commands/diagnose');
-const { validateDiagnoseResult, getDiagnoseExitCode } = require('../src/cli/diagnoseResultSchema');
+const { getDiagnoseExitCode } = require('../src/cli/diagnoseResultSchema');
+const { validateDiagnoseResult } = require('./helpers/diagnoseResultValidator');
 const {
   decodeResumeToken,
   encodeResumeToken,

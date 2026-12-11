@@ -53,6 +53,7 @@ describe('accounts configuration and presentation', () => {
     await expect(feature.actions.switchTo('a')).resolves.toEqual({ status: 'not_found' });
     expect(rt.closePanel).not.toHaveBeenCalled();
   });
+
   it('displays supplied accounts without a callback and does not persist or notify success', async () => {
     const rt = runtime();
     const onSuccess = jest.fn();
@@ -65,6 +66,7 @@ describe('accounts configuration and presentation', () => {
     expect(onSuccess).not.toHaveBeenCalled();
     expect(rt.closePanel).not.toHaveBeenCalled();
   });
+
   it('keeps private fields out of UI and telemetry and preserves unknown authentication', async () => {
     const account = { ...a, get password() { throw new Error('must not read'); } };
     const onSwitch = jest.fn();
@@ -79,16 +81,19 @@ describe('accounts configuration and presentation', () => {
     expect(JSON.stringify(feature.getSnapshot())).not.toContain(a.secret);
     expect(JSON.stringify(feature.getViewState())).not.toContain(a.secret);
   });
-  it('passes original objects to rollback and error callbacks', async () => {
+
+  it('passes original objects to error callbacks and contains callback failures', async () => {
     const error = new Error('failed');
-    const onRollback = jest.fn();
-    const onError = jest.fn();
-    const feature = createQuickAccountsFeature({ items: [a], onSwitch: () => { throw error; }, onRollback, onError }, runtime());
+    const onError = jest.fn(() => { throw new Error('error callback failed'); });
+    const feature = createQuickAccountsFeature({ items: [a], onSwitch: () => { throw error; }, onError }, runtime());
     await feature.start(context());
     await expect(feature.actions.switchTo('a')).resolves.toEqual({ status: 'error', error });
-    expect(onRollback).toHaveBeenCalledWith(a, { reason: 'error', error });
     expect(onError).toHaveBeenCalledWith(error, a);
+    expect(feature.getViewState().errorMessage).toContain('failed');
+    expect(feature.getViewState().errorMessage).toContain('error callback failed');
+    expect(feature.getSnapshot().busy).toBe(false);
   });
+
   it.each([
     { items: [{ id: '', title: 'A' }] }, { items: [{ id: 'a', title: '' }] },
     { items: [a, a] }, { source: source({ items: [] }), items: [] },
@@ -109,8 +114,7 @@ describe('atomic account source and serialized switching', () => {
     const rt = runtime();
     let signal!: AbortSignal;
     const onSuccess = jest.fn();
-    const onRollback = jest.fn();
-    const feature = createQuickAccountsFeature({ source: data, onSwitch: (_account, ctx) => { signal = ctx.signal; return login.promise; }, onSuccess, onRollback }, rt);
+    const feature = createQuickAccountsFeature({ source: data, onSwitch: (_account, ctx) => { signal = ctx.signal; return login.promise; }, onSuccess }, rt);
     const normalized = normalizeConfig({ accounts: { source: data } }).features.accounts.options;
     expect(normalized.items).toBeUndefined();
     expect(normalized.scopeKey).toBeUndefined();
@@ -121,36 +125,26 @@ describe('atomic account source and serialized switching', () => {
     login.resolve();
     await expect(switching).resolves.toEqual({ status: 'success' });
     expect(onSuccess).toHaveBeenCalledTimes(1);
-    expect(onRollback).not.toHaveBeenCalled();
     expect(rt.closePanel).toHaveBeenCalledTimes(1);
     expect(rt.preferenceStorage.getItem('react-native-debug-toolkit.quick-accounts.last:default')).toBe('a');
   });
-  it.each(['replace', 'remove', 'scope', 'dispose'] as const)('cancels %s but remains busy through login and rollback', async change => {
+
+  it.each(['replace', 'remove', 'scope', 'dispose'] as const)('cancels %s and remains busy until in-flight login settles', async change => {
     const login = deferred();
-    const rollback = deferred();
     const rt = runtime();
     const data = source({ items: [a, b], scopeKey: 'one' });
-    const onSwitch = jest.fn(() => login.promise);
-    const onRollback = jest.fn(() => rollback.promise);
+    let signal!: AbortSignal;
+    const onSwitch = jest.fn((_account, ctx) => { signal = ctx.signal; return login.promise; });
     const onSuccess = jest.fn();
-    const feature = createQuickAccountsFeature({ source: data, onSwitch, onRollback, onSuccess }, rt);
+    const feature = createQuickAccountsFeature({ source: data, onSwitch, onSuccess }, rt);
     await feature.start(context());
     const switching = feature.actions.switchTo('a');
-    if (change === 'dispose') { feature.dispose(); feature.actions.resume(); }
+    if (change === 'dispose') { feature.dispose(); }
     else { data.update({ items: change === 'replace' ? [{ ...a }, b] : change === 'remove' ? [b] : [a, b], scopeKey: change === 'scope' ? 'two' : 'one' }); }
+    expect(signal.aborted).toBe(true);
     await expect(feature.actions.switchTo('b')).resolves.toEqual({ status: change === 'dispose' ? 'disabled' : 'busy' });
-    let idle = false;
-    const waiting = feature.actions.waitForIdle().then(() => { idle = true; });
-    await flush();
-    expect(idle).toBe(false);
     login.resolve();
-    await flush();
-    expect(onRollback).toHaveBeenCalledWith(a, { reason: 'superseded' });
-    expect(idle).toBe(false);
-    expect(feature.getSnapshot().busy).toBe(true);
-    rollback.resolve();
     await expect(switching).resolves.toEqual({ status: 'superseded' });
-    await waiting;
     expect(feature.getSnapshot().busy).toBe(false);
     expect(onSwitch).toHaveBeenCalledTimes(1);
     expect(onSuccess).not.toHaveBeenCalled();
@@ -159,12 +153,12 @@ describe('atomic account source and serialized switching', () => {
     expect(rt.preferenceStorage.getItem('react-native-debug-toolkit.quick-accounts.last:two')).toBeNull();
     expect(feature.getViewState().lastUsedAccountId).toBeNull();
   });
+
   it('invalid dynamic snapshots cancel work and release the source', async () => {
     const login = deferred();
     const data = source({ items: [a] });
-    const onRollback = jest.fn();
     const ctx = context();
-    const feature = createQuickAccountsFeature({ source: data, onSwitch: () => login.promise, onRollback }, runtime());
+    const feature = createQuickAccountsFeature({ source: data, onSwitch: () => login.promise }, runtime());
     await feature.start(ctx);
     const switching = feature.actions.switchTo('a');
     data.update({ items: [a, a] });
@@ -172,48 +166,21 @@ describe('atomic account source and serialized switching', () => {
     expect(phase(ctx)).toBe('error');
     login.resolve();
     await expect(switching).resolves.toEqual({ status: 'superseded' });
-    expect(onRollback).toHaveBeenCalledTimes(1);
   });
-  it('resume cannot bypass unfinished cancelled work', async () => {
-    const login = deferred();
-    const feature = createQuickAccountsFeature({ items: [a, b], onSwitch: () => login.promise }, runtime());
-    await feature.start(context());
-    const first = feature.actions.switchTo('a');
-    feature.actions.suspend();
-    await expect(feature.actions.switchTo('missing')).resolves.toEqual({ status: 'disabled' });
-    feature.actions.resume();
-    await expect(feature.actions.switchTo('missing')).resolves.toEqual({ status: 'busy' });
-    login.resolve();
-    await expect(first).resolves.toEqual({ status: 'superseded' });
-  });
-  it('success notification failure preserves login and persistence without rollback', async () => {
+
+  it('success notification failure preserves login and persistence', async () => {
     const error = new Error('notification failed');
     const rt = runtime();
-    const onRollback = jest.fn();
     const onError = jest.fn();
-    const feature = createQuickAccountsFeature({ items: [a], onSwitch: jest.fn(), onSuccess: () => { throw error; }, onRollback, onError }, rt);
+    const feature = createQuickAccountsFeature({ items: [a], onSwitch: jest.fn(), onSuccess: () => { throw error; }, onError }, rt);
     await feature.start(context());
     await expect(feature.actions.switchTo('a')).resolves.toEqual({ status: 'success' });
-    expect(onRollback).not.toHaveBeenCalled();
     expect(onError).toHaveBeenCalledWith(error, a);
     expect(feature.getViewState().errorMessage).toContain(error.message);
     expect(rt.preferenceStorage.getItem('react-native-debug-toolkit.quick-accounts.last:default')).toBe('a');
     expect(rt.closePanel).toHaveBeenCalledTimes(1);
   });
-  it('contains rollback and error callback failures and eventually clears busy', async () => {
-    const error = new Error('login failed');
-    const onRollback = jest.fn(() => { throw new Error('rollback failed'); });
-    const onError = jest.fn(() => { throw new Error('error callback failed'); });
-    const feature = createQuickAccountsFeature({ items: [a], onSwitch: () => { throw error; }, onRollback, onError }, runtime());
-    await feature.start(context());
-    await expect(feature.actions.switchTo('a')).resolves.toEqual({ status: 'error', error });
-    await feature.actions.waitForIdle();
-    expect(onRollback).toHaveBeenCalledTimes(1);
-    expect(onError).toHaveBeenCalledTimes(1);
-    expect(feature.getViewState().errorMessage).toContain('rollback failed');
-    expect(feature.getViewState().errorMessage).toContain('error callback failed');
-    expect(feature.getSnapshot().busy).toBe(false);
-  });
+
   it('waits for startup storage and ignores stale scope hydration', async () => {
     const rt = runtime();
     const reads = new Map<string, (value: string | null) => void>();
@@ -231,6 +198,7 @@ describe('atomic account source and serialized switching', () => {
     await feature.waitForStorage();
     expect(feature.getViewState().lastUsedAccountId).toBe('b');
   });
+
   it.each(['empty', 'scope', 'source-error', 'remount'] as const)(
     'does not let stale preference reads block %s',
     async change => {
@@ -272,27 +240,26 @@ describe('atomic account source and serialized switching', () => {
       await Promise.all([starting, waiting, restarting, feature.waitForStorage()]);
       expect(feature.getStatus().phase).toBe(change === 'scope' ? 'ready' : change === 'source-error' ? 'error' : 'empty');
       expect(feature.getViewState().lastUsedAccountId).toBe(change === 'scope' ? 'b' : null);
-      // The abandoned adapter call is still pending until here.
       reads.get('react-native-debug-toolkit.quick-accounts.last:one')?.('a');
       await flush();
       expect(feature.getViewState().lastUsedAccountId).toBe(change === 'scope' ? 'b' : null);
       if (change !== 'scope') { expect(storage.getItem).toHaveBeenCalledTimes(1); }
     },
   );
+
   it('preference failure remains visible without rolling back login', async () => {
     const rt = runtime();
     jest.spyOn(rt.preferenceStorage, 'setItem').mockImplementation(() => { throw new Error('disk unavailable'); });
-    const onRollback = jest.fn();
-    const feature = createQuickAccountsFeature({ items: [a], onSwitch: jest.fn(), onRollback }, rt);
+    const feature = createQuickAccountsFeature({ items: [a], onSwitch: jest.fn() }, rt);
     await feature.start(context());
     await expect(feature.actions.switchTo('a')).resolves.toEqual({ status: 'success' });
-    expect(onRollback).not.toHaveBeenCalled();
     expect(feature.getViewState().errorMessage).toContain('disk unavailable');
   });
+
   it('a nonempty remount waits for its fresh hydration rather than the previous host read', async () => {
-    const reads: Array<(value: string | null) => void> = [];
+    const reads: Array<(value: string | null) => void[]> = [];
     const storage = {
-      getItem: () => new Promise<string | null>(resolve => reads.push(resolve)),
+      getItem: () => new Promise<string | null>(resolve => { reads.push(resolve as never); }),
       setItem: jest.fn(), removeItem: jest.fn(),
     };
     const data = source({ items: [a, b] });
@@ -304,14 +271,15 @@ describe('atomic account source and serialized switching', () => {
     await flush();
     expect(reads).toHaveLength(2);
     expect(ready).toBe(false);
-    reads[1]?.('b');
+    (reads[1] as unknown as (v: string) => void)?.('b');
     await second;
     await first;
     expect(feature.getViewState().lastUsedAccountId).toBe('b');
-    reads[0]?.('a');
+    (reads[0] as unknown as (v: string) => void)?.('a');
     await flush();
     expect(feature.getViewState().lastUsedAccountId).toBe('b');
   });
+
   it('does not initiate persistence or success notifications after a commit observer changes scope', async () => {
     const rt = runtime();
     const data = source({ items: [a], scopeKey: 'one' });
@@ -329,6 +297,7 @@ describe('atomic account source and serialized switching', () => {
     expect(rt.closePanel).not.toHaveBeenCalled();
     expect(feature.getViewState().lastUsedAccountId).toBeNull();
   });
+
   it('late same-scope hydration cannot overwrite a newer successful ID', async () => {
     let resolveStored!: (value: string | null) => void;
     const rt = runtime();
@@ -344,6 +313,7 @@ describe('atomic account source and serialized switching', () => {
     expect(feature.getViewState().lastUsedAccountId).toBe('b');
     expect(feature.getViewState().accounts[0]?.id).toBe('b');
   });
+
   it('aborting a host releases its source and settles startup despite pending preferences', async () => {
     const rt = runtime();
     const storage = { getItem: () => new Promise<string | null>(() => {}), setItem: jest.fn(), removeItem: jest.fn() };
@@ -355,21 +325,5 @@ describe('atomic account source and serialized switching', () => {
     await starting;
     expect(data.listenerCount).toBe(0);
     await expect(feature.actions.switchTo('a')).resolves.toEqual({ status: 'disabled' });
-  });
-  it('late rollback failures cannot publish into a remounted host', async () => {
-    const login = deferred();
-    const feature = createQuickAccountsFeature({
-      items: [a], onSwitch: () => login.promise,
-      onRollback: () => { throw new Error('old host rollback failed'); },
-    }, runtime());
-    await feature.start(context());
-    const old = feature.actions.switchTo('a');
-    feature.dispose();
-    await feature.start(context());
-    login.resolve();
-    await expect(old).resolves.toEqual({ status: 'superseded' });
-    expect(feature.getViewState().errorMessage).toBeNull();
-    expect(feature.getSnapshot().lastResult).toBe('idle');
-    expect(feature.getStatus().phase).toBe('ready');
   });
 });

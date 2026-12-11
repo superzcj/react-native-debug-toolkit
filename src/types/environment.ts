@@ -4,6 +4,11 @@ export interface DebugEnvironment {
   urls: Readonly<Record<string, string>>;
 }
 
+export interface EnvironmentSwitchResult {
+  readonly status: 'success' | 'not_found' | 'busy' | 'disabled' | 'error';
+  readonly error?: unknown;
+}
+
 export interface EnvironmentOptions {
   enabled?: boolean;
   items?: readonly DebugEnvironment[];

@@ -54,22 +54,25 @@ test.each([null, 'deleted', 'qa'])('restores valid saved selection or default: %
 test('switch applies immediately, serializes callback, persists after success, and restores default', async () => {
   const wait = deferred(); const onChange = jest.fn().mockResolvedValueOnce(undefined).mockReturnValueOnce(wait.promise);
   const h = harness({ items, onChange }); await h.start();
+  await expect(h.feature.switchEnvironment('missing')).resolves.toEqual({ status: 'not_found' });
   const switching = h.feature.switchEnvironment('qa');
   expect(request().url).toBe('https://qa.test/v2/users?q=1#top');
   expect(h.feature.getSnapshot().busy).toBe(true);
-  await h.feature.switchEnvironment('prod');
+  await expect(h.feature.switchEnvironment('prod')).resolves.toEqual({ status: 'busy' });
   expect(onChange).toHaveBeenCalledTimes(2);
   expect(await h.disk.getItem(KEYS.environmentId)).toBeNull();
-  wait.resolve(); await switching;
+  wait.resolve();
+  await expect(switching).resolves.toEqual({ status: 'success' });
   expect(await h.disk.getItem(KEYS.environmentId)).toBe('qa');
-  await h.feature.restoreDefaultEnvironment();
+  await expect(h.feature.restoreDefaultEnvironment()).resolves.toEqual({ status: 'success' });
   expect(h.feature.getSnapshot()).toMatchObject({ currentEnvironmentId: 'prod', busy: false, error: null });
   expect(request().url).toBe('https://prod.test/api/users?q=1#top');
   expect(Xhr.prototype.open).toBe(originalOpen);
 });
 test('failed callback restores previous SDK selection and does not persist', async () => {
-  const h = harness({ items, onChange: jest.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('business failed')) }); await h.start();
-  await h.feature.switchEnvironment('qa');
+  const failure = new Error('business failed');
+  const h = harness({ items, onChange: jest.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(failure) }); await h.start();
+  await expect(h.feature.switchEnvironment('qa')).resolves.toEqual({ status: 'error', error: failure });
   expect(h.feature.getSnapshot()).toMatchObject({ currentEnvironmentId: 'prod', busy: false, error: 'business failed' });
   expect(request().url).toContain('prod.test'); expect(await h.disk.getItem(KEYS.environmentId)).toBeNull();
   expect(h.setStatus).toHaveBeenLastCalledWith(expect.objectContaining({ phase: 'error' }));

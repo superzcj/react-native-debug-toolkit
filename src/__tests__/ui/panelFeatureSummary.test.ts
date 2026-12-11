@@ -187,7 +187,6 @@ describe('buildFeatureSummary', () => {
     const s = buildFeatureSummary(f, {
       accountCount: 3,
       busy: true,
-      suspended: false,
       lastResult: 'idle',
     });
 

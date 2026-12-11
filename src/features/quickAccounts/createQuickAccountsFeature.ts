@@ -1,10 +1,8 @@
-import { normalizeConfig } from '../../core/config';
 import type { FeatureContext } from '../../core/runtimeTypes';
 import type { AccountsOptions, AccountsSnapshot, DebugAccount } from '../../types/config';
 import type { AccountsActions, AccountSwitchResult, FeatureStatus } from '../../types/debug';
 import type { DebugFeatureListener, FeatureSummary } from '../../types/feature';
 import { observeSource } from '../../utils/observeSource';
-import { createQuickAccountsController } from './controller';
 import { QuickAccountsTab } from './QuickAccountsTab';
 import { Colors } from '../../ui/theme/colors';
 import { t } from '../../i18n';
@@ -48,28 +46,72 @@ function getDefaultQuickAccountsCopy(): QuickAccountsCopy {
   };
 }
 
-
 const DATA_FIELDS = ['items', 'currentId', 'scopeKey', 'contextLabel', 'isAuthenticated', 'currentDetails'];
+const OPTION_FIELDS = [...DATA_FIELDS, 'enabled', 'source', 'onSwitch', 'onSuccess', 'onError', 'closeOnSuccess'];
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const message = (error: unknown) => error instanceof Error ? error.message : String(error);
 
 function readState<A extends DebugAccount>(input: unknown, dynamic = false): AccountsSnapshot<A> {
-  if (dynamic && (typeof input !== 'object' || input === null || !Array.isArray((input as AccountsSnapshot<A>).items))) {
+  const prefix = dynamic ? 'accounts.source' : 'accounts';
+  if (!isRecord(input)) {
+    throw new Error(`${prefix}: Expected an accounts object.`);
+  }
+  const allowed = dynamic ? DATA_FIELDS : OPTION_FIELDS;
+  for (const key of Object.keys(input)) {
+    if (!allowed.includes(key)) {
+      throw new Error(`${prefix}.${key}: Unknown field.`);
+    }
+  }
+  if (!dynamic && input.source !== undefined && DATA_FIELDS.some(f => input[f] !== undefined)) {
+    throw new Error('accounts.source: Source and static account data are mutually exclusive.');
+  }
+  if (dynamic && !Array.isArray(input.items)) {
     throw new Error('accounts.source.items: Expected an account array.');
   }
-  if (dynamic && Object.keys(input as object).some(key => !DATA_FIELDS.includes(key))) {
-    throw new Error('accounts.source: Unexpected snapshot field.');
+  if (input.items !== undefined && !Array.isArray(input.items)) {
+    throw new Error(`${prefix}.items: Expected an account array.`);
   }
-  const parsed = normalizeConfig({ accounts: input }).features.accounts;
-  if (parsed.issues.length) { throw new Error(parsed.issues.map(issue => issue.path + ': ' + issue.message).join('\n')); }
-  const data = parsed.options;
+  const rawItems = (input.items ?? []) as unknown[];
+  const ids = new Set<string>();
+  const items: A[] = [];
+  for (let i = 0; i < rawItems.length; i++) {
+    const item = rawItems[i];
+    if (!isRecord(item) || typeof item.id !== 'string' || !item.id.trim() || typeof item.title !== 'string' || !item.title.trim()) {
+      throw new Error(`${prefix}.items[${i}]: Expected non-empty id and title.`);
+    }
+    if ((item.subtitle !== undefined && typeof item.subtitle !== 'string') || (item.note !== undefined && typeof item.note !== 'string')) {
+      throw new Error(`${prefix}.items[${i}]: Invalid subtitle or note.`);
+    }
+    if (ids.has(item.id)) {
+      throw new Error(`${prefix}.items[${i}].id: Account IDs must be unique.`);
+    }
+    ids.add(item.id);
+    items.push(item as A);
+  }
+  if (input.scopeKey !== undefined && typeof input.scopeKey !== 'string') throw new Error(`${prefix}.scopeKey: Expected string.`);
+  if (input.currentId !== undefined && input.currentId !== null && typeof input.currentId !== 'string') throw new Error(`${prefix}.currentId: Expected string or null.`);
+  if (input.contextLabel !== undefined && typeof input.contextLabel !== 'string') throw new Error(`${prefix}.contextLabel: Expected string.`);
+  if (input.isAuthenticated !== undefined && typeof input.isAuthenticated !== 'boolean') throw new Error(`${prefix}.isAuthenticated: Expected boolean.`);
+  let currentDetails: AccountsSnapshot<A>['currentDetails'];
+  if (input.currentDetails !== undefined) {
+    if (!Array.isArray(input.currentDetails)) throw new Error(`${prefix}.currentDetails: Expected array.`);
+    const details: Array<{ title: string; value: string }> = [];
+    for (let i = 0; i < input.currentDetails.length; i++) {
+      const d = input.currentDetails[i];
+      if (!isRecord(d) || typeof d.title !== 'string' || typeof d.value !== 'string') {
+        throw new Error(`${prefix}.currentDetails[${i}]: Expected title and value strings.`);
+      }
+      details.push({ title: d.title, value: d.value });
+    }
+    currentDetails = details;
+  }
   return {
-    items: (data.items ?? []) as readonly A[],
-    scopeKey: data.scopeKey as string ?? 'default',
-    currentId: data.currentId as string | null | undefined,
-    contextLabel: data.contextLabel as string | undefined,
-    isAuthenticated: data.isAuthenticated as boolean | undefined,
-    currentDetails: data.currentDetails === undefined ? undefined :
-      (data.currentDetails as AccountsSnapshot<A>['currentDetails'])!.map(detail => ({ title: detail.title, value: detail.value })),
+    items,
+    scopeKey: (input.scopeKey as string | undefined) ?? 'default',
+    currentId: input.currentId as string | null | undefined,
+    contextLabel: input.contextLabel as string | undefined,
+    isAuthenticated: input.isAuthenticated as boolean | undefined,
+    currentDetails,
   };
 }
 
@@ -77,19 +119,29 @@ export function createQuickAccountsFeature<A extends DebugAccount = DebugAccount
   options: AccountsOptions<A> = {},
   runtime: AccountsRuntimeContext,
 ): QuickAccountsFeature<A> {
-  const parsed = normalizeConfig({ accounts: options }).features.accounts;
   let state: AccountsSnapshot<A> = { items: [], scopeKey: 'default' };
   let configError: unknown;
   try {
-    if (parsed.issues.length) { throw new Error(parsed.issues.map(issue => issue.path + ': ' + issue.message).join('\n')); }
-    if (!options.source) { state = readState<A>(options); }
+    if (!isRecord(options)) throw new Error('accounts: Expected a feature configuration object.');
+    for (const cb of ['onSwitch', 'onSuccess', 'onError'] as const) {
+      if (options[cb] !== undefined && typeof options[cb] !== 'function') throw new Error(`accounts.${cb}: Expected a function.`);
+    }
+    if (options.closeOnSuccess !== undefined && typeof options.closeOnSuccess !== 'boolean') {
+      throw new Error('accounts.closeOnSuccess: Expected a boolean.');
+    }
+    if (options.source !== undefined && (!isRecord(options.source) || typeof options.source.getSnapshot !== 'function' || typeof options.source.subscribe !== 'function')) {
+      throw new Error('accounts.source: Expected a valid DebugSource.');
+    }
+    const validated = readState<A>(options);
+    if (!options.source) { state = validated; }
   } catch (error) { configError = error; }
+
   const listeners = new Set<DebugFeatureListener>();
   let context: FeatureContext | undefined;
   let lifecycle: AbortController | undefined;
   let active = false;
-  let manuallySuspended = false;
   let failed = false;
+  let busy = false;
   let status: FeatureStatus = { phase: 'empty', issues: [] };
   let release: (() => void) | undefined;
   let lastUsedAccountId: string | null = null;
@@ -97,10 +149,19 @@ export function createQuickAccountsFeature<A extends DebugAccount = DebugAccount
   let errorMessage: string | null = null;
   let storageGeneration = 0;
   let hydration: { done: Promise<void>; finish(): void } | undefined;
-  let request: { scope: string; target: A; lifecycle: AbortController | undefined } | undefined;
+  let inFlight: {
+    scope: string;
+    target: A;
+    lifecycle: AbortController | undefined;
+    abort: AbortController;
+  } | undefined;
+
   const current = () => active && runtime.active && !!context && context.isCurrent() && !context.signal.aborted;
-  const requestCurrent = (account: A) => current() && !failed && request?.lifecycle === lifecycle && request?.target === account &&
-    request.scope === state.scopeKey && state.items.find(item => item.id === account.id) === account;
+  const isOpValid = (op: NonNullable<typeof inFlight>) =>
+    current() && !failed && !op.abort.signal.aborted && inFlight === op
+    && op.lifecycle === lifecycle && op.scope === state.scopeKey
+    && state.items.find(item => item.id === op.target.id) === op.target;
+
   const notify = () => { listeners.forEach(listener => { try { listener(); } catch { /* Observer isolation. */ } }); };
   const publish = () => {
     if (current()) { context!.setStatus(status); }
@@ -120,8 +181,6 @@ export function createQuickAccountsFeature<A extends DebugAccount = DebugAccount
     storageGeneration += 1;
     const previous = hydration;
     hydration = undefined;
-    // Adapter promises need not cooperate with cancellation. Release SDK
-    // waiters immediately while the generation guard discards late results.
     previous?.finish();
   };
   const hydrate = () => {
@@ -147,54 +206,31 @@ export function createQuickAccountsFeature<A extends DebugAccount = DebugAccount
       }
     })();
   };
-  const controller = createQuickAccountsController<A>({
-    onSwitch: options.onSwitch,
-    onRollback: options.onRollback,
-    isCurrent: requestCurrent,
-    onStateChange: notify,
-    onNotificationError: (error, account) => {
-      if (requestCurrent(account)) { showError(error, 'accounts.callback'); }
-    },
-    onError: (error, account) => options.onError?.(error, account),
-    onCommit: async account => {
-      // The controller has just verified token, scope and target identity.
-      const scope = request!.scope;
-      lastUsedAccountId = account.id;
-      lastResult = 'success';
-      invalidateHydration();
-      notify();
-      if (!requestCurrent(account)) { return; }
-      await (async () => {
-        try { await runtime.preferenceStorage.setItem(getQuickAccountsLastUsedStorageKey(scope), account.id); }
-        catch (error) { if (requestCurrent(account)) { showError(error, 'accounts.preferences'); } }
-      })();
-      if (!requestCurrent(account)) { return; }
-      try { await options.onSuccess?.(account); }
-      catch (error) {
-        if (requestCurrent(account)) {
-          showError(error, 'accounts.onSuccess');
-          try { await options.onError?.(error, account); }
-          catch (callbackError) { if (requestCurrent(account)) { showError(callbackError, 'accounts.onError'); } }
-        }
-      }
-      if (requestCurrent(account) && options.closeOnSuccess !== false) { runtime.closePanel?.(); }
-    },
-  });
+
+  const invalidateInFlight = () => {
+    const op = inFlight;
+    if (!op) { return; }
+    inFlight = undefined;
+    busy = false;
+    op.abort.abort();
+  };
+
   const fail = (error: unknown) => {
     failed = true;
-    controller.invalidate();
+    invalidateInFlight();
     release?.(); release = undefined;
     invalidateHydration();
     showError(error, 'accounts.source');
   };
+
   const update = (input: unknown, dynamic = false, initial = false) => {
     if (failed) { return; }
     try {
       const next = readState<A>(input, dynamic);
       const scopeChanged = state.scopeKey !== next.scopeKey;
       const previouslyEmpty = !state.items.length;
-      if (scopeChanged || (request && next.items.find(item => item.id === request!.target.id) !== request.target)) {
-        controller.invalidate();
+      if (scopeChanged || (inFlight && next.items.find(item => item.id === inFlight!.target.id) !== inFlight.target)) {
+        invalidateInFlight();
       }
       state = next;
       if (scopeChanged) { errorMessage = null; lastResult = 'idle'; }
@@ -203,38 +239,81 @@ export function createQuickAccountsFeature<A extends DebugAccount = DebugAccount
       publishData();
     } catch (error) { fail(error); }
   };
+
   const switchTo = async (id: string): Promise<AccountSwitchResult> => {
-    if (!current() || failed || controller.getState().suspended) { return { status: 'disabled' }; }
-    if (controller.getState().busy) { return { status: 'busy' }; }
+    if (!current() || failed) { return { status: 'disabled' }; }
+    if (busy) { return { status: 'busy' }; }
     const account = state.items.find(item => item.id === id);
     if (!account) { return { status: 'not_found' }; }
     if (!options.onSwitch) { return { status: 'not_configured' }; }
-    request = { scope: state.scopeKey!, target: account, lifecycle };
-    const operation = request;
+
+    const op = { scope: state.scopeKey!, target: account, lifecycle, abort: new AbortController() };
+    inFlight = op;
+    busy = true;
     errorMessage = null;
     status = { phase: 'ready', issues: [] };
     lastResult = 'idle';
-    const result = await controller.switchTo(account);
-    if (request === operation && lifecycle === operation.lifecycle && current() && !failed && state.scopeKey === operation.scope) { lastResult = result.status; publish(); }
-    if (request === operation) { request = undefined; }
-    return result;
+    notify();
+
+    try {
+      try {
+        await options.onSwitch(account, { signal: op.abort.signal });
+      } catch (error) {
+        if (!isOpValid(op)) { return { status: 'superseded' }; }
+        lastResult = 'error';
+        showError(error, 'accounts.onSwitch');
+        try { await options.onError?.(error, account); }
+        catch (cbError) { if (isOpValid(op)) { showError(cbError, 'accounts.onError'); } }
+        return { status: 'error', error };
+      }
+
+      if (!isOpValid(op)) { return { status: 'superseded' }; }
+      lastUsedAccountId = account.id;
+      lastResult = 'success';
+      invalidateHydration();
+      notify();
+
+      try { await runtime.preferenceStorage.setItem(getQuickAccountsLastUsedStorageKey(op.scope), account.id); }
+      catch (error) { if (isOpValid(op)) { showError(error, 'accounts.preferences'); } }
+      if (!isOpValid(op)) { return { status: 'superseded' }; }
+      try { await options.onSuccess?.(account); }
+      catch (error) {
+        if (isOpValid(op)) {
+          showError(error, 'accounts.onSuccess');
+          try { await options.onError?.(error, account); }
+          catch (cbError) { if (isOpValid(op)) { showError(cbError, 'accounts.onError'); } }
+        }
+      }
+      if (!isOpValid(op)) { return { status: 'superseded' }; }
+      if (options.closeOnSuccess !== false) { runtime.closePanel?.(); }
+      publish();
+      return { status: 'success' };
+    } finally {
+      if (inFlight === op) {
+        inFlight = undefined;
+        busy = false;
+        notify();
+      }
+    }
   };
-  const suspend = () => { manuallySuspended = true; controller.suspend(); };
-  const resume = () => { manuallySuspended = false; if (current() && !failed) { controller.resume(); } };
+
   const waitForStorage = async () => {
     const owner = lifecycle;
     while (owner === lifecycle && hydration) { await hydration.done; }
   };
-  const actions: AccountsActions = { switchTo, suspend, resume, waitForIdle: () => controller.waitForIdle() };
+
+  const actions: AccountsActions = { switchTo };
+
   const dispose = () => {
     active = false;
-    controller.suspend();
+    invalidateInFlight();
     invalidateHydration();
     context?.signal.removeEventListener('abort', dispose);
     lifecycle?.abort();
     release?.(); release = undefined;
     notify();
   };
+
   const start = async (ctx: FeatureContext) => {
     if (active) { return; }
     context = ctx;
@@ -242,7 +321,6 @@ export function createQuickAccountsFeature<A extends DebugAccount = DebugAccount
     active = true;
     lifecycle = new AbortController();
     ctx.signal.addEventListener('abort', dispose, { once: true });
-    if (!manuallySuspended) { controller.resume(); }
     failed = false;
     errorMessage = null;
     status = { phase: 'initializing', issues: [] };
@@ -252,7 +330,6 @@ export function createQuickAccountsFeature<A extends DebugAccount = DebugAccount
       release = observeSource(options.source, {
         signal: lifecycle.signal,
         onSnapshot: value => {
-          // Throw validation errors so observeSource also stops synchronous subscriptions.
           readState<A>(value, true);
           update(value, true, initial);
           initial = false;
@@ -268,6 +345,7 @@ export function createQuickAccountsFeature<A extends DebugAccount = DebugAccount
     await Promise.race([waitForStorage(), cancelled]);
     signal.removeEventListener('abort', done);
   };
+
   const getViewState = (): QuickAccountsViewState => {
     const accounts = state.items.map(account => ({ id: account.id, title: account.title, subtitle: account.subtitle, note: account.note }));
     const recentIndex = accounts.findIndex(account => account.id === lastUsedAccountId);
@@ -276,19 +354,18 @@ export function createQuickAccountsFeature<A extends DebugAccount = DebugAccount
       accounts, scopeKey: state.scopeKey!, contextLabel: state.contextLabel,
       isAuthenticated: state.isAuthenticated, currentAccountId: state.currentId ?? null,
       currentAccountDetails: (state.currentDetails ?? []).map(detail => ({ ...detail })),
-      lastUsedAccountId, ...controller.getState(), suspended: failed || !current() || controller.getState().suspended,
+      lastUsedAccountId, busy,
       switchConfigured: !!options.onSwitch,
       lastResult, errorMessage, copy: getDefaultQuickAccountsCopy(),
     };
   };
+
   const summarizeAccounts = (snap: QuickAccountsSnapshot): FeatureSummary => {
-    const statusLabel = snap?.suspended
-      ? t('connect.paused')
-      : snap?.busy
-        ? t('accounts.switchingStatus')
-        : snap?.lastResult === 'error'
-          ? t('connect.error')
-          : undefined;
+    const statusLabel = snap?.busy
+      ? t('accounts.switchingStatus')
+      : snap?.lastResult === 'error'
+        ? t('connect.error')
+        : undefined;
     return {
       capabilityText: t('summary.accounts'),
       count: typeof snap?.accountCount === 'number' ? snap.accountCount : undefined,
@@ -297,6 +374,7 @@ export function createQuickAccountsFeature<A extends DebugAccount = DebugAccount
       supportsBadFilter: false,
     };
   };
+
   return {
     name: 'accounts',
     get status() { return status; },
@@ -307,10 +385,10 @@ export function createQuickAccountsFeature<A extends DebugAccount = DebugAccount
     dispose,
     actions,
     update: input => update(input),
-    switchAccount: switchTo, suspend, resume,
-    waitForIdle: actions.waitForIdle, waitForStorage,
+    switchAccount: switchTo,
+    waitForStorage,
     getViewState, getStatus: () => status,
-    getSnapshot: () => ({ accountCount: state.items.length, ...controller.getState(), lastResult }),
+    getSnapshot: () => ({ accountCount: state.items.length, busy, lastResult }),
     subscribe: listener => { listeners.add(listener); return () => { listeners.delete(listener); }; },
   };
 }

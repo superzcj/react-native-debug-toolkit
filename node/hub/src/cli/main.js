@@ -88,8 +88,6 @@ function printHelp() {
     + '  hub dev                   Run a local Hub for App development\n'
     + '  init                      Enable AI runtime diagnostics in this repository\n'
     + '  diagnose                  Find Hub/App/Session and return bounded evidence\n'
-    + '  status                    Check Hub and list sessions (AI/advanced)\n'
-    + '  context                   Read evidence snapshot (AI/advanced)\n'
     + '  inspect <entryId>         Read full event record (AI/advanced)\n'
     + '  tail                      Subscribe to live events (AI/advanced)\n'
     + '\n'
@@ -113,7 +111,7 @@ function printHelp() {
     + 'tail options:\n'
     + '  --since-sequence <n>      Resume after this sequence\n'
     + '  --duration-ms <n>         Bound tail to 1000..300000 ms (default 60000)\n'
-    + '  --follow                  --follow removes the time limit; 200-event and 2 MiB limits still apply\n'
+    + '  --follow                  --follow removes the time limit; 200-event and 2 MiB limits still apply\n',
   );
 }
 
@@ -128,7 +126,7 @@ function printHubHelp() {
     + '  --locale <auto|en|zh-CN>   Console language (or DEBUG_TOOLKIT_HUB_LOCALE)\n'
     + '\n'
     + 'Examples:\n'
-    + '  debug-toolkit hub dev\n'
+    + '  debug-toolkit hub dev\n',
   );
 }
 
@@ -150,7 +148,7 @@ function printDiagnoseHelp() {
     + '  --resume-token <token>    Opaque continuation token\n'
     + '\n'
     + formatDiagnoseContractHelp()
-    + '\n'
+    + '\n',
   );
 }
 
@@ -178,28 +176,18 @@ function ensureSqliteSupport() {
 }
 
 function normalizeLocalHubOverride(raw) {
-  if (raw == null || String(raw).trim() === '') {
-    return { ok: true, value: undefined };
-  }
+  if (raw == null || String(raw).trim() === '') return { ok: true, value: undefined };
   const normalized = normalizeEndpoint(String(raw));
-  if (!normalized) {
-    return { ok: false, message: 'DEBUG_TOOLKIT_LOCAL_HUB_ENDPOINT is invalid' };
-  }
+  if (!normalized) return { ok: false, message: 'DEBUG_TOOLKIT_LOCAL_HUB_ENDPOINT is invalid' };
   return { ok: true, value: normalized };
 }
 
 function validateTailOptions(parsed) {
   const durationError = parsed.argumentErrors.find((item) => item.field === 'duration-ms');
-  if (durationError) {
-    return `INVALID_ARGUMENT: ${durationError.message}`;
-  }
-  if (parsed.follow && parsed.durationMs != null) {
-    return 'INVALID_ARGUMENT: --duration-ms and --follow are mutually exclusive';
-  }
-  if (parsed.durationMs != null) {
-    if (!Number.isInteger(parsed.durationMs) || parsed.durationMs < 1000 || parsed.durationMs > 300000) {
-      return 'INVALID_ARGUMENT: --duration-ms must be an integer from 1000 through 300000';
-    }
+  if (durationError) return `INVALID_ARGUMENT: ${durationError.message}`;
+  if (parsed.follow && parsed.durationMs != null) return 'INVALID_ARGUMENT: --duration-ms and --follow are mutually exclusive';
+  if (parsed.durationMs != null && (!Number.isInteger(parsed.durationMs) || parsed.durationMs < 1000 || parsed.durationMs > 300000)) {
+    return 'INVALID_ARGUMENT: --duration-ms must be an integer from 1000 through 300000';
   }
   return null;
 }
@@ -215,7 +203,6 @@ function validateHubLocale(parsed) {
 
 async function main(argv) {
   const args = argv || process.argv.slice(2);
-
   if (args.length === 0) {
     printHelp();
     return { exitCode: 0 };
@@ -237,14 +224,8 @@ async function main(argv) {
     if (parsed.subcommand === 'dev') {
       const { hubStartCommand, resolveDevOptions } = require('./commands/hubStart');
       const localeError = validateHubLocale(parsed);
-      if (localeError) {
-        process.stderr.write(`${localeError}\n`);
-        return { exitCode: 2 };
-      }
-      if (!localOverride.ok) {
-        process.stderr.write(`INVALID_ARGUMENT: ${localOverride.message}\n`);
-        return { exitCode: 2 };
-      }
+      if (localeError) { process.stderr.write(`${localeError}\n`); return { exitCode: 2 }; }
+      if (!localOverride.ok) { process.stderr.write(`INVALID_ARGUMENT: ${localOverride.message}\n`); return { exitCode: 2 }; }
       parsed.localHubEndpoint = localOverride.value;
       try {
         return hubStartCommand(resolveDevOptions(parsed));
@@ -259,24 +240,18 @@ async function main(argv) {
     if (parsed.subcommand === 'start') {
       const { hubStartCommand } = require('./commands/hubStart');
       const localeError = validateHubLocale(parsed);
-      if (localeError) {
-        process.stderr.write(`${localeError}\n`);
-        return { exitCode: 2 };
-      }
+      if (localeError) { process.stderr.write(`${localeError}\n`); return { exitCode: 2 }; }
       return hubStartCommand(parsed);
     }
     process.stderr.write('Unknown hub command. Use: hub dev\n');
     return { exitCode: 1 };
   }
 
-  if (parsed.command === 'init' || parsed.command === 'init-skill') {
+  if (parsed.command === 'init') {
     const { initSkillCommand } = require('./commands/initSkill');
     const result = await initSkillCommand(parsed);
-    if (parsed.json) {
-      process.stdout.write(JSON.stringify(result) + '\n');
-    } else {
-      process.stdout.write(`Skill ${result.status}\n`);
-    }
+    if (parsed.json) process.stdout.write(JSON.stringify(result) + '\n');
+    else process.stdout.write(`Skill ${result.status}\n`);
     return { exitCode: result.exitCode };
   }
 
@@ -295,7 +270,7 @@ async function main(argv) {
       }])));
     }
     const { diagnoseCommand } = require('./commands/diagnose');
-    const finalized = await diagnoseCommand({
+    return writeDiagnoseResult(await diagnoseCommand({
       hub: parsed.hub,
       endpoint: parsed.endpoint,
       appId: parsed.appId,
@@ -308,32 +283,26 @@ async function main(argv) {
       targetMatch: parsed.targetMatch,
       resumeToken: parsed.resumeToken,
       localHubEndpoint: localOverride.value,
-    });
-    return writeDiagnoseResult(finalized);
+    }));
   }
 
   if (parsed.command === 'tail') {
     const tailError = validateTailOptions(parsed);
-    if (tailError) {
-      process.stderr.write(`${tailError}\n`);
-      return { exitCode: 2 };
-    }
+    if (tailError) { process.stderr.write(`${tailError}\n`); return { exitCode: 2 }; }
   }
 
-  const hubReadCommands = new Set(['status', 'context', 'inspect', 'tail']);
-  if (!hubReadCommands.has(parsed.command)) {
+  if (parsed.command !== 'inspect' && parsed.command !== 'tail') {
     process.stderr.write('Unknown command: ' + parsed.command + '\n');
     printHelp();
     return { exitCode: 1 };
   }
-
-  const { resolveCliHubEndpoint } = require('./resolveEndpoint');
 
   if (!parsed.appId) {
     process.stderr.write('--app-id is required (or set DEBUG_TOOLKIT_APP_ID)\n');
     return { exitCode: 2 };
   }
 
+  const { resolveCliHubEndpoint } = require('./resolveEndpoint');
   const resolved = await resolveCliHubEndpoint({
     explicitEndpoint: parsed.hub,
     projectEndpoint: parsed.endpoint,
@@ -347,9 +316,7 @@ async function main(argv) {
       );
       return { exitCode: 4 };
     }
-    const tried = resolved.attempted.length > 0
-      ? resolved.attempted.join(', ')
-      : '(no candidates)';
+    const tried = resolved.attempted.length > 0 ? resolved.attempted.join(', ') : '(no candidates)';
     process.stderr.write(
       `No compatible Hub found. Tried: ${tried}\n`
       + 'Pass --hub <url> for a specific Hub, or --endpoint <url> as the project default.\n',
@@ -357,20 +324,6 @@ async function main(argv) {
     return { exitCode: 2 };
   }
   parsed.endpoint = normalizeEndpoint(resolved.endpoint) || resolved.endpoint;
-
-  if (parsed.command === 'status') {
-    const { statusCommand } = require('./commands/status');
-    const result = await statusCommand(parsed);
-    process.stdout.write(JSON.stringify(result, null, 2) + '\n');
-    return { exitCode: result.exitCode };
-  }
-
-  if (parsed.command === 'context') {
-    const { contextCommand } = require('./commands/context');
-    const result = await contextCommand(parsed);
-    process.stdout.write(JSON.stringify(result, null, 2) + '\n');
-    return { exitCode: result.exitCode };
-  }
 
   if (parsed.command === 'inspect') {
     parsed.entryId = args[1];
@@ -384,14 +337,8 @@ async function main(argv) {
     return { exitCode: result.exitCode };
   }
 
-  if (parsed.command === 'tail') {
-    const { tailCommand } = require('./commands/tail');
-    return tailCommand(parsed);
-  }
-
-  process.stderr.write('Unknown command: ' + parsed.command + '\n');
-  printHelp();
-  return { exitCode: 1 };
+  const { tailCommand } = require('./commands/tail');
+  return tailCommand(parsed);
 }
 
 module.exports = { main, parseArgs, printHelp, printHubHelp, printDiagnoseHelp };

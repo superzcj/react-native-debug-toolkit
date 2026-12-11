@@ -54,7 +54,7 @@ async function runConversation(options = {}) {
     brokerOptions = {},
   } = options;
 
-  const skillSource = configuration === 'without_skill' ? 'legacy' : 'canonical';
+  const skillSource = configuration === 'without_skill' ? 'none' : 'canonical';
   const workspaceInfo = createEvalWorkspace({ skillSource, bridge, parentDir });
   const queueDir = path.join(workspaceInfo.parentDir, 'queue');
   const broker = createCliBroker({

@@ -40,14 +40,13 @@ npx --no-install debug-toolkit hub dev
 
 ```sh
 npx --no-install debug-toolkit diagnose --json
-npx --no-install debug-toolkit status
 ```
 
 | 命令                                | 用途                                 |
 | ----------------------------------- | ------------------------------------ |
 | diagnose --json                     | 发现运行证据，多个候选时选择目标     |
-| status / context / inspect / tail   | 查询目标、摘要、记录或实时事件       |
-| init / init --check / init --update | 可选已有运行诊断 Skill，更新保留备份 |
+| inspect / tail                      | 读取完整事件详情或订阅实时事件流     |
+| init / init --check / init --update | 安装、检查或更新可选的运行诊断 Skill |
 
 ## 最小 AI 诊断示例
 
@@ -57,7 +56,7 @@ npx --no-install debug-toolkit status
 npx --no-install debug-toolkit diagnose --json
 ```
 
-该命令读取运行证据并返回 JSON。如结果包含 `action.retryArgs` 或目标选择说明，按提示继续。选定目标后，通过 `context`、`inspect <entryId>` 或 `tail --duration-ms 10000` 查看相关日志，并沿用该目标参数。前两个命令返回 JSON，`tail` 输出 NDJSON 事件流。
+该命令读取运行证据并返回 JSON。如结果包含 `action.retryArgs` 或目标选择说明，按提示继续。选定目标后，通过 `inspect <entryId>` 或 `tail --duration-ms 10000` 查看完整事件记录或实时日志，并沿用该目标参数（`inspect` 返回 JSON，`tail` 输出 NDJSON 事件流）。
 
 例如，没有可用的本地 Hub 时，响应包含以下字段（省略其他字段）：
 
