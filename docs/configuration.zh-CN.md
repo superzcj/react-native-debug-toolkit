@@ -63,11 +63,20 @@
 | `tabs.items` | `[]` | readonly 类型化 DebugTab 元组；每项必填 id/title/component。 |
 | `viewInspector.enabled` | `true` | Debug 面板默认显示原生视图检查入口。传入 `viewInspector: false` 或 `viewInspector: { enabled: false }` 可隐藏。 |
 
+## 自定义日志通道
+
+通过顶层 `logChannels?: readonly LogChannelConfig[]` 最多可注册 16 个领域专用日志页签，并用 `debug.log(id, input)` 写入记录：
+
+- 必填 `id`（`1..40` 位字母/数字/`_`/`-`，全局唯一）与 `title`（`1..80` 字符）。
+- 可选 `enabled?: boolean`（默认 `true`）、`maxLogs?: number`（`1..10000`，默认 `1000`）与 `maxBytes?: number`（`16384..16777216`，默认 `2097152`）。
+- 可选 `categories?: readonly string[]`（`1..8` 个唯一分类标签，每项 `1..24` UTF-8 字节，自动归一化为大写）预声明固定分类筛选胶囊；声明 `2..4` 个分类的通道在电脑端 Hub Web Console 中自动支持多列并排时间轴视图。
+- 可选 `transform?: (input: LogChannelInput) => LogChannelInput | null` 在 `source.sequence` 去重推进水位线之后、落盘与上报之前执行采集端归一化与脱敏（可提取 `summary`、`category`、`level`、`status`、`durationMs`）；返回 `null` 可丢弃高频噪声日志而不影响去重水位线，回调抛错时自动降级保留净化后的原始输入，绝不阻塞宿主 App。
+
 ## 侧栏页签顺序
 
-要把整车日志放在第一位、Network 放在第二位，在 `logChannels` 旁设置 `tabOrder: ['channel.vehicle', 'network']`。侧栏优先显示列出的项，其余项按默认顺序排列。省略该字段或传空数组时，所有项均保持默认顺序。
+要把自定义通道放在第一位、Network 放在第二位，在 `logChannels` 旁设置 `tabOrder: ['channel.ble', 'network']`。侧栏优先显示列出的项，其余项按默认顺序排列。省略该字段或传空数组时，所有项均保持默认顺序。
 
-`tabOrder` 接受只读的 `FeatureKey` 数组，支持 `network`、`tabs`、`viewInspector` 等内置项和 `channel.vehicle` 等自定义日志通道。通道 key 使用配置中的通道 ID。侧栏会跳过未注册的通道和已禁用的项。无效或重复的 key 会在对应的数组下标报告配置错误。
+`tabOrder` 接受只读的 `FeatureKey` 数组，支持 `network`、`tabs`、`viewInspector` 等内置项和 `channel.ble` 等自定义日志通道。通道 key 使用配置中的通道 ID。侧栏会跳过未注册的通道和已禁用的项。无效或重复的 key 会在对应的数组下标报告配置错误。
 
 ## 视图检查
 

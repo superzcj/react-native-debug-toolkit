@@ -19,4 +19,9 @@ export type {
   NetworkLogEntry, ConsoleLogEntry, NativeLogEntry, NativeLogLevel, NativeLogSource, TrackLogEntry,
 } from './types/logs';
 
-export type { LogChannelConfig, LogChannelInput, LogChannelEntry, LogRecordResult } from './types/logChannel';
+export type {
+  LogChannelConfig,
+  LogChannelInput,
+  LogChannelEntry,
+  LogRecordResult,
+} from './types/logChannel';

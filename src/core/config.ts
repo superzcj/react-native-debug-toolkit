@@ -1,5 +1,6 @@
 import { FEATURE_KEYS, isChannelKey } from './featureCatalog';
 import { normalizeEnvironment } from '../features/environment/environmentConfig';
+import { utf8ByteLength } from '../utils/deviceReport';
 import type { FeatureKey, BuiltinFeatureKey } from './featureCatalog';
 import type { DebugQuickAction } from '../types/config';
 
@@ -408,10 +409,39 @@ export function normalizeConfig(input?: unknown): NormalizedConfig {
           || value.enabled !== undefined && typeof value.enabled !== 'boolean') {
           issues.push({ path, message: 'Invalid channel limits or enabled flag.' }); return;
         }
-        for (const field of Object.keys(value)) if (!['id','title','maxLogs','maxBytes','enabled'].includes(field))
-          issues.push({ path: `${path}.${field}`, message: 'Unknown channel field.' });
+        let categories: readonly string[] | undefined;
+        if (value.categories !== undefined) {
+          const seenCategories = new Set<string>();
+          const list = Array.isArray(value.categories) ? Array.from(value.categories) : null;
+          const normalized = list?.map(item => typeof item === 'string' ? item.trim().toUpperCase() : '');
+          if (!normalized || normalized.length < 1 || normalized.length > 8
+            || normalized.some(cat => !cat || utf8ByteLength(cat) > 24 || (seenCategories.has(cat) ? true : (seenCategories.add(cat), false)))) {
+            issues.push({ path: `${path}.categories`, message: 'Expected 1 to 8 unique category labels (1..24 bytes each).' }); return;
+          }
+          categories = Object.freeze(normalized);
+        }
+        if (value.transform !== undefined && typeof value.transform !== 'function') {
+          issues.push({ path: `${path}.transform`, message: 'Expected a function.' }); return;
+        }
+        for (const field of Object.keys(value)) {
+          if (!['id', 'title', 'maxLogs', 'maxBytes', 'enabled', 'categories', 'transform'].includes(field)) {
+            issues.push({ path: `${path}.${field}`, message: 'Unknown channel field.' });
+          }
+        }
         const key = `channel.${value.id}` as const;
-        features[key] = { key, enabled: value.enabled !== false, options: Object.freeze({ id: value.id, title: value.title, maxLogs, maxBytes }), issues: [] };
+        features[key] = {
+          key,
+          enabled: value.enabled !== false,
+          options: Object.freeze({
+            id: value.id,
+            title: value.title,
+            maxLogs,
+            maxBytes,
+            ...(categories ? { categories } : {}),
+            ...(typeof value.transform === 'function' ? { transform: value.transform } : {}),
+          }),
+          issues: [],
+        };
       });
     }
   }

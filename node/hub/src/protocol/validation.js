@@ -85,8 +85,18 @@ function validateDeviceMetadata(device) {
     else {
       const ids = new Set();
       for (const channel of device.logChannels) {
+        let validCategories = true;
+        if (channel && channel.categories !== undefined) {
+          const seen = new Set();
+          validCategories = Array.isArray(channel.categories)
+            && channel.categories.length >= 1
+            && channel.categories.length <= 8
+            && channel.categories.every(cat => typeof cat === 'string' && cat.trim().length > 0 && utf8ByteLength(cat.trim()) <= 24
+              && (seen.has(cat.trim().toUpperCase()) ? false : (seen.add(cat.trim().toUpperCase()), true)));
+        }
         if (!channel || typeof channel.id !== 'string' || !/^channel\.[A-Za-z0-9_-]{1,40}$/.test(channel.id)
-          || ids.has(channel.id) || typeof channel.title !== 'string' || !channel.title.trim() || channel.title.length > 80)
+          || ids.has(channel.id) || typeof channel.title !== 'string' || !channel.title.trim() || channel.title.length > 80
+          || !validCategories)
           errors.push('Invalid log channel descriptor');
         else ids.add(channel.id);
       }

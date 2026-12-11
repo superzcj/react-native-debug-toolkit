@@ -1,5 +1,6 @@
 import { AppState, type AppStateStatus, Platform } from 'react-native';
 import type { FeatureDataProvider } from '../types';
+import type { LogChannelDescriptor } from '../types/logChannel';
 import type { ConsoleLogEntry } from '../types/logs';
 import { addToBlacklist } from '../features/network';
 import { utf8ByteLength } from './deviceReport';
@@ -632,7 +633,8 @@ export class HubClient {
     const device = this._device ?? {
       ...await this._getDeviceInfo(),
       logChannels: this.options.featureProvider.features.filter(feature => feature.name.startsWith('channel.'))
-        .map(feature => ({ id: feature.name, title: feature.label })),
+        .map(feature => (feature as { channelDescriptor?: LogChannelDescriptor }).channelDescriptor
+          ?? { id: feature.name, title: feature.label }),
     };
     if (!this._current(generation) || !this._canSend()) return;
     this._device = device;

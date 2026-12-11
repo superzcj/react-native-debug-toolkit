@@ -22,8 +22,8 @@ export async function verifyPackage(tarball) {
       try { if ((await stat(path.join(root, p))).isFile()) return; } catch {}
       throw new Error(`missing package file: ${p}`);
     };
-    if (JSON.stringify(Object.keys(manifest.exports || {}).sort()) !== JSON.stringify(['.', './adapters/zustand', './metro', './expo/view-inspector', './package.json'].sort())) throw new Error('exports must contain only the public API');
-    for (const key of ['.', './adapters/zustand']) {
+    if (JSON.stringify(Object.keys(manifest.exports || {}).sort()) !== JSON.stringify(['.', './adapters/zustand', './presets/vehicle', './metro', './expo/view-inspector', './package.json'].sort())) throw new Error('exports must contain only the public API');
+    for (const key of ['.', './adapters/zustand', './presets/vehicle']) {
       const entry = manifest.exports[key];
       for (const condition of ['types', 'react-native', 'import', 'require', 'default']) await exists(entry?.[condition]);
     }
@@ -55,7 +55,7 @@ export async function verifyPackage(tarball) {
       const source = await readFile(file, 'utf8');
       const imports = [...source.matchAll(/(?:\b(?:from|import)\s*|\b(?:require|import)\s*\(\s*)['"]([^'"]+)['"]/g)].map(m => m[1]);
       for (const specifier of imports) {
-        if (/^(zustand|redux|@reduxjs\/toolkit|mobx|recoil|jotai)(\/|$)/.test(specifier) || /adapters\/zustand/.test(specifier)) throw new Error(`optional state dependency in main graph: ${specifier}`);
+        if (/^(zustand|redux|@reduxjs\/toolkit|mobx|recoil|jotai)(\/|$)/.test(specifier) || /adapters\/zustand|presets\/vehicle/.test(specifier)) throw new Error(`optional state or preset dependency in main graph: ${specifier}`);
         if (!specifier.startsWith('.')) continue;
         const base = path.resolve(path.dirname(file), specifier);
         if (!base.startsWith(root + path.sep)) throw new Error(`external import: ${specifier}`);

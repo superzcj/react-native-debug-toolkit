@@ -63,11 +63,20 @@ The following parser-default column uses JSON, with `undefined` for an absent va
 | `tabs.items` | `[]` | readonly typed DebugTab tuple; id/title/component required per item. |
 | `viewInspector.enabled` | `true` | The Debug panel includes the native inspector by default. Set `viewInspector: false` or `viewInspector: { enabled: false }` to hide it. |
 
+## Custom log channels
+
+Register up to 16 dedicated domain log tabs with top-level `logChannels?: readonly LogChannelConfig[]` and record events via `debug.log(id, input)`:
+
+- `id` (`string`, `1..40` ASCII letters/digits/`_`/`-`, unique) and `title` (`string`, `1..80` characters) are required.
+- Optional `enabled?: boolean` (default `true`), `maxLogs?: number` (`1..10000`, default `1000`), and `maxBytes?: number` (`16384..16777216`, default `2097152`) bound retention.
+- Optional `categories?: readonly string[]` (`1..8` unique labels, `1..24` UTF-8 bytes each, normalized to uppercase) predeclares fixed category filters; channels declaring `2..4` categories also unlock the aligned multi-column swimlane view in the Hub Web Console.
+- Optional `transform?: (input: LogChannelInput) => LogChannelInput | null` normalizes, redacts, or enriches (`summary`, `category`, `level`, `status`, `durationMs`) records at capture time after `source.sequence` deduplication; returning `null` drops noisy records while advancing the source watermark, and thrown exceptions safely fall back to the sanitized original record.
+
 ## Sidebar tab order
 
-To put Vehicle logs first and Network second, set `tabOrder: ['channel.vehicle', 'network']` alongside `logChannels`. The sidebar lists the specified entries first and keeps the default order for the rest. An omitted field or empty array keeps the default order for all entries.
+To put a custom channel first and Network second, set `tabOrder: ['channel.ble', 'network']` alongside `logChannels`. The sidebar lists the specified entries first and keeps the default order for the rest. An omitted field or empty array keeps the default order for all entries.
 
-`tabOrder` accepts a readonly array of `FeatureKey` values: built-in keys such as `network`, `tabs`, and `viewInspector`, or custom log channel keys such as `channel.vehicle`. A channel key uses the configured channel ID. The sidebar skips unregistered channels and disabled entries. Invalid and repeated keys produce a configuration issue at the corresponding array index.
+`tabOrder` accepts a readonly array of `FeatureKey` values: built-in keys such as `network`, `tabs`, and `viewInspector`, or custom log channel keys such as `channel.ble`. A channel key uses the configured channel ID. The sidebar skips unregistered channels and disabled entries. Invalid and repeated keys produce a configuration issue at the corresponding array index.
 
 ## View inspector
 

@@ -60,7 +60,7 @@ select,input[type=text],input[type=search],input[type=date],input[type=datetime-
 @media(max-width:640px){.channel-aligned{min-width:650px}#logMount:has(.channel-aligned){overflow:auto}}
 
 #historyForm label { display:flex; align-items:center; gap:8px; }
-#historyForm input, #channelExportDay { width:auto; color-scheme:dark; }
+#historyForm input { width:auto; color-scheme:dark; }
 #deviceSearch, #noteInput { flex:1; width:auto; min-width:160px; }
 #sessionNote > summary { cursor:pointer; color:var(--text2); margin-bottom:8px; }
 [data-filter-id] { padding:1px 4px; margin-inline-end:8px; }
@@ -116,11 +116,10 @@ select,input[type=text],input[type=search],input[type=date],input[type=datetime-
   const BASE = window.location.origin;
   const PAGE_SIZE = 200;
   const LIST_POLL_MS = 3000;
-  const state = { appId: '', sessions: [], sessionId: null, session: null, eventBuckets: new Map(), selectedType: '', selectedCategory: '', failedOnly: false, channelMinLevel: 'info-error', search: '', page: 1, stream: null, streamStatus: 'paused', streamGeneration: 0, maxSequence: 0, pendingLiveUpdates: 0, didAutoOpen: false, listPollTimer: null, sessionsLoaded: false, loadedAppId: null };
+  const state = { appId: '', sessions: [], sessionId: null, session: null, eventBuckets: new Map(), selectedType: '', selectedCategory: '', failedOnly: false, channelMinLevel: 'info', search: '', page: 1, stream: null, streamStatus: 'paused', streamGeneration: 0, maxSequence: 0, pendingLiveUpdates: 0, didAutoOpen: false, listPollTimer: null, sessionsLoaded: false, loadedAppId: null };
   const EVENT_WINDOW = 1000;
   const HISTORY_LIMIT = 5000;
   const TXT_MAX_BYTES = 8 * 1024 * 1024;
-  const VEHICLE_MODULES = { '4G': 'AppLog', BLE: 'AppBleLog', ECU: 'TFTLog' };
   const $ = selector => document.querySelector(selector);
   const app = $('#app');
   $('#appSelect').setAttribute('aria-label', t('web.app'));
@@ -180,8 +179,8 @@ select,input[type=text],input[type=search],input[type=date],input[type=datetime-
     }
     return event.severity === 'error' || event.severity === 'fatal' || Boolean(data.error)
       || Number(data.response?.status) >= 400
-      || (isChannelType(event.type) && (Boolean(data.data?.error) || Number(data.data?.status) >= 400
-        || ['failed', 'rejected', 'timeout'].includes(data.data?.outcome)));
+      || (isChannelType(event.type) && (data.level === 'error' || data.level === 'fatal'
+        || Number(data.status) >= 400 || Boolean(data.data?.error) || Number(data.data?.status) >= 400));
   }
   function networkStatusLabel(event) { const data = event.data || {}; const response = isRecord(data.response) ? data.response : data; const status = Number(response && response.status); if (Number.isFinite(status) && status > 0) return String(status); if (data.error === 'Timeout') return t('web.timeout'); if (data.error === 'Aborted') return t('web.abort'); if (data.error === 'Network Error') return t('web.networkError'); return data.error ? t('web.errorBadge') : '…'; }
   function statusBadge(event) { if (event.type === 'network') { const data = event.data || {}; const response = isRecord(data.response) ? data.response : data; const status = Number(response && response.status); const failed = Number.isFinite(status) && status > 0 ? status >= 400 : Boolean(data.error); return '<span class="badge ' + (failed ? 'badge-error' : 'badge-info') + '">' + esc(networkStatusLabel(event)) + '</span>'; } if (event.severity === 'error' || event.severity === 'fatal') return '<span class="badge badge-error">' + esc(t('web.errorBadge')) + '</span>'; if (event.severity === 'warn') return '<span class="badge badge-warn">' + esc(t('web.warningBadge')) + '</span>'; return '<span class="badge badge-info">' + esc(event.severity || t('web.info')) + '</span>'; }
@@ -328,34 +327,37 @@ select,input[type=text],input[type=search],input[type=date],input[type=datetime-
     return [...state.eventBuckets.values()].flat();
   }
   function countsByType() { return windowEvents().reduce((counts, event) => { counts[event.type] = (counts[event.type] || 0) + 1; return counts; }, Object.create(null)); }
-  function channelLevel(data, vehicle = false) {
+  const CHANNEL_LEVEL_RANK = { debug: 0, info: 1, warn: 2, error: 3 };
+  function channelLevel(data) {
     switch (data?.level) {
       case 'trace':
       case 'debug': return 'debug';
-      case 'warn': return vehicle ? 'error' : 'warn';
+      case 'warn': return 'warn';
       case 'error':
       case 'fatal': return 'error';
       default:
-        if (data?.level === undefined && data?.detail === true) return 'debug';
-        if (!vehicle) return 'info';
-        const match = /^\d\d-\d\d .*? \[Info\]\s+(?:((?:App4GLog|AppLog)[:：]\s*App->Cloud)|(AppBleLog[:：]\s*(?:App->BT|BT->App))|(TFTLog[:：]))/.exec(data?.message || '');
-        if (!match || channelCategory(data) !== (match[1] ? '4G' : match[2] ? 'BLE' : 'ECU')) return 'debug';
-        const status = data?.data?.status;
-        return match[1] && typeof status === 'number' && (status < 200 || status >= 300) ? 'error' : 'info';
+        return data?.level === undefined && data?.detail === true ? 'debug' : 'info';
     }
   }
-  function channelCategory(data, vehicle = false) {
-    const category = String(data?.category || '').trim().toUpperCase();
-    return vehicle && category === 'CMD' ? (data?.data?.channel === 'ble' ? 'BLE' : '4G') : category;
+  function channelCategory(data) {
+    return String(data?.category || '').trim().toUpperCase();
   }
-  function channelMeetsLevel(data, vehicle = false) {
-    const module = channelCategory(data, vehicle);
-    if (vehicle && state.disabledModules?.includes(module)) return false;
-    const level = (vehicle && state.moduleLevels?.[module]) || state.channelMinLevel || 'info-error';
-    return matchesChannelLevel(channelLevel(data, vehicle), level);
+  function matchesChannelLevel(actual, minLevel = 'info') {
+    return (CHANNEL_LEVEL_RANK[actual] ?? 1) >= (CHANNEL_LEVEL_RANK[minLevel] ?? 1);
   }
-  function matchesChannelLevel(actual, level) {
-    return level === 'debug' || actual === level || (level === 'info-error' && (actual === 'info' || actual === 'error'));
+  function channelMeetsLevel(data, minLevel = state.channelMinLevel || 'info') {
+    return matchesChannelLevel(channelLevel(data), minLevel);
+  }
+  function declaredChannelCategories(type) {
+    const descriptor = typeof channelDescriptors === 'function' ? channelDescriptors().find(item => item.id === type) : null;
+    return Array.isArray(descriptor?.categories)
+      ? descriptor.categories.map(cat => String(cat || '').trim().toUpperCase()).filter(Boolean)
+      : [];
+  }
+  function alignedChannelColumns(type = state.selectedType) {
+    if (!isChannelType(type) || state.selectedCategory) return null;
+    const declared = declaredChannelCategories(type);
+    return declared.length >= 2 && declared.length <= 4 ? declared : null;
   }
   function channelTime(timestamp) {
     const date = new Date(timestamp);
@@ -363,22 +365,20 @@ select,input[type=text],input[type=search],input[type=date],input[type=datetime-
       + '.' + String(date.getMilliseconds()).padStart(3, '0');
   }
   function channelPreview(data) {
-    const prefix = /^\d\d-\d\d \d\d:\d\d:\d\d\.\d\d\d \[\w+\]\s+(?:AppLog|AppBleLog|TFTLog|App4GLog|AppDiagLog)[:：]\s*/;
-    const lines = String(data?.message ?? '').split(/\r?\n/).map(line => line.replace(prefix, ''));
-    if (lines.length === 1) return lines[0];
-    return data?.summary?.includes('\n') ? data.summary
-      : [lines[0], lines.find(line => line.startsWith('Cloud->App')) ?? lines[1]].join('\n');
+    const explicit = typeof data?.summary === 'string' ? data.summary.trim() : '';
+    if (explicit) return explicit;
+    return String(data?.message ?? '').split(/\r?\n/, 1)[0] ?? '';
   }
   function matchesEventFilters(event, selectedCategory = state.selectedCategory, term = state.search.trim().toLowerCase()) {
     if (state.selectedType && event.type !== state.selectedType) return false;
     if (state.failedOnly && !isChannelType(state.selectedType) && !isFailed(event)) return false;
-    if (state.idFilter) {
-      return String(eventIdentifiers(event)[state.idFilter.kind] ?? '') === state.idFilter.value;
+    if (state.idFilter && String(eventIdentifiers(event)[state.idFilter.kind] ?? '') !== state.idFilter.value) {
+      return false;
     }
-    const vehicle = event.type === 'channel.vehicle';
-    if (isChannelType(event.type) && (state.selectedType || !vehicle)) {
-      if (!channelMeetsLevel(event.data, vehicle)) return false;
-      if (selectedCategory && channelCategory(event.data, vehicle) !== selectedCategory) return false;
+    if (isChannelType(event.type)) {
+      const effectiveMinLevel = state.selectedType ? (state.channelMinLevel || 'info') : 'info';
+      if (!channelMeetsLevel(event.data, effectiveMinLevel)) return false;
+      if (state.selectedType && selectedCategory && channelCategory(event.data) !== selectedCategory) return false;
     }
     return !term || matchesText(event, term);
   }
@@ -394,32 +394,20 @@ select,input[type=text],input[type=search],input[type=date],input[type=datetime-
     return new Date(event.timestamp ?? event.receivedAt).getTime();
   }
   function channelFoldAvailable() {
-    return state.channelMinLevel === 'debug' || (state.selectedType === 'channel.vehicle'
-      && Object.values(state.moduleLevels || {}).includes('debug'));
+    return state.channelMinLevel === 'debug';
   }
   function channelDisplayRows(events) {
     if (state.foldChannels === false || !channelFoldAvailable()) return events;
-    const aligned = state.selectedType === 'channel.vehicle' && !state.selectedCategory;
+    const aligned = Boolean(alignedChannelColumns());
     const rows = [];
     const foldKey = event => {
-      const vehicle = event.type === 'channel.vehicle';
-      if (!isChannelType(event.type) || (vehicle && !state.selectedType) || /[\r\n]/.test(event.data?.message || '')
-        || channelLevel(event.data, vehicle) !== 'debug') return '';
-      const text = channelPreview(event.data);
-      const kind = text.match(/^(?:App->Cloud )?push\.(renew|subscribed)\b/)?.[1];
-      let key = text;
-      if (kind) {
-        const fields = event.data?.data;
-        const identity = kind === 'renew'
-          ? fields?.vin ?? text.match(/\bvin=(\S+)/)?.[1]
-          : fields?.channel ?? text.match(/\bchannel=(\S+)/)?.[1];
-        if (typeof identity !== 'string' || !identity) return '';
-        key = kind + ':' + identity;
-      }
-      return event.type + ':' + channelCategory(event.data, vehicle) + ':' + key;
+      if (!isChannelType(event.type) || !state.selectedType || channelLevel(event.data) !== 'debug') return '';
+      const explicit = typeof event.data?.summary === 'string' ? event.data.summary.trim() : '';
+      if (!explicit && /[\r\n]/.test(event.data?.message || '')) return '';
+      const key = explicit || channelPreview(event.data);
+      return key ? event.type + ':' + channelCategory(event.data) + ':' + key : '';
     };
     let previousKey = '';
-    // Fold the aligned timeline around the first occurrence, then restore newest-page-first paging.
     for (const event of aligned ? [...events].reverse() : events) {
       const key = foldKey(event);
       const previous = rows[rows.length - 1];
@@ -433,27 +421,33 @@ select,input[type=text],input[type=search],input[type=date],input[type=datetime-
     return aligned ? rows.reverse() : rows;
   }
   function renderChannelEntry(event, columns, delta) {
-    const vehicle = event.type === 'channel.vehicle';
-    const category = channelCategory(event.data, vehicle) || 'LOG';
+    const category = channelCategory(event.data) || 'LOG';
     const time = eventTime(event);
     const message = event.data?.message || '';
     const preview = channelPreview(event.data);
+    const moduleIndex = columns?.indexOf(category);
+    const fallbackCategory = columns && moduleIndex < 0 && channelCategory(event.data) ? category : '';
+    const statusText = event.data?.status != null && String(event.data.status).trim() !== '' ? String(event.data.status) : '';
+    const durationText = typeof event.data?.durationMs === 'number' && Number.isFinite(event.data.durationMs) ? Math.round(event.data.durationMs) + 'ms' : '';
+    const metaBadge = [fallbackCategory, statusText, durationText].filter(Boolean).join(' · ');
+    const metaHtml = metaBadge ? '<span class="channel-muted">' + esc(metaBadge) + '</span>' : '';
     const truncated = event.data?.truncated ? '<span class="channel-muted">' + esc(t('web.channelTruncated', {bytes:event.data.originalBytes})) + '</span>' : '';
     const folded = event.folded ? '<span class="channel-muted">×' + event.folded + ' · ' + channelTime(Math.min(time, event.foldedThrough)) + '–' + channelTime(Math.max(time, event.foldedThrough)) + '</span>' : '';
     const timeCell = '<span class="channel-time">' + channelTime(time) + (delta == null ? '' : '<small>+' + delta + 'ms</small>') + '</span>';
     const moduleCell = columns ? '' : '<span class="channel-muted">' + esc(category) + '</span>';
-    const moduleIndex = columns?.indexOf(category);
     const col = moduleIndex === undefined ? 3 : moduleIndex < 0 ? '2 / -1' : moduleIndex + 2;
     const previewHtml = '<span class="channel-preview">' + highlightSearch(preview) + '</span>';
     const ids = eventIdentifiers(event);
     const actions = Object.entries(ids).filter(([, value]) => value != null && value !== '').map(([kind]) =>
       '<span class="channel-muted">' + copyButton(kind, event.sequence, kind) + idFilterButton(kind) + '</span>',
     ).join('');
-    const content = /[\r\n]/.test(message)
+    const hasDetail = /[\r\n]/.test(message) || (Boolean(event.data?.summary) && event.data.summary.trim() !== message.trim());
+    const content = hasDetail
       ? '<details class="channel-details"><summary>' + previewHtml + '</summary></details>'
       : previewHtml;
-    return '<article class="channel-entry' + (channelLevel(event.data, vehicle) === 'error' ? ' channel-error' : '') + '" id="entry-' + event.sequence + '">'
-      + timeCell + moduleCell + '<div class="channel-cell" style="grid-column:' + col + '">' + content + actions + folded + truncated + '</div></article>';
+    const isError = channelLevel(event.data) === 'error' || Number(event.data?.status) >= 400;
+    return '<article class="channel-entry' + (isError ? ' channel-error' : '') + '" id="entry-' + event.sequence + '">'
+      + timeCell + moduleCell + '<div class="channel-cell" style="grid-column:' + col + '">' + content + metaHtml + actions + folded + truncated + '</div></article>';
   }
   function renderLogEntry(event) {
     if (isChannelType(event.type)) return renderChannelEntry(event);
@@ -579,8 +573,6 @@ select,input[type=text],input[type=search],input[type=date],input[type=datetime-
       mount.innerHTML = '<div class="empty" style="padding:40px"><p>' + esc(message) + '</p>' + action + '</div>';
       $('#showAllChannelLogs')?.addEventListener('click', () => {
         state.channelMinLevel = 'debug';
-        state.moduleLevels = {};
-        state.disabledModules = [];
         state.selectedCategory = '';
         state.search = '';
         state.idFilter = null;
@@ -589,17 +581,16 @@ select,input[type=text],input[type=search],input[type=date],input[type=datetime-
         $('#searchInput').focus();
       });
     } else {
-      const vehicle = state.selectedType === 'channel.vehicle';
-      const aligned = vehicle && !state.selectedCategory;
-      const columns = aligned ? Object.keys(VEHICLE_MODULES).filter(module => !state.disabledModules?.includes(module)) : null;
-      const head = aligned ? '<div class="channel-head"><span>' + esc(t('web.eventTime')) + '</span>' + (columns.length ? columns.map(module =>
-        '<span>' + module + ' <small>· ' + VEHICLE_MODULES[module] + '</small></span>').join('') : '<span>LOG</span>') + '</div>' : '';
+      const columns = alignedChannelColumns();
+      const aligned = Boolean(columns);
+      const head = aligned ? '<div class="channel-head"><span>' + esc(t('web.eventTime')) + '</span>' + columns.map(cat =>
+        '<span>' + esc(cat) + '</span>').join('') + '</div>' : '';
       const ordered = aligned ? [...visible].reverse() : visible;
       const body = ordered.map((event, index) => aligned
         ? renderChannelEntry(event, columns, index ? eventTime(event) - eventTime(ordered[index - 1]) : null)
         : renderLogEntry(event)).join('');
       const terminal = isChannelType(state.selectedType) ? ' channel-terminal' : '';
-      mount.innerHTML = '<div class="log-list' + terminal + (aligned ? ' channel-aligned" style="--module-count:' + Math.max(1, columns.length) : '') + '">' + head + body + '</div>';
+      mount.innerHTML = '<div class="log-list' + terminal + (aligned ? ' channel-aligned" style="--module-count:' + columns.length : '') + '">' + head + body + '</div>';
       mount.querySelectorAll('.channel-entry').forEach(entry => {
         bindLogEntry(entry);
         const details = entry.querySelector('details');
@@ -636,12 +627,13 @@ select,input[type=text],input[type=search],input[type=date],input[type=datetime-
     state.maxSequence = event.sequence;
     if (state.history) return;
     const matches = matchesEventFilters(event);
-    if (state.selectedType === 'channel.vehicle') {
+    const hasDeclaredLanes = declaredChannelCategories(state.selectedType).length >= 2;
+    if (hasDeclaredLanes) {
       if (matches && (state.page !== 1 || state.streamStatus === 'paused')) state.pendingLiveUpdates++;
     } else if (state.page !== 1 || !matches) {
       state.pendingLiveUpdates++;
     }
-    state.refreshLiveRows ||= state.selectedType !== 'channel.vehicle' || matches
+    state.refreshLiveRows ||= !hasDeclaredLanes || matches
       || Boolean(evicted && matchesEventFilters(evicted));
     if (state.liveFrame != null || state.streamStatus === 'paused') return;
     state.liveFrame = requestAnimationFrame(renderLiveRows);
@@ -665,9 +657,8 @@ select,input[type=text],input[type=search],input[type=date],input[type=datetime-
     const mount = $('#channelCategories');
     if (!mount) return;
     const categories = new Set();
-    if (state.selectedType === 'channel.vehicle') {
-      Object.keys(VEHICLE_MODULES).forEach(module => categories.add(module));
-    } else if (isChannelType(state.selectedType)) {
+    if (isChannelType(state.selectedType)) {
+      declaredChannelCategories(state.selectedType).forEach(cat => categories.add(cat));
       for (const event of windowEvents(state.selectedType)) {
         if (event.type !== state.selectedType || !channelMeetsLevel(event.data)) continue;
         const category = channelCategory(event.data);
@@ -676,6 +667,8 @@ select,input[type=text],input[type=search],input[type=date],input[type=datetime-
     }
     const options = categories.size >= 2 ? ['', ...categories] : [];
     if (!options.includes(state.selectedCategory)) state.selectedCategory = '';
+    const declaredCount = declaredChannelCategories(state.selectedType).length;
+    const allLabel = declaredCount >= 2 && declaredCount <= 4 ? 'ALL (Aligned)' : t('common.all');
     const buttons = [...mount.children];
     if (options.length !== buttons.length || options.some((category, index) => category !== buttons[index].dataset.category)) {
       mount.replaceChildren(...options.map(category => {
@@ -683,13 +676,11 @@ select,input[type=text],input[type=search],input[type=date],input[type=datetime-
         button.type = 'button';
         button.className = 'btn';
         button.dataset.category = category;
-        button.textContent = category || (state.selectedType === 'channel.vehicle' ? 'ALL (Aligned)' : t('common.all'));
+        button.textContent = category || allLabel;
         button.addEventListener('click', () => {
           state.selectedCategory = category;
           state.page = 1;
           updateChannelCategories();
-          const exportModule = $('#channelExportModule');
-          if (exportModule) exportModule.value = category;
           refreshLogList();
         });
         return button;
@@ -704,49 +695,28 @@ select,input[type=text],input[type=search],input[type=date],input[type=datetime-
 
   function renderChannelControls() {
     if (!isChannelType(state.selectedType)) return '';
-    const vehicle = state.selectedType === 'channel.vehicle';
-    const levels = [['info-error', 'Info + Error'], ['info', 'Info'], ['error', 'Error'], ['debug', 'Debug']];
-    const enabled = module => !state.disabledModules?.includes(module);
-    const mixedLevels = vehicle && Object.values(state.moduleLevels || {}).some(level => level !== state.channelMinLevel);
+    const levels = [['info', 'Info'], ['warn', 'Warn'], ['error', 'Error'], ['debug', 'Debug']];
+    const currentLevel = state.channelMinLevel || 'info';
     const levelButtons = levels.map(([value, label]) => {
-      const selected = !mixedLevels && state.channelMinLevel === value;
+      const selected = currentLevel === value;
       const badge = value === 'error' ? '<span id="channelErrorCount" class="channel-error-count" hidden></span>' : '';
       return '<button class="btn' + (selected ? ' on' : '') + '" data-channel-level="' + value + '" aria-pressed="' + selected + '">' + label + badge + '</button>';
     }).join('');
-    const moduleControls = vehicle ? '<div class="channel-modules">' + Object.keys(VEHICLE_MODULES).map(module => {
-      const current = state.moduleLevels?.[module] || state.channelMinLevel;
-      const enable = '<label><input type="checkbox" data-module-enable="' + module + '" aria-label="' + esc(t('web.channelEnable', {module})) + '"' + (enabled(module) ? ' checked' : '') + '> ' + module + '</label>';
-      const select = '<select data-module-level="' + module + '" aria-label="' + esc(module + ' ' + t('web.level')) + '"' + (enabled(module) ? '' : ' disabled') + '>'
-        + levels.map(([value, label]) => '<option value="' + value + '"' + (value === current ? ' selected' : '') + '>' + label + '</option>').join('') + '</select>';
-      return '<div class="channel-module">' + enable + select + '</div>';
-    }).join('') + '</div>' : '';
-    const exportModule = vehicle ? '<select id="channelExportModule" aria-label="' + esc(t('web.channelExportModule')) + '">'
-      + Object.entries({ '': 'All', ...VEHICLE_MODULES }).map(([module, name]) =>
-        '<option value="' + module + '"' + (module === state.selectedCategory ? ' selected' : '') + '>' + name + '</option>').join('') + '</select>'
-      + '<input type="date" id="channelExportDay" aria-label="' + esc(t('web.channelExportDay')) + '">' : '';
-    return '<div class="toolbar channel-bar"><div id="channelCategories"></div><div class="channel-levels" role="group" aria-label="' + esc(t('web.level')) + '">' + levelButtons + '</div>' + moduleControls + '</div>'
+    return '<div class="toolbar channel-bar"><div id="channelCategories"></div><div class="channel-levels" role="group" aria-label="' + esc(t('web.level')) + '">' + levelButtons + '</div></div>'
       + '<div class="toolbar channel-bar"><button class="btn" id="channelFold" aria-pressed="' + (state.foldChannels !== false) + '"' + (channelFoldAvailable() ? '' : ' hidden') + '>Fold ×N</button>'
-      + exportModule + '<button class="btn" id="channelTextExport">' + esc(t('web.channelTextExport')) + '</button><button class="btn" id="channelRawExport">' + esc(t('web.channelRawExport')) + '</button></div>';
+      + '<button class="btn" id="channelTextExport">' + esc(t('web.channelTextExport')) + '</button><button class="btn" id="channelRawExport">' + esc(t('web.channelRawExport')) + '</button></div>';
   }
   function updateChannelControls() {
     const scope = windowEvents(state.selectedType);
     const badge = $('#channelErrorCount');
-    const vehicle = state.selectedType === 'channel.vehicle';
     if (badge) {
       const count = scope.filter(event => {
-        const module = channelCategory(event.data, vehicle);
-        return !state.disabledModules?.includes(module)
-          && (!state.selectedCategory || module === state.selectedCategory)
-          && channelLevel(event.data, vehicle) === 'error';
+        const cat = channelCategory(event.data);
+        return (!state.selectedCategory || cat === state.selectedCategory)
+          && (channelLevel(event.data) === 'error' || Number(event.data?.status) >= 400);
       }).length;
       badge.hidden = !count;
       badge.textContent = ' (' + count + ')';
-    }
-    const day = $('#channelExportDay');
-    if (day && !day.value) {
-      const latest = scope.reduce((max, event) => Math.max(max, eventTime(event)), -Infinity);
-      const source = Number.isFinite(latest) ? latest : Date.now();
-      day.value = localInputTime(source).slice(0, 10);
     }
   }
 
@@ -781,19 +751,7 @@ select,input[type=text],input[type=search],input[type=date],input[type=datetime-
       $('#failedToggle').hidden = isChannelType(state.selectedType);
       app.querySelectorAll('[data-channel-level]').forEach(button => button.addEventListener('click', () => {
         state.channelMinLevel = button.dataset.channelLevel;
-        state.moduleLevels = {};
         updateControls('[data-channel-level="' + button.dataset.channelLevel + '"]');
-      }));
-      app.querySelectorAll('[data-module-enable]').forEach(input => input.addEventListener('change', () => {
-        const module = input.dataset.moduleEnable;
-        state.disabledModules = input.checked ? (state.disabledModules || []).filter(value => value !== module)
-          : [...(state.disabledModules || []), module];
-        updateControls('[data-module-enable="' + module + '"]');
-      }));
-      app.querySelectorAll('[data-module-level]').forEach(select => select.addEventListener('change', () => {
-        const module = select.dataset.moduleLevel;
-        (state.moduleLevels ||= {})[module] = select.value;
-        updateControls('[data-module-level="' + module + '"]');
       }));
       $('#channelFold')?.addEventListener('click', event => {
         state.foldChannels = state.foldChannels === false;
@@ -806,13 +764,9 @@ select,input[type=text],input[type=search],input[type=date],input[type=datetime-
     }
     function updateControls(focus) {
       state.page = 1;
-      const module = $('#channelExportModule')?.value;
-      const day = $('#channelExportDay')?.value;
       $('#channelControls').innerHTML = renderChannelControls();
       bindChannelControls();
       refreshLogList();
-      if (focus && module !== undefined) $('#channelExportModule').value = module;
-      if (focus && day && $('#channelExportDay')) $('#channelExportDay').value = day;
       if (focus) $(focus)?.focus();
     }
     bindChannelControls();
@@ -982,16 +936,9 @@ select,input[type=text],input[type=search],input[type=date],input[type=datetime-
     }
   }
 
-  function exportDateRange(day, history) {
-    const local = new Date(day + 'T00:00:00');
-    const start = local.getTime();
-    const end = local.setDate(local.getDate() + 1) - 1;
-    return [Math.max(start, history?.since ?? -Infinity), Math.min(end, history?.until ?? Infinity)];
-  }
-
   async function exportChannelText() {
     const { appId, sessionId, selectedType: type, history } = state;
-    if (type !== 'channel.vehicle') {
+    if (!type || typeof api !== 'function') {
       const messages = filteredEvents().reverse().filter(event => isChannelType(event.type)).map(event => event.data?.message ?? '').join('\n');
       if (!messages) return showToast(t('web.emptyExport'));
       if (new Blob([messages]).size > TXT_MAX_BYTES) return showToast(t('web.exportLimit'));
@@ -999,19 +946,26 @@ select,input[type=text],input[type=search],input[type=date],input[type=datetime-
       return;
     }
     if (state.logRequest) return;
-    const module = $('#channelExportModule').value;
-    const day = $('#channelExportDay').value;
-    const [since, until] = exportDateRange(day, history);
-    if (!Number.isFinite(since) || !Number.isFinite(until) || since > until) return showToast(t('web.emptyExport'));
+    if (history && Number.isFinite(history.since) && Number.isFinite(history.until) && history.since > history.until) {
+      return showToast(t('web.emptyExport'));
+    }
 
     const request = state.logRequest = new AbortController();
-    $('#channelTextExport').disabled = true;
+    const button = $('#channelTextExport');
+    if (button) button.disabled = true;
     const filters = {
-      moduleLevels: { ...state.moduleLevels }, channelMinLevel: state.channelMinLevel,
-      disabledModules: new Set(state.disabledModules), search: state.search.trim().toLowerCase(), id: state.idFilter,
+      category: state.selectedCategory || '',
+      minLevel: state.channelMinLevel || 'info',
+      search: state.search ? state.search.trim().toLowerCase() : '',
+      id: state.idFilter,
     };
-    const query = new URLSearchParams({ type, timeBasis: 'event', since: new Date(since).toISOString(), until: new Date(until).toISOString() });
-    if (history) query.set('through', String(history.through));
+    const query = new URLSearchParams({ type });
+    if (history) {
+      query.set('timeBasis', 'event');
+      if (Number.isFinite(history.since)) query.set('since', new Date(history.since).toISOString());
+      if (Number.isFinite(history.until)) query.set('until', new Date(history.until).toISOString());
+      if (history.through != null) query.set('through', String(history.through));
+    }
     const encoder = new TextEncoder();
     const rows = [];
     let bytes = 0, scanned = 0;
@@ -1020,10 +974,9 @@ select,input[type=text],input[type=search],input[type=date],input[type=datetime-
         scanned += page.events.length;
         if (scanned > HISTORY_LIMIT || (scanned === HISTORY_LIMIT && page.hasMore)) return showToast(t('web.exportLimit'));
         for (const event of page.events) {
-          const category = channelCategory(event.data, true);
-          if ((module && category !== module) || filters.disabledModules.has(category)) continue;
-          const level = filters.moduleLevels[category] || filters.channelMinLevel;
-          if (!matchesChannelLevel(channelLevel(event.data, true), level)) continue;
+          const category = channelCategory(event.data);
+          if (filters.category && category !== filters.category) continue;
+          if (!matchesChannelLevel(channelLevel(event.data), filters.minLevel)) continue;
           if (filters.id && String(eventIdentifiers(event)[filters.id.kind] ?? '') !== filters.id.value) continue;
           if (filters.search && !matchesText(event, filters.search)) continue;
           const text = event.data?.message ?? '';
@@ -1035,8 +988,9 @@ select,input[type=text],input[type=search],input[type=date],input[type=datetime-
       if (request.signal.aborted) return;
       if (!rows.some(row => row.text)) return showToast(t('web.emptyExport'));
       rows.sort((a, b) => a.time - b.time || a.sequence - b.sequence);
-      downloadChannelLogs(rows.map(row => row.text).join('\n'), 'txt', type, sessionId,
-        (VEHICLE_MODULES[module] || 'All') + '_' + day.replaceAll('-', '') + '.txt');
+      const channelName = type.replace(/^channel\./, '');
+      const filename = channelName + '_' + (filters.category || 'All') + '.txt';
+      downloadChannelLogs(rows.map(row => row.text).join('\n'), 'txt', type, sessionId, filename);
     } catch (error) {
       if (!request.signal.aborted) showToast(t('web.failedLoadLogs', {error: error.message}));
     } finally {
@@ -1083,7 +1037,7 @@ select,input[type=text],input[type=search],input[type=date],input[type=datetime-
     cancelLogRequest();
     const buckets = new Map();
     Object.assign(state, { sessionId, session, eventBuckets: buckets, history: null, idFilter: null, selectedType: '', selectedCategory: '',
-      failedOnly: false, channelMinLevel: 'info-error', moduleLevels: {}, disabledModules: [], foldChannels: true, search: '', page: 1, pendingLiveUpdates: 0 });
+      failedOnly: false, channelMinLevel: 'info', foldChannels: true, search: '', page: 1, pendingLiveUpdates: 0 });
     writeHash(state.appId, sessionId);
     app.innerHTML = '<div class="empty"><p>' + esc(t('web.loadingLogs')) + '</p></div>';
     const appId = state.appId;

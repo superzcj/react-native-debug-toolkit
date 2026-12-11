@@ -700,6 +700,48 @@ function App(): React.JSX.Element {
           >
             <Text style={styles.devToolBtnText}>XHR GET</Text>
           </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.devToolBtn, { backgroundColor: T.success }]}
+            onPress={() => {
+              debug.log('gateway', {
+                category: 'HTTP',
+                level: 'info',
+                summary: 'POST /orders/sync',
+                message: '{\n  "orderId": "ord-1024",\n  "synced": true\n}',
+                durationMs: 42,
+              });
+              debug.log('gateway', {
+                category: 'WS',
+                level: 'warn',
+                summary: 'WS reconnect backoff',
+                message: 'reconnecting in 1000ms',
+                status: 'RETRY',
+                durationMs: 1000,
+              });
+            }}
+            activeOpacity={0.8}
+          >
+            <Text style={styles.devToolBtnText}>Gateway Log</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.devToolBtn, { backgroundColor: T.success }]}
+            onPress={() => {
+              debug.log('vehicle', {
+                category: 'BLE',
+                level: 'info',
+                message: '12-11 12:00:00.003 [Info] AppBleLog: App->BT data_fields=0x86 type=Command opcode=0x21 uuid=0\n12-11 12:00:00.003 [Info] AppBleLog: {"command_id":"CMD-1","set_lock_state":"LOCK_STATE_UNLOCK"}',
+              });
+              debug.log('vehicle', {
+                category: '4G',
+                level: 'info',
+                message: '12-11 12:00:00.120 [Info] AppLog: App->Cloud POST https://example.test/app/vehicles/VIN01/commands/lock\n12-11 12:00:00.295 [Info] AppLog: Cloud->App 503 (175 ms)',
+                data: { status: 503, durationMs: 175 },
+              });
+            }}
+            activeOpacity={0.8}
+          >
+            <Text style={styles.devToolBtnText}>Vehicle Log</Text>
+          </TouchableOpacity>
         </View>
       </View>
 
