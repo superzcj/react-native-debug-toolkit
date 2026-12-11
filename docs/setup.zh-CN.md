@@ -9,7 +9,7 @@
 | 构建           | 行为                                          |
 | -------------- | --------------------------------------------- |
 | Debug          | 面板默认启用；Hub 默认不自动探测              |
-| Release        | 默认关闭；显式开启后仍需上传一次/开始实时日志 |
+| Release        | 默认关闭；显式开启后默认仍需上传一次/开始实时日志（配置 `connect.autoLive: true` 与地址时可启动自动开启） |
 | enabled: false | 无运行时采集/页面；原生依赖仍在               |
 
 地址优先级：已保存手动地址 > connect.endpoint > Debug 发现。显式地址不可达不偷偷回退。缺原生身份时 Connect 不可用，可补 connect.appId。原生身份/发现正常时两字段都无需填写。
@@ -86,7 +86,7 @@ hub start 也支持此参数；DEBUG_TOOLKIT_HUB_LOCALE 同样可用，命令行
 ## 没有当前日志？
 
 1. 电脑检查 http://127.0.0.1:3800/ready，确认 App 可达。
-2. 检查构建模式/enabled、实际 Connect 身份与地址。Release 手动上传。
+2. 检查构建模式/enabled、实际 Connect 身份与地址。Release 默认手动上传（除非配置 `connect.autoLive: true`）。
 3. ready 后生成新唯一标记与真实请求，选择当前 App/Session。
 4. 缺业务数据是空态，能力不可用/错误会说明原因。
 5. 核对[采集边界](configuration.zh-CN.md)。旧日志或 Hub 健康不能证明本次运行。

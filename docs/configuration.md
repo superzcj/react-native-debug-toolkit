@@ -8,7 +8,7 @@ Use `withDebugToolkit(App, config?)` at module scope. Configuration is fixed for
 
 All twelve features are objects. Omission and `{}` register the page with defaults; missing business data shows an ordinary empty state. No subscriptions or account/environment actions are invented to fill it. Only `{ enabled: false }` removes a feature page and its collection/subscriptions/background tasks. Top-level `enabled: false` disables the entire toolkit without runtime storage/collection work. Runtime disabling does not remove JS or native dependencies from the build.
 
-Top-level `enabled?: boolean` defaults to the native Debug build flag, then the JS development flag if native build detection is unavailable. Release is disabled by default. Explicitly enabled Release never automatically discovers or uploads to a Hub; use Connect's Upload Once or Start Live Logs. `locale?: 'en' | 'zh-CN'` defaults to device language detection with English fallback. Omit it for automatic language; `auto` is not an accepted config value.
+Top-level `enabled?: boolean` defaults to the native Debug build flag, then the JS development flag if native build detection is unavailable. Release is disabled by default. Explicitly enabled Release never automatically discovers or uploads to a Hub unless `connect.autoLive: true` is configured with an endpoint; otherwise use Connect's Upload Once or Start Live Logs. `locale?: 'en' | 'zh-CN'` defaults to device language detection with English fallback. Omit it for automatic language; `auto` is not an accepted config value.
 
 Arrays replace defaults; fields are not deep-merged. `undefined` is omission; `null` is only valid where explicitly stated. Wrong types, unknown fields, invalid numbers, duplicate IDs and malformed supplied records produce field-path errors. Invalid global config stops the toolkit; invalid feature config leaves its page showing the error and isolates its behavior. Empty, unavailable and error are distinct states.
 
@@ -38,6 +38,7 @@ The following parser-default column uses JSON, with `undefined` for an absent va
 | `connect.enabled` | `true` | boolean; page, discovery and upload tasks. |
 | `connect.appId` | `undefined` | string; otherwise use nativeApplicationId. Missing native identity makes Connect unavailable. |
 | `connect.endpoint` | `undefined` | string; explicit Hub HTTP address. A saved manual address takes precedence. |
+| `connect.autoLive` | `undefined` | boolean; when `true`, automatically probes and starts live log upload on startup (including explicitly enabled Release builds) once an endpoint is configured or saved. |
 | `clipboard.enabled` | `true` | boolean; text page and copyToComputer action; no clipboard polling. |
 | `history.enabled` | `true` | boolean; historical log disk reads/writes and page. Preferences are separate. |
 | `history.maxSessions` | `5` | Positive safe integer; maximum retained sessions. |

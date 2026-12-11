@@ -8,7 +8,7 @@
 
 十二个 feature 都使用对象。省略或 `{}` 都注册页面并应用默认值；缺业务数据是正常空态，不会为了填满页面虚构订阅或账号/环境操作。只有 `{ enabled: false }` 移除该功能页及其采集、订阅、后台任务。顶层 `enabled: false` 关闭整个工具箱，不启动运行时存储和采集。关闭不等于从构建中移除 JS 或原生依赖。
 
-顶层 `enabled?: boolean` 默认读取原生 Debug 构建标记，原生检测不可用时回退到 JS 开发标记。Release 默认关闭；即使显式启用也不自动发现或上传 Hub，需在 Connect 点上传一次或开始实时日志。`locale?: 'en' | 'zh-CN'` 省略时检测设备语言，不匹配则回退英语；配置不接受 `auto` 字符串。
+顶层 `enabled?: boolean` 默认读取原生 Debug 构建标记，原生检测不可用时回退到 JS 开发标记。Release 默认关闭；即使显式启用也默认不自动发现或上传 Hub，需在 Connect 点上传一次或开始实时日志（除非显式配置 `connect.autoLive: true` 并提供 Hub 地址）。`locale?: 'en' | 'zh-CN'` 省略时检测设备语言，不匹配则回退英语；配置不接受 `auto` 字符串。
 
 数组整体替换，不深合并。`undefined` 等于省略；只有明确允许的字段接受 `null`。未知字段、错误类型、非法数值、重复 ID 和畸形记录产生带路径的错误。全局配置错误停用工具箱；feature 配置错误保留错误页并隔离其行为。空态、不可用和错误是不同状态。
 
@@ -38,6 +38,7 @@
 | `connect.enabled` | `true` | boolean；页面、发现和上传任务。 |
 | `connect.appId` | `undefined` | string；否则使用 nativeApplicationId；缺少原生标识时 Connect 不可用。 |
 | `connect.endpoint` | `undefined` | string；显式 Hub HTTP 地址；面板保存的手动地址优先。 |
+| `connect.autoLive` | `undefined` | boolean；为 `true` 且已配置或保存 Hub 地址时，启动即自动探测并开启实时日志上传（含显式启用的 Release 构建）。 |
 | `clipboard.enabled` | `true` | boolean；文本页面及 copyToComputer 动作；不轮询剪贴板。 |
 | `history.enabled` | `true` | boolean；历史日志磁盘读写和页面；业务偏好独立。 |
 | `history.maxSessions` | `5` | 正安全整数；保留会话数上限。 |
