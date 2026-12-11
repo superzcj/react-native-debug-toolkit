@@ -7,8 +7,8 @@ const {
 } = require('../protocol/constants');
 const { createErrorResponse, getHttpStatus } = require('../protocol/errors');
 const {
-  isValidAppId, isValidSessionId, validateDeviceMetadata,
-  isValidEventType, isValidSequence,
+  isValidAppId, isValidSessionId, validateDeviceMetadata, normalizeSessionMeta,
+  isValidEventType, isValidSequence, utf8ByteLength,
 } = require('../protocol/validation');
 const { sendJson, readJsonBody, sendError, getSourceIp } = require('./httpUtils');
 const { parseIsoInstant, toIsoInstant } = require('../protocol/time');
@@ -163,13 +163,29 @@ async function handleSessionDetails(req, res, hub, appId, sessionId) {
   if (info.appId !== appId) return sendError(res, 'INVALID_ARGUMENT', 'Session does not belong to this appId');
   if (req.method === 'GET') return sendJson(res, 200, { ok: true, session: info });
 
-  const body = await readJsonBody(req, 2048);
-  if (!body || !Object.hasOwn(body, 'note')) {
-    return sendError(res, 'INVALID_ARGUMENT', 'Request body must include note');
+  const body = await readJsonBody(req, 8192);
+  const hasNote = !!body && Object.hasOwn(body, 'note');
+  const hasMeta = !!body && Object.hasOwn(body, 'meta');
+  if (!hasNote && !hasMeta) {
+    return sendError(res, 'INVALID_ARGUMENT', 'Request body must include note or meta');
   }
-  const result = hub.setSessionNote(session, body.note);
-  if (!result.ok) return sendError(res, result.code, result.message);
-  return sendJson(res, 200, { ...result, sessionId });
+  if (hasNote && typeof body.note === 'string' && utf8ByteLength(body.note) > 2048) {
+    return sendError(res, 'PAYLOAD_TOO_LARGE', 'Request body too large');
+  }
+  const validatedMeta = hasMeta ? normalizeSessionMeta(body.meta) : null;
+  if (validatedMeta && !validatedMeta.ok) return sendError(res, 'INVALID_ARGUMENT', validatedMeta.message);
+  const payload = { ok: true, sessionId };
+  if (hasNote) {
+    const noteResult = hub.setSessionNote(session, body.note);
+    if (!noteResult.ok) return sendError(res, noteResult.code, noteResult.message);
+    payload.note = noteResult.note;
+  }
+  if (hasMeta) {
+    const metaResult = hub.setSessionMeta(session, validatedMeta.meta);
+    if (!metaResult.ok) return sendError(res, metaResult.code, metaResult.message);
+    payload.meta = metaResult.meta;
+  }
+  return sendJson(res, 200, payload);
 }
 
 async function handleHeartbeat(req, res, hub, appId, sessionId) {

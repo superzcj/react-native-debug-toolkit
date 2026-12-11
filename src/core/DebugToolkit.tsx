@@ -1,7 +1,7 @@
 import { NativeModules } from 'react-native';
 import type { AnyDebugFeature, FeatureDataProvider } from '../types/feature';
 import type { DebugQuickAction } from '../types/config';
-import type { DebugActions, DebugReport, FeatureStatus, ReadyResult } from '../types/debug';
+import type { DebugActions, DebugReport, FeatureStatus, ReadyResult, SessionMeta } from '../types/debug';
 import type { ToolkitRuntime, RuntimeDependencies } from './runtimeTypes';
 import type { FeatureKey } from './featureCatalog';
 import { FEATURE_LABELS, isChannelKey, isLogKey } from './featureCatalog';
@@ -52,6 +52,7 @@ export function createToolkitHost(input?: unknown): ToolkitHost {
   let drivers: RuntimeDependencies['createDriver'] | undefined;
   let releasePreferences: (() => void) | undefined;
   let ready: Promise<ReadyResult> | undefined;
+  let sessionMeta: SessionMeta | null | undefined;
   const fallbackDev = typeof __DEV__ === 'boolean' ? __DEV__ : undefined;
   const usable = () => !disposed && !lifetime.signal.aborted && (result.status === 'ready' || result.status === 'partial');
   const emit = () => { listeners.forEach(listener => { try { listener(); } catch { /* Observers cannot stop host cleanup. */ } }); };
@@ -145,6 +146,9 @@ export function createToolkitHost(input?: unknown): ToolkitHost {
           binding = drivers(feature) as FeatureDriverBinding;
           if (!context.isCurrent() || context.signal.aborted) { binding.dispose(); return; }
           bindings.set(feature.key, binding);
+          if (feature.key === 'connect' && sessionMeta !== undefined) {
+            binding.actions.setSessionMeta?.(sessionMeta);
+          }
           const page = binding.feature;
           Object.defineProperty(page, 'status', { configurable: true, get: () => states[feature.key]! });
           pages.set(feature.key, page);
@@ -179,6 +183,11 @@ export function createToolkitHost(input?: unknown): ToolkitHost {
     copyToComputer: (text, options) => usable() && bindings.get('clipboard')?.actions.copyToComputer
       ? bindings.get('clipboard')!.actions.copyToComputer!(text, options)
       : copyToComputer(text, { ...options, enabled: false, channels: {} }),
+    setSessionMeta: meta => {
+      if (disposed) { return; }
+      sessionMeta = meta;
+      bindings.get('connect')?.actions.setSessionMeta?.(meta);
+    },
     environment: {
       switchTo: id => usable() ? bindings.get('environment')?.actions.environment?.switchTo(id) ?? Promise.resolve()
         : Promise.resolve(),

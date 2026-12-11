@@ -511,6 +511,61 @@ describe('Hub transport and storage backpressure', () => {
       expect(db.prepare('SELECT ack FROM session_state').get().ack).toBe(1);
     } finally { db.close(); }
   });
+
+  it('updates and serves session meta via PATCH without breaking note updates', async () => {
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'debug-toolkit-meta-'));
+    const server = createHubServer({ dataDir, bindAddress: '127.0.0.1', port: 0 });
+    const started = await server.start();
+    const port = started.address.port;
+    const device = { platform: 'ios', osVersion: '18', nativeApplicationId: appId };
+    try {
+      const opened = await request(port, 'POST', `/api/v1/apps/${appId}/sessions`, {
+        protocolVersion: 2, canonicalVersion: 1, sessionId, startedAt: Date.now(), clientAckThrough: 0, device,
+      });
+      expect(opened.status).toBe(201);
+
+      const sessionPath = `/api/v1/apps/${appId}/sessions/${sessionId}`;
+      const patchMeta = await request(port, 'PATCH', sessionPath, {
+        meta: {
+          account: { id: 'acc-1', label: '138****0001' },
+          items: [
+            { id: 'MELON001', label: '灰石 250', active: true },
+            { id: 'MELON002', label: '黑旗 500' },
+          ],
+        },
+      });
+      expect(patchMeta.status).toBe(200);
+      expect(patchMeta.body).toEqual({
+        ok: true,
+        sessionId,
+        meta: {
+          account: { id: 'acc-1', label: '138****0001' },
+          items: [
+            { id: 'MELON001', label: '灰石 250', active: true },
+            { id: 'MELON002', label: '黑旗 500' },
+          ],
+        },
+      });
+
+      const badCombo = await request(port, 'PATCH', sessionPath, {
+        note: 'should-not-save',
+        meta: { items: 'not-an-array' },
+      });
+      expect(badCombo.status).toBe(400);
+      expect(badCombo.body.error.code).toBe('INVALID_ARGUMENT');
+
+      const detail = await request(port, 'GET', sessionPath);
+      expect(detail.status).toBe(200);
+      expect(detail.body.session.note).toBeNull();
+      expect(detail.body.session.meta).toEqual(patchMeta.body.meta);
+
+      const list = await request(port, 'GET', `/api/v1/apps/${appId}/sessions`);
+      expect(list.body.sessions[0].meta).toEqual(patchMeta.body.meta);
+    } finally {
+      await server.stop();
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
 });
 
 it('waits for SSE drain and destroys a stream after five seconds of renewed backpressure', () => {

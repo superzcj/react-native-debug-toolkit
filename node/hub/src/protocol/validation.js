@@ -5,6 +5,8 @@ const {
   PLATFORM_MAX_BYTES, OS_VERSION_MAX_BYTES, MANUFACTURER_MAX_BYTES,
   MODEL_MAX_BYTES, APP_VERSION_MAX_BYTES, BUILD_NUMBER_MAX_BYTES,
   NATIVE_APP_ID_MAX_BYTES, MAX_EVENT_WIRE_BYTES,
+  SESSION_META_MAX_BYTES, SESSION_META_MAX_ITEMS, SESSION_META_MAX_TAGS,
+  SESSION_META_FIELD_MAX_CHARS, SESSION_META_TAG_KEY_MAX_CHARS,
 } = require('./constants');
 
 const UUID_V4_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -161,6 +163,110 @@ function validateWireEvent(event, declaredChannels) {
   return null;
 }
 
+function normalizeMetaString(value, maxChars, fieldName) {
+  if (value === undefined || value === null) return { ok: true, value: null };
+  if (typeof value !== 'string') return { ok: false, message: `${fieldName} must be a string` };
+  const normalized = value.replace(/\s+/g, ' ').trim();
+  if (!normalized) return { ok: true, value: null };
+  if (normalized.length > maxChars) {
+    return { ok: false, message: `${fieldName} must be at most ${maxChars} characters` };
+  }
+  return { ok: true, value: normalized };
+}
+
+function normalizeSessionMeta(raw) {
+  if (raw === null) return { ok: true, meta: null };
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { ok: false, message: 'meta must be an object or null' };
+  }
+  const normalized = {};
+
+  if (raw.account !== undefined && raw.account !== null) {
+    if (typeof raw.account !== 'object' || Array.isArray(raw.account)) {
+      return { ok: false, message: 'meta.account must be an object' };
+    }
+    const id = normalizeMetaString(raw.account.id, SESSION_META_FIELD_MAX_CHARS, 'meta.account.id');
+    if (!id.ok) return id;
+    const label = normalizeMetaString(raw.account.label, SESSION_META_FIELD_MAX_CHARS, 'meta.account.label');
+    if (!label.ok) return label;
+    if (id.value || label.value) {
+      normalized.account = {
+        ...(id.value ? { id: id.value } : {}),
+        ...(label.value ? { label: label.value } : {}),
+      };
+    }
+  }
+
+  if (raw.items !== undefined && raw.items !== null) {
+    if (!Array.isArray(raw.items)) return { ok: false, message: 'meta.items must be an array' };
+    if (raw.items.length > SESSION_META_MAX_ITEMS) {
+      return { ok: false, message: `meta.items must contain at most ${SESSION_META_MAX_ITEMS} items` };
+    }
+    const seenIds = new Set();
+    const items = [];
+    for (let i = 0; i < raw.items.length; i++) {
+      const entry = raw.items[i];
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+        return { ok: false, message: `meta.items[${i}] must be an object` };
+      }
+      const id = normalizeMetaString(entry.id, SESSION_META_FIELD_MAX_CHARS, `meta.items[${i}].id`);
+      if (!id.ok) return id;
+      if (!id.value) return { ok: false, message: `meta.items[${i}].id is required` };
+      if (seenIds.has(id.value)) continue;
+      seenIds.add(id.value);
+      const label = normalizeMetaString(entry.label, SESSION_META_FIELD_MAX_CHARS, `meta.items[${i}].label`);
+      if (!label.ok) return label;
+      const detail = normalizeMetaString(entry.detail, SESSION_META_FIELD_MAX_CHARS, `meta.items[${i}].detail`);
+      if (!detail.ok) return detail;
+      if (entry.active !== undefined && typeof entry.active !== 'boolean') {
+        return { ok: false, message: `meta.items[${i}].active must be a boolean` };
+      }
+      items.push({
+        id: id.value,
+        ...(label.value ? { label: label.value } : {}),
+        ...(detail.value ? { detail: detail.value } : {}),
+        ...(entry.active ? { active: true } : {}),
+      });
+    }
+    if (items.length > 0) normalized.items = items;
+  }
+
+  if (raw.omittedItems !== undefined) {
+    if (!Number.isSafeInteger(raw.omittedItems) || raw.omittedItems < 0) {
+      return { ok: false, message: 'meta.omittedItems must be a non-negative integer' };
+    }
+    if (raw.omittedItems) normalized.omittedItems = raw.omittedItems;
+  }
+
+  if (raw.tags !== undefined && raw.tags !== null) {
+    if (typeof raw.tags !== 'object' || Array.isArray(raw.tags)) {
+      return { ok: false, message: 'meta.tags must be an object' };
+    }
+    const entries = Object.entries(raw.tags);
+    if (entries.length > SESSION_META_MAX_TAGS) {
+      return { ok: false, message: `meta.tags must contain at most ${SESSION_META_MAX_TAGS} entries` };
+    }
+    const tags = {};
+    for (const [rawKey, rawVal] of entries) {
+      const key = normalizeMetaString(rawKey, SESSION_META_TAG_KEY_MAX_CHARS, 'meta.tags key');
+      if (!key.ok) return key;
+      if (!key.value) return { ok: false, message: 'meta.tags key must not be empty' };
+      const val = normalizeMetaString(rawVal, SESSION_META_FIELD_MAX_CHARS, `meta.tags.${key.value}`);
+      if (!val.ok) return val;
+      if (val.value) tags[key.value] = val.value;
+    }
+    if (Object.keys(tags).length > 0) normalized.tags = tags;
+  }
+
+  if (!normalized.account && !normalized.items && !normalized.tags && !normalized.omittedItems) {
+    return { ok: true, meta: null };
+  }
+  if (utf8ByteLength(JSON.stringify(normalized)) > SESSION_META_MAX_BYTES) {
+    return { ok: false, message: `meta exceeds ${SESSION_META_MAX_BYTES} byte limit` };
+  }
+  return { ok: true, meta: normalized };
+}
+
 module.exports = {
   isValidAppId,
   isValidSessionId,
@@ -172,6 +278,7 @@ module.exports = {
   utf8ByteLength,
   validateStringField,
   validateDeviceMetadata,
+  normalizeSessionMeta,
   normalizeEndpoint,
   isPrivateIp,
   isLoopback,

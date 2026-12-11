@@ -37,6 +37,14 @@ test('metadata admits channel labels for empty tabs but rejects malformed or unb
     }),
   ).not.toBeNull();
 });
+
+test('session cards show the complete session id instead of a four-character suffix', () => {
+  const sessionIdLabel = fn('sessionIdLabel', 'accountDisplayLabel');
+  expect(sessionIdLabel('d8f7bf21-4c1a-4f82-893f-a51e40416984'))
+    .toBe('#d8f7bf21-4c1a-4f82-893f-a51e40416984');
+  expect(sessionIdLabel('')).toBe('');
+});
+
 const buckets = (events) => {
   const result = new Map();
   for (const event of events) {
@@ -1817,11 +1825,118 @@ test('buildDiagnosticSnippet formats structured diagnostic summary with metadata
   };
   const snippet = snippetCtx.buildDiagnosticSnippet(event);
   expect(snippet).toContain('Vehicle · 4G · ERROR');
-  expect(snippet).toContain('#a1b2');
+  expect(snippet).toContain('#11111111-2222-4333-8444-55555555a1b2');
   expect(snippet).toContain('corrId=corr-keep-123, cmdId=cmd-keep-456');
   expect(snippet).toContain('Garage BLE test');
   expect(snippet).toContain('POST https://api.example.com/commands/lock');
   expect(snippet).toContain('Response: 504 Gateway Timeout (1300ms)');
   expect(snippet).toContain('"vin": "VIN001"');
   expect(snippet).toContain('"commandId": "cmd-keep-456"');
+});
+
+const accountDisplayLabel = fn('accountDisplayLabel', 'formatUrlParts');
+
+test('filterSessions matches account, multi-vehicle items, tags, and filters by account key', () => {
+  const filter = fn('filterSessions', 'renderDeviceCards', {
+    accountDisplayLabel,
+    deviceLabel: session => session.device,
+  });
+  const sessions = [
+    {
+      sessionId: '1111-aaaa',
+      device: 'iPhone',
+      connectionState: 'active',
+      lastSeenAt: '2026-12-11T10:00:00.000Z',
+      meta: {
+        account: { id: 'acc-1', label: '138****0001' },
+        items: [
+          { id: 'MELON001', label: '灰石 250', detail: '车主', active: true },
+          { id: 'MELON002', label: '黑旗 500', detail: '共享' },
+        ],
+        tags: { env: 'dev' },
+      },
+    },
+    {
+      sessionId: '2222-bbbb',
+      device: 'iPhone',
+      connectionState: 'stale',
+      lastSeenAt: '2026-12-11T09:00:00.000Z',
+      meta: {
+        account: { id: 'acc-2', label: '车队二 · 139****0002' },
+        items: [{ id: 'MELON003', label: '拿破仑 450', active: true }],
+      },
+    },
+    {
+      sessionId: '3333-cccc',
+      device: 'iPhone',
+      connectionState: 'stale',
+      lastSeenAt: '2026-12-11T08:00:00.000Z',
+      meta: null,
+    },
+  ];
+
+  // Search by second vehicle VIN under account 1
+  expect(filter(sessions, 'MELON002', false).map(s => s.sessionId)).toEqual(['1111-aaaa']);
+  // Search by account label
+  expect(filter(sessions, '车队二', false).map(s => s.sessionId)).toEqual(['2222-bbbb']);
+  expect(filter(sessions, '139****0002', false)).toEqual([]);
+  // Search by vehicle model / detail
+  expect(filter(sessions, '拿破仑', false).map(s => s.sessionId)).toEqual(['2222-bbbb']);
+  expect(filter(sessions, 'dev', false).map(s => s.sessionId)).toEqual(['1111-aaaa']);
+  // Filter by specific account key
+  expect(filter(sessions, '', false, false, 'acc-1').map(s => s.sessionId)).toEqual(['1111-aaaa']);
+  // Filter by unassigned sessions
+  expect(filter(sessions, '', false, false, '__unassigned__').map(s => s.sessionId)).toEqual(['3333-cccc']);
+});
+
+test('renderDetailSessionMetaHtml formats account and multi-vehicle active pill with tooltip', () => {
+  const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+  const renderMeta = fn('renderDetailSessionMetaHtml', 'updateDetailSessionMeta', {
+    accountDisplayLabel,
+    esc,
+    t: (_key, args) => `另有 ${args.count} 项未显示`,
+  });
+  const htmlOut = renderMeta({
+    meta: {
+      account: { id: 'acc-1', label: '138****0001' },
+      items: [
+        { id: 'MELON001', label: '灰石 250' },
+        { id: 'MELON002', label: '黑旗 500', active: true },
+      ],
+      omittedItems: 8,
+    },
+  });
+  expect(htmlOut).toContain('acc-1');
+  expect(htmlOut).not.toContain('138****0001');
+  expect(htmlOut).toContain('MELON002 · 黑旗 500 (+1)');
+  expect(htmlOut).toContain('is-active');
+  expect(htmlOut).toContain('另有 8 项未显示');
+  expect(renderMeta({ meta: null })).toBe('');
+});
+
+test('keeps an account filter when that account leaves the loaded session page', () => {
+  const state = {
+    sessions: [{ sessionId: 'session-B', meta: { account: { id: 'B', label: '账号 B' } } }],
+    sessionFilter: { search: '', notedOnly: false, onlineOnly: false, account: 'A', accountLabel: '账号 A' },
+  };
+  const accountSelect = { hidden: true, innerHTML: '', value: '', classList: { toggle: jest.fn() } };
+  const mount = { innerHTML: '' };
+  const clear = { addEventListener: jest.fn() };
+  const nodes = { '#accountFilter': accountSelect, '#deviceGridMount': mount, '#clearSessionFiltersBtn': clear };
+  const context = {
+    state, $: selector => nodes[selector] || null,
+    accountDisplayLabel,
+    deviceLabel: () => '', esc: String,
+    t: key => key,
+  };
+  const render = vm.runInNewContext(
+    html.slice(html.indexOf('function filterSessions('), html.indexOf('function windowEvents(')) + '\nrenderDeviceCards',
+    context,
+  );
+  render();
+  expect(state.sessionFilter.account).toBe('A');
+  expect(accountSelect.value).toBe('A');
+  expect(accountSelect.hidden).toBe(false);
+  expect(accountSelect.innerHTML).toContain('账号 A');
+  expect(mount.innerHTML).toContain('web.accountOutsidePage');
 });

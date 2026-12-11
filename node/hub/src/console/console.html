@@ -134,6 +134,30 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
 #channelExportDay { color-scheme:dark; }
 #deviceSearch { flex:1; width:auto; min-width:160px; }
 [data-filter-id] { padding:1px 4px; margin-inline-end:8px; }
+.account-filter-select{width:auto;min-width:140px;max-width:240px;background:var(--surface2);color:var(--text2);border-color:var(--border2);cursor:pointer}
+.account-filter-select[hidden]{display:none}
+.account-filter-select.on{background:var(--cyan-dim);color:var(--cyan);border-color:var(--cyan-mid)}
+.account-groups{display:flex;flex-direction:column;gap:16px}
+.account-group{display:flex;flex-direction:column;gap:8px}
+.account-group-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 12px;background:var(--bg2);border:1px solid var(--border);border-left:3px solid var(--cyan);border-radius:var(--radius)}
+.account-group.is-unassigned .account-group-head{border-left-color:var(--border2)}
+.account-group-icon{display:inline-flex;align-items:center;color:var(--cyan)}
+.account-group.is-unassigned .account-group-icon{color:var(--text3)}
+.account-group-title{font-size:13px;font-weight:600;color:var(--text)}
+.account-group.is-unassigned .account-group-title{color:var(--text2)}
+.account-group-id{font:11px var(--font-mono);color:var(--text3)}
+.account-group-meta{margin-left:auto;display:inline-flex;align-items:center;gap:6px;font:11px var(--font-mono);color:var(--text3)}
+.device-meta-items{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:5px}
+.meta-item,.meta-tag{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:4px;font:11px/1.4 var(--font-mono);border:1px solid var(--border);background:var(--bg2);color:var(--text2);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.meta-item.is-active{border-color:var(--cyan-mid);background:var(--cyan-dim);color:var(--cyan);font-weight:600}
+.meta-item-dot{width:6px;height:6px;border-radius:50%;background:var(--cyan);flex:0 0 auto}
+.meta-item-sub{color:var(--text3);font-weight:400}
+.meta-item.is-active .meta-item-sub{color:var(--text2)}
+.meta-tag{color:var(--text3);font-size:10.5px}
+.detail-session-meta{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;vertical-align:middle;margin-left:8px}
+.detail-session-meta:empty{display:none}
+.detail-meta-pill{display:inline-flex;align-items:center;gap:4px;padding:1px 7px;border-radius:4px;font:11px/1.4 var(--font-mono);border:1px solid var(--border2);background:var(--surface2);color:var(--text2)}
+.detail-meta-pill.is-active{border-color:var(--cyan-mid);background:var(--cyan-dim);color:var(--cyan)}
 </style>
 </head>
 <body>
@@ -292,7 +316,8 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
   function typeLabel(type) { const channel = channelDescriptors().find(item => item.id === type); if (channel) return channel.title; const entry = windowEvents(type).find(event => typeof event.data?.channelTitle === 'string'); if (entry) return entry.data.channelTitle; const key = type ? 'web.type.' + type : ''; return type && (DICTIONARIES[LOCALE]?.[key] || DICTIONARIES.en?.[key]) ? t(key) : (type ? type.charAt(0).toUpperCase() + type.slice(1) : t('web.unknown')); }
   function typeClass(type) { return String(type || 'unknown').replace(/[^a-z0-9_-]/gi, '_').toLowerCase(); }
   function deviceLabel(session) { const device = session.device || {}; const parts = []; if (device.platform) parts.push(device.platform === 'ios' ? 'iOS' : device.platform === 'android' ? 'Android' : device.platform); const model = [device.manufacturer, device.model].filter(Boolean).join(' '); if (model) parts.push(model); if (session.sourceIp) parts.push(session.sourceIp); if (device.osVersion) parts.push('OS ' + device.osVersion); if (device.appVersion) parts.push('v' + device.appVersion + (device.buildNumber ? ' (' + device.buildNumber + ')' : '')); return parts.join(' · ') || t('web.unknownDevice'); }
-  function shortSessionId(sessionId) { const id = String(sessionId || '').trim(); return id ? '#' + id.slice(-4) : ''; }
+  function sessionIdLabel(sessionId) { const id = String(sessionId || '').trim(); return id ? '#' + id : ''; }
+  function accountDisplayLabel(account) { const id = String(account?.id || '').trim(); const label = String(account?.label || '').trim(); const parts = label.split(' · ').map(part => part.trim()).filter(part => part && !/^\d{3}\*{4}\d{4}$/.test(part.replace(/\s+/g, ''))); return parts.join(' · ') || id; }
   function formatUrlParts(url) { try { const parsed = new URL(url); return { host: parsed.host, path: parsed.pathname + parsed.search }; } catch { return { host: '', path: url || '—' }; } }
   function quoteCurl(value) { return String(value).replace(/'/g, "'\\''"); }
   function buildCurl(request) { let command = "curl -X " + (request.method || 'GET') + " '" + quoteCurl(request.url || '') + "'"; if (request.headers) Object.entries(request.headers).forEach(([key, value]) => { command += " \\\n  -H '" + quoteCurl(key) + ': ' + quoteCurl(value) + "'"; }); if (request.body != null && request.body !== '') { command += " \\\n  -d '" + quoteCurl(typeof request.body === 'string' ? request.body : stringify(request.body)) + "'"; } return command; }
@@ -467,11 +492,12 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
     if (!state.appId) { app.innerHTML = '<div class="empty"><div class="empty-icon">_</div><p>' + esc(t('web.noApps')) + '</p></div>'; scheduleListPolling(); return; }
     if (!state.sessions.length) { app.innerHTML = '<div class="empty"><div class="empty-icon">_</div><p>' + esc(t('web.noDeviceLogs')) + '</p><p style="margin-top:12px;font-size:13px">' + esc(t('web.openAppHint')) + '</p></div>'; scheduleListPolling(); return; }
     if (!$('#deviceGridMount')) {
-      const filter = state.sessionFilter || (state.sessionFilter = { search: '', notedOnly: false, onlineOnly: false });
+      const filter = state.sessionFilter || (state.sessionFilter = { search: '', notedOnly: false, onlineOnly: false, account: '' });
       const searchLabel = esc(t('web.deviceSearch'));
       const searchIcon = '<span class="search-icon" aria-hidden="true"><svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="7" cy="7" r="4.6"/><path d="M10.6 10.6L14 14"/></svg></span>';
       app.innerHTML = '<div class="section-title">' + esc(t('web.devices')) + ' <span id="deviceCountLabel" style="color:var(--text3);font-weight:400"></span></div>'
         + '<div class="session-toolbar"><div class="search-wrap">' + searchIcon + '<input class="search-input" id="deviceSearch" type="text" value="' + esc(filter.search) + '" aria-label="' + searchLabel + '" placeholder="' + searchLabel + '" autocomplete="off"><button type="button" class="search-clear" id="clearDeviceSearchBtn" aria-label="' + esc(t('common.clear')) + '"' + (filter.search ? '' : ' hidden') + '>×</button></div>'
+        + '<select class="account-filter-select" id="accountFilter" hidden aria-label="' + esc(t('web.allAccounts')) + '"></select>'
         + '<button type="button" class="btn channel-toggle' + (filter.notedOnly ? ' on' : '') + '" id="sessionNotedOnly" aria-pressed="' + filter.notedOnly + '">' + esc(t('web.notedOnly')) + '</button>'
         + '<button type="button" class="btn channel-toggle' + (filter.onlineOnly ? ' on' : '') + '" id="deviceOnlineOnly" aria-pressed="' + filter.onlineOnly + '">' + esc(t('web.onlineOnly')) + '</button>'
         + '</div><div id="deviceGridMount"></div>';
@@ -483,6 +509,11 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
         state.sessionFilter.search = '';
         const input = $('#deviceSearch');
         if (input) { input.value = ''; input.focus(); }
+        renderDeviceCards();
+      });
+      $('#accountFilter').addEventListener('change', event => {
+        state.sessionFilter.account = event.target.value;
+        state.sessionFilter.accountLabel = event.target.selectedOptions[0]?.textContent || '';
         renderDeviceCards();
       });
       $('#sessionNotedOnly').addEventListener('click', () => {
@@ -498,15 +529,37 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
     scheduleListPolling();
   }
 
-  function filterSessions(sessions, search, onlineOnly, notedOnly = false) {
+  function filterSessions(sessions, search, onlineOnly, notedOnly = false, accountKey = '') {
     const term = String(search || '').trim().toLowerCase();
+    const wantedAccount = String(accountKey || '');
     return (sessions || []).filter(session => {
       if (onlineOnly && session.connectionState !== 'active') return false;
       if (notedOnly && !String(session.note || '').trim()) return false;
+      const acct = session.meta?.account;
+      const acctKey = acct && (acct.id || acct.label) ? String(acct.id || acct.label) : '__unassigned__';
+      if (wantedAccount && acctKey !== wantedAccount) return false;
       if (!term) return true;
       const sid = String(session.sessionId || '').trim();
       const shortId = sid ? '#' + sid.slice(-4) : '';
-      return [session.note, deviceLabel(session), session.sourceIp, sid, shortId]
+      const metaValues = [];
+      if (acct) {
+        if (acct.id) metaValues.push(acct.id);
+        const accountLabel = accountDisplayLabel(acct);
+        if (accountLabel) metaValues.push(accountLabel);
+      }
+      if (Array.isArray(session.meta?.items)) {
+        for (const item of session.meta.items) {
+          if (item?.id) metaValues.push(item.id);
+          if (item?.label) metaValues.push(item.label);
+          if (item?.detail) metaValues.push(item.detail);
+        }
+      }
+      if (session.meta?.tags && typeof session.meta.tags === 'object') {
+        for (const [key, val] of Object.entries(session.meta.tags)) {
+          metaValues.push(key, val);
+        }
+      }
+      return [session.note, deviceLabel(session), session.sourceIp, sid, shortId, ...metaValues]
         .some(value => value && String(value).toLowerCase().includes(term));
     }).sort((a, b) => {
       if (a.connectionState === 'active' && b.connectionState !== 'active') return -1;
@@ -516,10 +569,41 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
   }
 
   function renderDeviceCards() {
-    const filter = state.sessionFilter || { search: '', notedOnly: false, onlineOnly: false };
+    const filter = state.sessionFilter || (state.sessionFilter = { search: '', notedOnly: false, onlineOnly: false, account: '' });
+    if (filter.account === undefined) filter.account = '';
     const total = state.sessions.length;
-    const sessions = filterSessions(state.sessions, filter.search, filter.onlineOnly, filter.notedOnly);
-    const filtering = Boolean(filter.search.trim() || filter.notedOnly || filter.onlineOnly);
+    const accountChoices = new Map();
+    let hasUnassigned = false;
+    for (const session of state.sessions) {
+      const acct = session.meta?.account;
+      if (acct && (acct.id || acct.label)) {
+        const key = String(acct.id || acct.label);
+        if (!accountChoices.has(key)) {
+          accountChoices.set(key, accountDisplayLabel(acct));
+        }
+      } else {
+        hasUnassigned = true;
+      }
+    }
+    const accountOutsidePage = Boolean(filter.account && (filter.account === '__unassigned__'
+      ? !hasUnassigned : !accountChoices.has(filter.account)));
+    if (accountOutsidePage && filter.account !== '__unassigned__') {
+      accountChoices.set(filter.account, accountDisplayLabel({ id: filter.account, label: filter.accountLabel }) || filter.account);
+    }
+    const hasAccounts = accountChoices.size > 0 || Boolean(filter.account);
+    const accountSelect = $('#accountFilter');
+    if (accountSelect) {
+      accountSelect.hidden = !hasAccounts;
+      if (hasAccounts) {
+        const options = [['', t('web.allAccounts')], ...[...accountChoices.entries()], ...((hasUnassigned || filter.account === '__unassigned__') ? [['__unassigned__', t('web.unassignedAccount')]] : [])];
+        const nextHtml = options.map(([val, label]) => '<option value="' + esc(val) + '"' + (filter.account === val ? ' selected' : '') + '>' + esc(label) + '</option>').join('');
+        if (accountSelect.innerHTML !== nextHtml) accountSelect.innerHTML = nextHtml;
+        accountSelect.value = filter.account;
+        accountSelect.classList.toggle('on', Boolean(filter.account));
+      }
+    }
+    const sessions = filterSessions(state.sessions, filter.search, filter.onlineOnly, filter.notedOnly, filter.account);
+    const filtering = Boolean(filter.search.trim() || filter.notedOnly || filter.onlineOnly || filter.account);
     const countLabel = $('#deviceCountLabel');
     if (countLabel) countLabel.textContent = filtering ? '(' + sessions.length + ' / ' + total + ')' : '(' + total + ')';
     const notedBtn = $('#sessionNotedOnly');
@@ -531,9 +615,9 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
     const mount = $('#deviceGridMount');
     if (!mount) return;
     if (!sessions.length) {
-      mount.innerHTML = '<div class="empty" style="padding:48px 20px"><p>' + esc(t('web.noMatchingDevices')) + '</p><button type="button" class="btn" id="clearSessionFiltersBtn" style="margin-top:12px">' + esc(t('web.clearFilters')) + '</button></div>';
+      mount.innerHTML = '<div class="empty" style="padding:48px 20px"><p>' + esc(t(accountOutsidePage ? 'web.accountOutsidePage' : 'web.noMatchingDevices')) + '</p><button type="button" class="btn" id="clearSessionFiltersBtn" style="margin-top:12px">' + esc(t('web.clearFilters')) + '</button></div>';
       $('#clearSessionFiltersBtn')?.addEventListener('click', () => {
-        state.sessionFilter = { search: '', notedOnly: false, onlineOnly: false };
+        state.sessionFilter = { search: '', notedOnly: false, onlineOnly: false, account: '' };
         const input = $('#deviceSearch');
         if (input) input.value = '';
         renderDeviceCards();
@@ -541,19 +625,86 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
       return;
     }
     const term = filter.search.trim();
-    let html = '<div class="device-grid">';
-    sessions.forEach(session => {
+    const renderCard = session => {
       const status = sessionStatus(session);
       const age = formatAge(session.lastSeenAt);
       const count = Number(session.ackThrough) || 0;
-      const sid = shortSessionId(session.sessionId);
+      const sid = sessionIdLabel(session.sessionId);
       const sidHtml = sid ? '<span class="device-sid" title="' + esc(session.sessionId) + '">' + highlightSearch(sid, term) + '</span>' : '';
       const meta = [sidHtml, esc(age || formatTime(session.lastSeenAt)), esc(t(count === 1 ? 'web.logCountSingular' : 'web.logCountPlural', { count }))].filter(Boolean).join(' · ');
       const noteHtml = session.note ? '<div class="device-note">' + highlightSearch(session.note, term) + '</div>' : '';
+      const items = Array.isArray(session.meta?.items) ? session.meta.items : [];
+      const omittedItems = session.meta?.omittedItems || 0;
+      const tags = session.meta?.tags && typeof session.meta.tags === 'object' ? Object.entries(session.meta.tags) : [];
+      let chipsHtml = '';
+      if (items.length || tags.length || omittedItems) {
+        const sortedItems = [...items].sort((a, b) => (b.active ? 1 : 0) - (a.active ? 1 : 0));
+        chipsHtml = '<div class="device-meta-items">'
+          + sortedItems.map(item => {
+            const parts = [highlightSearch(item.id, term)];
+            if (item.label) parts.push('<span class="meta-item-sub">' + highlightSearch(item.label, term) + '</span>');
+            if (item.detail) parts.push('<span class="meta-item-sub">· ' + highlightSearch(item.detail, term) + '</span>');
+            const tip = [item.active ? t('web.activeItem') : '', item.id, item.label, item.detail].filter(Boolean).join(' · ');
+            return '<span class="meta-item' + (item.active ? ' is-active' : '') + '" title="' + esc(tip) + '">'
+              + (item.active ? '<span class="meta-item-dot" aria-hidden="true"></span>' : '')
+              + parts.join(' ') + '</span>';
+          }).join('')
+          + (omittedItems ? '<span class="meta-tag">' + esc(t('web.itemsOmitted', { count: omittedItems })) + '</span>' : '')
+          + tags.map(([k, v]) => '<span class="meta-tag">' + highlightSearch(k + ': ' + v, term) + '</span>').join('')
+          + '</div>';
+      }
       const noteBtn = '<button type="button" class="note-edit-btn" data-edit-note="' + esc(session.sessionId) + '" title="' + esc(t(session.note ? 'web.editNote' : 'web.addNote')) + '">✎ ' + esc(t(session.note ? 'web.editNote' : 'web.addNote')) + '</button>';
-      html += '<div class="device-card' + (session.note ? ' has-note' : '') + '" role="button" tabindex="0" data-session-id="' + esc(session.sessionId) + '"><div>' + noteHtml + '<div class="device-title">' + highlightSearch(deviceLabel(session), term) + '</div><div class="device-subtitle">' + meta + '</div></div><div>' + noteBtn + '</div><div class="device-tags"><span class="tag tag-' + status.cls + '">' + esc(status.label) + '</span></div><div class="device-arrow">›</div></div>';
-    });
-    mount.innerHTML = html + '</div>';
+      return '<div class="device-card' + (session.note ? ' has-note' : '') + '" role="button" tabindex="0" data-session-id="' + esc(session.sessionId) + '"><div>' + noteHtml + '<div class="device-title">' + highlightSearch(deviceLabel(session), term) + '</div>' + chipsHtml + '<div class="device-subtitle">' + meta + '</div></div><div>' + noteBtn + '</div><div class="device-tags"><span class="tag tag-' + status.cls + '">' + esc(status.label) + '</span></div><div class="device-arrow">›</div></div>';
+    };
+    const showGrouped = sessions.some(session => session.meta?.account && (session.meta.account.id || session.meta.account.label));
+    if (showGrouped) {
+      const groups = new Map();
+      for (const session of sessions) {
+        const acct = session.meta?.account;
+        const identified = Boolean(acct && (acct.id || acct.label));
+        const key = identified ? String(acct.id || acct.label) : '__unassigned__';
+        let group = groups.get(key);
+        if (!group) {
+          const label = identified ? accountDisplayLabel(acct) : t('web.unassignedAccount');
+          group = {
+            key,
+            identified,
+            label,
+            id: identified && acct.id && label && acct.id !== label ? String(acct.id) : '',
+            sessions: [],
+            onlineCount: 0,
+            latestSeen: 0,
+          };
+          groups.set(key, group);
+        }
+        group.sessions.push(session);
+        if (session.connectionState === 'active') group.onlineCount++;
+        const seen = Date.parse(session.lastSeenAt || 0) || 0;
+        if (seen > group.latestSeen) group.latestSeen = seen;
+      }
+      const ordered = [...groups.values()].sort((a, b) => {
+        if (a.onlineCount > 0 && b.onlineCount === 0) return -1;
+        if (b.onlineCount > 0 && a.onlineCount === 0) return 1;
+        if (a.identified !== b.identified) return a.identified ? -1 : 1;
+        return b.latestSeen - a.latestSeen;
+      });
+      const userIcon = '<span class="account-group-icon" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="5.2" r="2.7"/><path d="M3 13.4c.7-2.4 2.5-3.6 5-3.6s4.3 1.2 5 3.6"/></svg></span>';
+      let html = '<div class="account-groups">';
+      for (const group of ordered) {
+        const countText = t(group.sessions.length === 1 ? 'web.accountSessionSingular' : 'web.accountSessionPlural', { count: group.sessions.length });
+        const onlineBadge = group.onlineCount ? '<span class="tag tag-live">' + esc(t('web.accountOnlineCount', { count: group.onlineCount })) + '</span>' : '';
+        const idHtml = group.id ? '<span class="account-group-id">' + highlightSearch(group.id, term) + '</span>' : '';
+        html += '<section class="account-group' + (group.identified ? '' : ' is-unassigned') + '" data-account-group="' + esc(group.key) + '">'
+          + '<div class="account-group-head">' + userIcon
+          + '<span class="account-group-title">' + (group.identified ? highlightSearch(group.label, term) : esc(group.label)) + '</span>'
+          + idHtml
+          + '<span class="account-group-meta">' + onlineBadge + '<span>' + esc(countText) + '</span></span>'
+          + '</div><div class="device-grid">' + group.sessions.map(renderCard).join('') + '</div></section>';
+      }
+      mount.innerHTML = html + '</div>';
+    } else {
+      mount.innerHTML = '<div class="device-grid">' + sessions.map(renderCard).join('') + '</div>';
+    }
     mount.querySelectorAll('[data-session-id]').forEach(card => {
       card.addEventListener('click', event => {
         if (event.target.closest('[data-edit-note]')) return;
@@ -1509,7 +1660,8 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
       : counts;
     const types = orderedTypes(typeCounts);
     const status = sessionStatus(session);
-    const sid = shortSessionId(session.sessionId);
+    const sid = sessionIdLabel(session.sessionId);
+    const sessionMetaHtml = typeof renderDetailSessionMetaHtml === 'function' ? renderDetailSessionMetaHtml(session) : '';
     const barMeta = [
       esc(deviceLabel(session)),
       sid ? '<span class="device-sid" title="' + esc(session.sessionId) + '">' + esc(sid) + '</span>' : '',
@@ -1526,7 +1678,7 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
       const failed = failedCounts[type] || 0;
       return '<span class="tab-err"' + (failed ? '' : ' hidden') + '>' + (failed ? '· ' + failed : '') + '</span>';
     };
-    let html = '<div class="detail-chrome"><div class="detail-bar"><button type="button" class="back-link" id="backButton">← ' + esc(t('web.backDevices')) + '</button><div class="detail-bar-meta">' + barMeta + '</div>' + linkButton + noteButton + '<span class="tag tag-' + status.cls + '">' + esc(status.label) + '</span></div>' + newerBanner;
+    let html = '<div class="detail-chrome"><div class="detail-bar"><button type="button" class="back-link" id="backButton">← ' + esc(t('web.backDevices')) + '</button><div class="detail-bar-meta">' + barMeta + '<span class="detail-session-meta" id="detailSessionMeta">' + sessionMetaHtml + '</span></div>' + linkButton + noteButton + '<span class="tag tag-' + status.cls + '">' + esc(status.label) + '</span></div>' + newerBanner;
     html += '<nav class="tabs"><button class="tab ' + (!state.selectedType ? 'active' : '') + '" data-type="">' + esc(t('common.all')) + '<span class="count">' + total + '</span>' + errSpan('') + '</button>';
     types.forEach(type => { html += '<button class="tab ' + (state.selectedType === type ? 'active' : '') + '" data-type="' + esc(type) + '">' + esc(typeLabel(type)) + '<span class="count">' + (counts[type] || 0) + '</span>' + errSpan(type) + '</button>'; });
     const currentPreset = state.timeWindowPreset || (state.history ? (state.history.preset || 'custom') : '');
@@ -2339,7 +2491,7 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
       if (state.appId !== appId || state.sessionId) return;
       const nextSessions = result.sessions || [];
       const sessionKey = value => JSON.stringify([value.appId, value.deviceId, value.device, value.ackThrough,
-        value.connectionState, value.syncState, value.sourceIp, value.truncated, value.note]);
+        value.connectionState, value.syncState, value.sourceIp, value.truncated, value.note, value.meta]);
       const previousSessions = new Map(state.sessions.map(value => [value.sessionId, sessionKey(value)]));
       const changed = !state.sessionsLoaded || previousSessions.size !== nextSessions.length
         || nextSessions.some(value => previousSessions.get(value.sessionId) !== sessionKey(value));
@@ -2363,7 +2515,7 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
     }
   }
 
-  $('#appSelect').addEventListener('change', event => { closeStream(); stopSessionWatch(); cancelLogRequest(); state.appId = event.target.value; state.sessionId = null; state.sessionFilter = { search: '', notedOnly: false, onlineOnly: false }; app.replaceChildren(); writeHash(state.appId, ''); loadSessions(false); });
+  $('#appSelect').addEventListener('change', event => { closeStream(); stopSessionWatch(); cancelLogRequest(); state.appId = event.target.value; state.sessionId = null; state.sessionFilter = { search: '', notedOnly: false, onlineOnly: false, account: '' }; app.replaceChildren(); writeHash(state.appId, ''); loadSessions(false); });
   $('#refreshBtn').addEventListener('click', () => { if (state.sessionId) openSession(state.sessionId); else loadApps(false); });
   window.addEventListener('hashchange', () => {
     const hash = readHash();
@@ -2452,6 +2604,7 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
           if (current) {
             state.session = current;
             updateDetailNoteButton();
+            updateDetailSessionMeta();
           }
           const newer = findNewerDeviceSession(current, nextSessions);
           state.newerSession = newer && newer.sessionId !== state.dismissedNewerSessionId ? newer : null;
@@ -2581,6 +2734,30 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
     updateExpandHitsButton(hits);
   }
 
+  function renderDetailSessionMetaHtml(session) {
+    const meta = session?.meta;
+    if (!meta) return '';
+    const pills = [];
+    if (meta.account && (meta.account.label || meta.account.id)) {
+      const label = accountDisplayLabel(meta.account);
+      const tip = [label, meta.account.id].filter(Boolean).filter((value, index, values) => values.indexOf(value) === index).join(' · ');
+      pills.push('<span class="detail-meta-pill" title="' + esc(tip) + '">' + esc(label) + '</span>');
+    }
+    if (Array.isArray(meta.items) && meta.items.length) {
+      const active = meta.items.find(item => item.active) || meta.items[0];
+      const extra = meta.items.length > 1 ? ' (+' + (meta.items.length - 1) + ')' : '';
+      const tip = meta.items.map(item => (item.active ? '● ' : '') + [item.id, item.label, item.detail].filter(Boolean).join(' · ')).join('\n');
+      const text = [active.id, active.label].filter(Boolean).join(' · ') + extra;
+      pills.push('<span class="detail-meta-pill' + (active.active ? ' is-active' : '') + '" title="' + esc(tip) + '">' + esc(text) + '</span>');
+    }
+    if (meta.omittedItems) pills.push('<span class="detail-meta-pill">' + esc(t('web.itemsOmitted', { count: meta.omittedItems })) + '</span>');
+    return pills.join('');
+  }
+  function updateDetailSessionMeta() {
+    const el = $('#detailSessionMeta');
+    if (!el || !state.session) return;
+    el.innerHTML = renderDetailSessionMetaHtml(state.session);
+  }
   function updateDetailNoteButton() {
     const button = $('#detailNoteBtn');
     if (!button || !state.session) return;
@@ -2602,7 +2779,7 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
     if (!session || !dialog) return;
     editingNoteSession = session;
     $('#noteDialogTitle').textContent = t('web.sessionNote');
-    const sid = shortSessionId(session.sessionId);
+    const sid = sessionIdLabel(session.sessionId);
     $('#noteDialogSub').textContent = [deviceLabel(session), sid].filter(Boolean).join(' · ');
     const input = $('#noteInput');
     input.value = session.note || '';
@@ -3111,7 +3288,7 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
   function buildDiagnosticSnippet(event) {
     if (!event) return '';
     const session = state.session || {};
-    const sid = shortSessionId(session.sessionId);
+    const sid = sessionIdLabel(session.sessionId);
     const data = isRecord(event.data) ? event.data : { value: event.data };
     const vehicle = event.type === 'channel.vehicle';
     const typeText = typeLabel(event.type);
