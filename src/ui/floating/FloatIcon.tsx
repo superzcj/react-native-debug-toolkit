@@ -1,6 +1,6 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { memo, useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Animated, PanResponder, SafeAreaView, StyleSheet, Text, View, useWindowDimensions,
+  Animated, Easing, PanResponder, SafeAreaView, StyleSheet, Text, View, useWindowDimensions,
 } from 'react-native';
 import type { DebugQuickAction } from '../../types/config';
 import { t } from '../../i18n';
@@ -35,6 +35,77 @@ type GestureState = {
   latestDelta: GestureDelta;
   pendingAction?: 'snap';
 };
+
+interface LiveUploadBadgeProps {
+  animate: boolean;
+}
+
+const LiveUploadBadge = memo(function LiveUploadBadge({ animate }: LiveUploadBadgeProps) {
+  const phase = useRef(new Animated.Value(0)).current;
+  const animatedStyles = useRef<{
+    upper: { opacity: Animated.AnimatedInterpolation<number>; transform: Array<{ translateY: Animated.AnimatedInterpolation<number> } | { rotate: string }> };
+    lower: { opacity: Animated.AnimatedInterpolation<number>; transform: Array<{ translateY: Animated.AnimatedInterpolation<number> } | { rotate: string }> };
+  } | null>(null);
+
+  if (!animatedStyles.current) {
+    animatedStyles.current = {
+      lower: {
+        opacity: phase.interpolate({ inputRange: [0, 0.35, 0.7, 1], outputRange: [0.42, 1, 0.42, 0.42] }),
+        transform: [
+          { translateY: phase.interpolate({ inputRange: [0, 0.35, 0.7, 1], outputRange: [0.8, -1.2, 0.8, 0.8] }) },
+          { rotate: '45deg' },
+        ],
+      },
+      upper: {
+        opacity: phase.interpolate({ inputRange: [0, 0.2, 0.55, 0.9, 1], outputRange: [0.42, 0.42, 1, 0.42, 0.42] }),
+        transform: [
+          { translateY: phase.interpolate({ inputRange: [0, 0.2, 0.55, 0.9, 1], outputRange: [0.8, 0.8, -1.2, 0.8, 0.8] }) },
+          { rotate: '45deg' },
+        ],
+      },
+    };
+  }
+
+  useEffect(() => {
+    if (!animate) {
+      phase.stopAnimation();
+      phase.setValue(0);
+      return;
+    }
+    phase.setValue(0);
+    const loop = Animated.loop(
+      Animated.timing(phase, {
+        toValue: 1,
+        duration: 1100,
+        easing: Easing.linear,
+        useNativeDriver: true,
+      }),
+    );
+    loop.start();
+    return () => {
+      loop.stop();
+      phase.stopAnimation();
+    };
+  }, [animate, phase]);
+
+  return (
+    <View pointerEvents="none" testID="debug-toolkit-live-badge" style={styles.liveBadge}>
+      <View style={styles.chevronStack}>
+        {animate ? (
+          <>
+            <Animated.View style={[styles.chevron, styles.chevronUpper, animatedStyles.current.upper]} />
+            <Animated.View style={[styles.chevron, styles.chevronLower, animatedStyles.current.lower]} />
+          </>
+        ) : (
+          <>
+            <View style={[styles.chevron, styles.chevronUpper, styles.chevronStatic]} />
+            <View style={[styles.chevron, styles.chevronLower, styles.chevronStatic]} />
+          </>
+        )}
+      </View>
+    </View>
+  );
+});
 
 export function FloatIcon({ visible, onPress, badge, streaming, quickActions = NO_ACTIONS }: FloatIconProps) {
   const window = useWindowDimensions();
@@ -288,9 +359,13 @@ export function FloatIcon({ visible, onPress, badge, streaming, quickActions = N
                 <View style={styles.glyphLines}><View style={styles.glyphLineLong} /><View style={styles.glyphLineShort} /></View>
               </View>
             )}
-            {!menuOpen && <View style={[styles.statusDot, streaming && styles.statusDotLive]} />}
           </View>
-          {badge && !menuOpen && <View style={[styles.badge, { backgroundColor: badge.color }]}><Text style={styles.badgeText} numberOfLines={1}>{badge.label}</Text></View>}
+          {streaming && !menuOpen && <LiveUploadBadge animate={visible && !reduceMotion} />}
+          {badge && !menuOpen && (
+            <View style={[styles.badge, streaming ? styles.badgeLeft : styles.badgeRight, { backgroundColor: badge.color }]}>
+              <Text style={styles.badgeText} numberOfLines={1}>{badge.label}</Text>
+            </View>
+          )}
         </Animated.View>
       </View>
     </SafeAreaView>
@@ -317,8 +392,22 @@ const styles = StyleSheet.create({
   glyphLines: { gap: 3 },
   glyphLineLong: { width: 10, height: 2, borderRadius: 1, backgroundColor: Colors.textSecondary },
   glyphLineShort: { width: 7, height: 2, borderRadius: 1, backgroundColor: Colors.textMuted },
-  statusDot: { position: 'absolute', right: 5, bottom: 5, width: 9, height: 9, borderRadius: 4.5, borderWidth: 1.5, borderColor: Colors.fabBackground, backgroundColor: Colors.textMuted },
-  statusDotLive: { backgroundColor: Colors.success },
-  badge: { position: 'absolute', top: -6, right: -8, minWidth: 22, maxWidth: 48, height: 18, borderRadius: Radius.Pill, paddingHorizontal: 6, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: Colors.background },
+  liveBadge: {
+    position: 'absolute', top: -4, right: -4, width: 20, height: 20, borderRadius: 10,
+    backgroundColor: Colors.success, borderWidth: 2, borderColor: Colors.background,
+    alignItems: 'center', justifyContent: 'center',
+    elevation: 4, shadowColor: Colors.success, shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.45, shadowRadius: 4,
+  },
+  chevronStack: { width: 10, height: 11, alignItems: 'center', justifyContent: 'center' },
+  chevron: {
+    position: 'absolute', width: 5.5, height: 5.5, borderTopWidth: 1.8, borderLeftWidth: 1.8,
+    borderColor: '#FFFFFF', borderTopLeftRadius: 1,
+  },
+  chevronUpper: { top: 2 },
+  chevronLower: { top: 6 },
+  chevronStatic: { transform: [{ rotate: '45deg' }] },
+  badge: { position: 'absolute', top: -6, minWidth: 22, maxWidth: 48, height: 18, borderRadius: Radius.Pill, paddingHorizontal: 6, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: Colors.background },
+  badgeRight: { right: -8 },
+  badgeLeft: { left: -8 },
   badgeText: { color: Colors.textInverse, fontSize: FontSize.XXS, fontWeight: FontWeight.bold, maxWidth: 38 },
 });

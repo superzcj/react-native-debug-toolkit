@@ -160,6 +160,7 @@
   "connect.uploading": "Uploading...",
   "connect.connecting": "Connecting...",
   "connect.connected": "Connected",
+  "connect.liveUploading": "Live uploading",
   "connect.retrying": "Retrying...",
   "connect.queueStatus": "{queued} queued · {dropped} dropped",
   "connect.restartSession": "Start a new session",

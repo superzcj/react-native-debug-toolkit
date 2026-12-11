@@ -160,6 +160,7 @@
   "connect.uploading": "上传中……",
   "connect.connecting": "连接中……",
   "connect.connected": "已连接",
+  "connect.liveUploading": "实时上传中",
   "connect.retrying": "重试中……",
   "connect.queueStatus": "待上传 {queued} 条 · 丢弃 {dropped} 条",
   "connect.restartSession": "重新开始会话",

@@ -232,6 +232,11 @@ export function DevConnectTabV4({ snapshot }: DebugFeatureRenderProps<DevConnect
   const live = client.isActive() && !client.isSyncPaused();
   const isErrorState = status.state === 'hub_unreachable' || status.state === 'storage_full' || status.state === 'protocol_mismatch';
   const isLoading = status.state === 'connecting' || syncing;
+  const statusText = live && status.state === 'connected'
+    ? t('connect.liveUploading')
+    : STATE_LABEL_KEYS[status.state]
+      ? t(STATE_LABEL_KEYS[status.state]!)
+      : t('connect.error');
   const recommendations = buildHubAddressRecommendations({
     subnetPrefix: snapshot.subnetPrefix,
     configuredEndpoint: snapshot.configuredEndpoint,
@@ -256,6 +261,12 @@ export function DevConnectTabV4({ snapshot }: DebugFeatureRenderProps<DevConnect
       showsVerticalScrollIndicator={false}
       contentContainerStyle={styles.container}
     >
+      <View style={[styles.statusBanner, live && status.state === 'connected' && styles.statusBannerLive]}>
+        <View style={[styles.statusDot, { backgroundColor: stateColor }]} />
+        <Text style={[styles.statusBannerText, live && status.state === 'connected' && styles.statusBannerTextLive]}>
+          {statusText}
+        </Text>
+      </View>
       <Text style={styles.label}>App: {snapshot.appId || '—'}</Text>
       <Text style={styles.label}>Session: {status.session?.sessionId || '—'}</Text>
       {snapshot.reason ? <Text style={styles.stateHint}>{snapshot.reason}</Text> : null}
@@ -416,6 +427,29 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.LG,
     paddingTop: Spacing.MD,
     paddingBottom: Spacing.XXL,
+  },
+  statusBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.SM,
+    paddingHorizontal: Spacing.MD,
+    paddingVertical: Spacing.SM,
+    borderRadius: Radius.MD,
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    marginBottom: Spacing.SM,
+  },
+  statusBannerLive: {
+    borderColor: Colors.success,
+  },
+  statusBannerText: {
+    fontSize: FontSize.SM,
+    fontWeight: FontWeight.semibold,
+    color: Colors.textSecondary,
+  },
+  statusBannerTextLive: {
+    color: Colors.success,
   },
   section: { marginBottom: Spacing.MD },
   label: {

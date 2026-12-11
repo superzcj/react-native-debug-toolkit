@@ -24,6 +24,7 @@ export function createDevConnectFeature(
   const client = dependencies.client;
   const activation = getHubActivation();
   const configuredEndpoint = config.endpoint ? normalizeHubEndpoint(config.endpoint) || config.endpoint : '';
+  const autoLive = config.autoLive === true;
   const listeners = new Set<DebugFeatureListener>();
   let context: FeatureContext | undefined;
   let lifecycle: AbortController | undefined;
@@ -110,30 +111,32 @@ export function createDevConnectFeature(
       ctx.setStatus({ phase: 'unavailable', issues: [{ path: 'connect.appId', message: state.reason }] }); notify(); return;
     }
     state.reason = undefined;
+    const manual = saved ? normalizeHubEndpoint(saved) : null;
     client.setDebugBuild(debugBuild);
     client.configure({ appId: state.appId, endpoint: configuredEndpoint || null });
-    if (debugBuild && !activation.enabled) { client.pauseSync(); }
+    if (debugBuild && !activation.enabled && !(autoLive && (manual || configuredEndpoint))) { client.pauseSync(); }
     if (!current()) { return; }
-    const manual = saved ? normalizeHubEndpoint(saved) : null;
     if (manual) { client.setRuntimeEndpoint(manual); }
     if (!current()) { return; }
     state.canonicalEndpoint = manual || configuredEndpoint;
+    const shouldAutoConnect = () => (debugBuild && activation.enabled)
+      || (autoLive && !!(client.getEffectiveEndpoint() || configuredEndpoint));
     releases.push(client.subscribeStatus(notify));
     releases.push(client.subscribeEndpoint(() => {
       cancelDiscovery(); retryAttempt = 0;
       state.canonicalEndpoint = client.getEffectiveEndpoint() || configuredEndpoint;
       notify();
-      if (debugBuild && activation.enabled && current()) { void discover(); }
+      if (shouldAutoConnect() && current()) { void discover(); }
     }));
-    if (debugBuild && activation.enabled) {
+    if ((debugBuild && activation.enabled) || autoLive) {
       const subscription = AppState.addEventListener('change', appState => {
         if (appState !== 'active') cancelDiscovery();
-        else if (current() && !client.isActive()) void discover();
+        else if (current() && !client.isActive() && shouldAutoConnect()) void discover();
       });
       releases.push(() => subscription.remove());
     }
     ctx.setStatus({ phase: 'ready', issues: [] }); notify();
-    if (debugBuild && activation.enabled && current()) { void discover(); }
+    if (shouldAutoConnect() && current()) { void discover(); }
   };
   return {
     name: 'connect', label: 'Connect', status: { phase: 'initializing', issues: [] }, renderContent: DevConnectTabV4,

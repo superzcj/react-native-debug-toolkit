@@ -83,7 +83,7 @@ export interface DebugToolkitConfig<
   state?: FeatureConfig<{ maxLogs?: number; adapters?: readonly StateAdapter[] }>;
   navigation?: FeatureConfig<{ maxLogs?: number; ref?: { current: DebugNavigationRef | null } }>;
   track?: FeatureConfig<{ maxLogs?: number }>;
-  connect?: FeatureConfig<{ appId?: string; endpoint?: string }>;
+  connect?: FeatureConfig<{ appId?: string; endpoint?: string; autoLive?: boolean }>;
   clipboard?: FeatureConfig<{}>;
   history?: FeatureConfig<{ maxSessions?: number }>;
   environment?: EnvironmentOptions;

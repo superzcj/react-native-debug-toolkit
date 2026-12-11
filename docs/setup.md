@@ -9,7 +9,7 @@ The [integration guide](integration.md) covers native installation, root registr
 | Build          | Behavior                                                                          |
 | -------------- | --------------------------------------------------------------------------------- |
 | Debug          | Panel enabled; Hub discovery is off until requested                              |
-| Release        | Disabled by default; if explicitly enabled, manual Upload Once or Start Live Logs |
+| Release        | Disabled by default; if explicitly enabled, manual Upload Once or Start Live Logs unless `connect.autoLive: true` is set with an endpoint |
 | enabled: false | No runtime collection/page; native dependencies remain                            |
 
 Address precedence: saved manual address > connect.endpoint > Debug discovery. Unreachable explicit addresses do not silently fall back. Missing native identity makes Connect unavailable; supply connect.appId. Neither is mandatory when native identity/discovery works.
@@ -86,7 +86,7 @@ hub start supports the same flag. DEBUG_TOOLKIT_HUB_LOCALE also works; the flag 
 ## No current logs?
 
 1. Check http://127.0.0.1:3800/ready on the computer and ensure the app can reach it.
-2. Check build mode/enabled, actual Connect identity and address. Release needs manual upload.
+2. Check build mode/enabled, actual Connect identity and address. Release needs manual upload unless `connect.autoLive: true` is configured.
 3. After ready, reproduce a new unique marker and real request; select the current App/Session.
 4. Empty business data is normal; unavailable capability and error states explain the cause.
 5. Check [capture limits](configuration.md). Old logs or Hub health alone cannot prove this run.

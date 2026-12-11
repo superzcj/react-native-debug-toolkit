@@ -41,7 +41,7 @@ export const FEATURE_FIELDS: Readonly<Record<BuiltinFeatureKey, readonly string[
   state: ['maxLogs', 'adapters'],
   navigation: ['maxLogs', 'ref'],
   track: ['maxLogs'],
-  connect: ['appId', 'endpoint'],
+  connect: ['appId', 'endpoint', 'autoLive'],
   clipboard: [],
   history: ['maxSessions'],
   environment: ['items', 'defaultId', 'onChange'],
@@ -101,6 +101,7 @@ function validField(key: BuiltinFeatureKey, field: string, value: unknown): bool
     case 'enabled':
     case 'isAuthenticated':
     case 'closeOnSuccess':
+    case 'autoLive':
       return typeof value === 'boolean';
     case 'maxLogs':
     case 'maxSessions':

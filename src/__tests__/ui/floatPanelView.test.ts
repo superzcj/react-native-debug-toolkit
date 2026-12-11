@@ -72,3 +72,84 @@ test('keeps the channel page active when a leading View Inspector action times o
   await Promise.resolve();
   expect(visiblePage(render(feature('viewInspector', 'error')))).toBe('debug-page-channel.vehicle');
 });
+
+function findByType(node: ReactNode, type: string): Record<string, unknown> | undefined {
+  if (!isValidElement<Record<string, unknown>>(node)) return undefined;
+  if (node.type === type) return node.props;
+  for (const child of Children.toArray(node.props.children as ReactNode)) {
+    const found = findByType(child, type);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+test('wires live Hub upload status to FloatIcon streaming dot, DebugPanel header, and closed-panel subscription', () => {
+  jest.mocked(useEffect).mockClear();
+  const state: unknown[] = [];
+  let nextState = 0;
+  jest.mocked(useState).mockImplementation((initial?: unknown) => {
+    const index = nextState++;
+    if (!(index in state)) {
+      state[index] = typeof initial === 'function' ? initial() : initial;
+    }
+    return [state[index], (value: unknown) => { state[index] = value; }];
+  });
+  jest.mocked(getPreference).mockResolvedValue(null);
+
+  const subscribe = jest.fn(() => jest.fn());
+  let paused = false;
+  let hubState = 'connected';
+  const connect: AnyDebugFeature = {
+    name: 'connect',
+    label: 'Connect',
+    status: { phase: 'ready', issues: [] },
+    setup: jest.fn(),
+    cleanup: jest.fn(),
+    subscribe,
+    getSnapshot: () => ({
+      canonicalEndpoint: 'http://192.0.2.55:3800',
+      client: {
+        isActive: () => true,
+        isSyncPaused: () => paused,
+        getStatus: () => ({ state: hubState }),
+      },
+    }),
+  };
+
+  nextState = 0;
+  const closed = FloatPanelView({
+    features: [connect],
+    panelOpen: false,
+    onOpenPanel: jest.fn(),
+    onClosePanel: jest.fn(),
+    onClearAll: jest.fn(),
+  });
+  expect(findByType(closed, 'FloatIcon')).toMatchObject({ streaming: true });
+  for (const [effect] of jest.mocked(useEffect).mock.calls) {
+    effect();
+  }
+  expect(subscribe).toHaveBeenCalledTimes(1);
+
+  nextState = 0;
+  const openedLive = FloatPanelView({
+    features: [connect],
+    panelOpen: true,
+    onOpenPanel: jest.fn(),
+    onClosePanel: jest.fn(),
+    onClearAll: jest.fn(),
+  });
+  expect(findByType(openedLive, 'DebugPanel')).toMatchObject({ syncLabel: 'Live uploading' });
+
+  paused = true;
+  hubState = 'paused';
+  nextState = 0;
+  const openedPaused = FloatPanelView({
+    features: [connect],
+    panelOpen: true,
+    onOpenPanel: jest.fn(),
+    onClosePanel: jest.fn(),
+    onClearAll: jest.fn(),
+  });
+  expect(findByType(openedPaused, 'FloatIcon')).toMatchObject({ streaming: false });
+  expect(findByType(openedPaused, 'DebugPanel')).toMatchObject({ syncLabel: 'Paused' });
+});
