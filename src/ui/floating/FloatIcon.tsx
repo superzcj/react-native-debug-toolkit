@@ -36,6 +36,68 @@ type GestureState = {
   pendingAction?: 'snap';
 };
 
+interface LiveUploadBadgeProps {
+  animate: boolean;
+}
+
+function LiveUploadBadge({ animate }: LiveUploadBadgeProps) {
+  const upper = useRef(new Animated.Value(0)).current;
+  const lower = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (!animate) {
+      upper.stopAnimation();
+      lower.stopAnimation();
+      upper.setValue(1);
+      lower.setValue(1);
+      return;
+    }
+    upper.setValue(0);
+    lower.setValue(0);
+    const createWave = (value: Animated.Value) => Animated.loop(
+      Animated.sequence([
+        Animated.timing(value, { toValue: 1, duration: 550, useNativeDriver: true }),
+        Animated.timing(value, { toValue: 0, duration: 550, useNativeDriver: true }),
+      ]),
+    );
+    const lowerLoop = createWave(lower);
+    const upperLoop = createWave(upper);
+    lowerLoop.start();
+    const delayTimer = setTimeout(() => { upperLoop.start(); }, 220);
+    return () => {
+      clearTimeout(delayTimer);
+      upperLoop.stop();
+      lowerLoop.stop();
+      upper.stopAnimation();
+      lower.stopAnimation();
+    };
+  }, [animate, upper, lower]);
+
+  const upperStyle = {
+    opacity: upper.interpolate({ inputRange: [0, 1], outputRange: [0.42, 1] }),
+    transform: [
+      { translateY: upper.interpolate({ inputRange: [0, 1], outputRange: [0.8, -1.2] }) },
+      { rotate: '45deg' },
+    ],
+  };
+  const lowerStyle = {
+    opacity: lower.interpolate({ inputRange: [0, 1], outputRange: [0.42, 1] }),
+    transform: [
+      { translateY: lower.interpolate({ inputRange: [0, 1], outputRange: [0.8, -1.2] }) },
+      { rotate: '45deg' },
+    ],
+  };
+
+  return (
+    <View pointerEvents="none" testID="debug-toolkit-live-badge" style={styles.liveBadge}>
+      <View style={styles.chevronStack}>
+        <Animated.View style={[styles.chevron, styles.chevronUpper, upperStyle]} />
+        <Animated.View style={[styles.chevron, styles.chevronLower, lowerStyle]} />
+      </View>
+    </View>
+  );
+}
+
 export function FloatIcon({ visible, onPress, badge, streaming, quickActions = NO_ACTIONS }: FloatIconProps) {
   const window = useWindowDimensions();
   const [measured, setMeasured] = useState({ width: window.width, height: window.height,
@@ -288,9 +350,13 @@ export function FloatIcon({ visible, onPress, badge, streaming, quickActions = N
                 <View style={styles.glyphLines}><View style={styles.glyphLineLong} /><View style={styles.glyphLineShort} /></View>
               </View>
             )}
-            {!menuOpen && <View style={[styles.statusDot, streaming && styles.statusDotLive]} />}
           </View>
-          {badge && !menuOpen && <View style={[styles.badge, { backgroundColor: badge.color }]}><Text style={styles.badgeText} numberOfLines={1}>{badge.label}</Text></View>}
+          {streaming && !menuOpen && <LiveUploadBadge animate={visible && !reduceMotion} />}
+          {badge && !menuOpen && (
+            <View style={[styles.badge, streaming ? styles.badgeLeft : styles.badgeRight, { backgroundColor: badge.color }]}>
+              <Text style={styles.badgeText} numberOfLines={1}>{badge.label}</Text>
+            </View>
+          )}
         </Animated.View>
       </View>
     </SafeAreaView>
@@ -317,8 +383,21 @@ const styles = StyleSheet.create({
   glyphLines: { gap: 3 },
   glyphLineLong: { width: 10, height: 2, borderRadius: 1, backgroundColor: Colors.textSecondary },
   glyphLineShort: { width: 7, height: 2, borderRadius: 1, backgroundColor: Colors.textMuted },
-  statusDot: { position: 'absolute', right: 5, bottom: 5, width: 9, height: 9, borderRadius: 4.5, borderWidth: 1.5, borderColor: Colors.fabBackground, backgroundColor: Colors.textMuted },
-  statusDotLive: { backgroundColor: Colors.success },
-  badge: { position: 'absolute', top: -6, right: -8, minWidth: 22, maxWidth: 48, height: 18, borderRadius: Radius.Pill, paddingHorizontal: 6, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: Colors.background },
+  liveBadge: {
+    position: 'absolute', top: -4, right: -4, width: 20, height: 20, borderRadius: 10,
+    backgroundColor: Colors.success, borderWidth: 2, borderColor: Colors.background,
+    alignItems: 'center', justifyContent: 'center',
+    elevation: 4, shadowColor: Colors.success, shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.45, shadowRadius: 4,
+  },
+  chevronStack: { width: 10, height: 11, alignItems: 'center', justifyContent: 'center' },
+  chevron: {
+    position: 'absolute', width: 5.5, height: 5.5, borderTopWidth: 1.8, borderLeftWidth: 1.8,
+    borderColor: '#FFFFFF', borderTopLeftRadius: 1,
+  },
+  chevronUpper: { top: 2 },
+  chevronLower: { top: 6 },
+  badge: { position: 'absolute', top: -6, minWidth: 22, maxWidth: 48, height: 18, borderRadius: Radius.Pill, paddingHorizontal: 6, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: Colors.background },
+  badgeRight: { right: -8 },
+  badgeLeft: { left: -8 },
   badgeText: { color: Colors.textInverse, fontSize: FontSize.XXS, fontWeight: FontWeight.bold, maxWidth: 38 },
 });
