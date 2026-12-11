@@ -52,8 +52,7 @@ async function startHub(dataDir) {
 
 async function openSession(port, { appId = APP_ID, sessionId, device = {}, startedAt = NOW_MS }) {
   const opened = await hubRequest(port, 'POST', `/api/v1/apps/${appId}/sessions`, {
-    protocolVersion: 2,
-    canonicalVersion: 1,
+    protocolVersion: 3,
     sessionId,
     startedAt,
     clientAckThrough: 0,

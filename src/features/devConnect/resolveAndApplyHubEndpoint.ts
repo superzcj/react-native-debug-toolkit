@@ -30,7 +30,7 @@ export async function resolveAndApplyHubEndpoint(
 
   if (!current()) { return null; }
   if (!result.endpoint) {
-    client.markDiscoveryFailed(result.attempted);
+    client.markDiscoveryFailed(result.attempted, result.incompatible);
     return null;
   }
 

@@ -118,7 +118,7 @@
   "track.noEvents": "No track events",
   "track.properties": "Properties",
   "track.fullData": "Full Event Data",
-  "state.noChanges": "No Zustand state changes",
+  "state.noChanges": "No state changes",
   "state.stateChange": "state change",
   "session.noHistory": "No session history",
   "session.noLogs": "No logs recorded",

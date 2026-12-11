@@ -108,8 +108,7 @@ describe('tail explicit Session pagination', () => {
     try {
       for (let i = 1; i <= 51; i += 1) {
         const opened = await request(port, 'POST', `/api/v1/apps/${APP_ID}/sessions`, {
-          protocolVersion: 2,
-          canonicalVersion: 1,
+          protocolVersion: 3,
           sessionId: sessionId(i),
           startedAt: Date.now(),
           clientAckThrough: 0,

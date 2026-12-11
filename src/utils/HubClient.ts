@@ -3,20 +3,30 @@ import type { FeatureDataProvider } from '../types';
 import type { ConsoleLogEntry } from '../types/logs';
 import { addToBlacklist } from '../features/network';
 import { utf8ByteLength } from './deviceReport';
+import { HUB_DEFAULT_PORT, HUB_PROTOCOL_VERSION } from './HubEndpointResolver';
 import { getNativeAppInfo } from '../features/devConnect/nativeDevConnect';
 
 // ---- Protocol Constants ----
 
-const PROTOCOL_VERSION = 2;
-const CANONICAL_VERSION = 1;
+const PROTOCOL_VERSION = HUB_PROTOCOL_VERSION;
 const API_PREFIX = '/api/v1';
-const DEFAULT_PORT = 3800;
+const DEFAULT_PORT = HUB_DEFAULT_PORT;
 const HEARTBEAT_INTERVAL_MS = 15 * 1000;
 const MAX_BATCH_EVENTS = 200;
 const MAX_BATCH_BYTES = 256 * 1024;
 const MAX_BUFFER_EVENTS = 4096;
 const MAX_BUFFER_BYTES = 4 * 1024 * 1024;
 const MAX_EVENT_WIRE_BYTES = 60 * 1024;
+
+export const HUB_PROTOCOL_CONSTANTS = Object.freeze({
+  PROTOCOL_VERSION,
+  API_PREFIX,
+  DEFAULT_PORT,
+  HEARTBEAT_INTERVAL_MS,
+  MAX_BATCH_EVENTS,
+  MAX_BATCH_BYTES,
+  MAX_EVENT_WIRE_BYTES,
+});
 const FLUSH_INTERVAL_MS = 50;
 const REQUEST_TIMEOUT_MS = 10_000;
 const RETRY_BASE_MS = 1000;
@@ -256,9 +266,9 @@ export class HubClient {
 
   private _endpointChanged(old: string | null): void {
     const endpoint = this.getEffectiveEndpoint();
-    if (old === endpoint) return;
+    if (old === endpoint && this._state !== 'protocol_mismatch') return;
     this._lastError = undefined;
-    if (this._hasConnected) this._clearPending();
+    if (this._hasConnected && old !== endpoint) this._clearPending();
     if (this._active && endpoint) {
       this._newSession();
       return;
@@ -286,8 +296,14 @@ export class HubClient {
     return () => { this._endpointListeners.delete(listener); };
   }
 
-  markDiscoveryFailed(attempted: string[]): void {
+  markDiscoveryFailed(attempted: string[], incompatible?: string[]): void {
     if (this._state === 'session_error' || this._session) return;
+    if (incompatible?.length) {
+      this._state = 'protocol_mismatch';
+      this._lastError = `Hub protocol mismatch at ${incompatible.join(', ')} (expected protocol v${PROTOCOL_VERSION}). Restart 'debug-toolkit hub dev'.`;
+      this._emitStatus();
+      return;
+    }
     this._state = 'hub_unreachable';
     this._lastError = attempted.length
       ? 'No compatible Hub found. Tried: ' + attempted.join(', ')
@@ -296,8 +312,15 @@ export class HubClient {
   }
 
   markDiscoverySucceeded(): void {
-    if (!this._session && this._state === 'hub_unreachable') {
+    if (!this._session && (this._state === 'hub_unreachable' || this._state === 'protocol_mismatch')) {
       this._lastError = undefined;
+      if (this._state === 'protocol_mismatch') {
+        this._state = !this._config ? 'invalid_config' : this._syncPaused ? 'paused' : 'connecting';
+        if (this._active && !this._syncPaused) {
+          void this._openSession();
+          return;
+        }
+      }
       this._emitStatus();
     }
   }
@@ -355,7 +378,7 @@ export class HubClient {
   }
 
   private _retryManually(): void {
-    if (this._terminal()) return;
+    if (this._state === 'session_error') return;
     clearTimeout(this._retryTimer);
     this._retryTimer = undefined;
     this._lastError = undefined;
@@ -395,12 +418,11 @@ export class HubClient {
 
   capture(type: string, entry: object): void {
     if (!this._accepting) return;
-    const effectiveType = type === 'state' ? 'zustand' : type;
     const { timestamp, level, severity } = entry as { timestamp?: number; level?: string; severity?: string };
-    const encoded = this._encode(effectiveType, entry, normalizeEventTimestamp(timestamp),
+    const encoded = this._encode(type, entry, normalizeEventTimestamp(timestamp),
       normalizeSeverity(level || severity || 'info'));
     if (!this._fits(encoded)) {
-      this._gap.set(effectiveType, (this._gap.get(effectiveType) ?? 0) + 1);
+      this._gap.set(type, (this._gap.get(type) ?? 0) + 1);
     } else {
       this._pending.push(encoded);
       this._pendingBytes += encoded.bytes;
@@ -615,7 +637,7 @@ export class HubClient {
     if (!this._current(generation) || !this._canSend()) return;
     this._device = device;
     const response = await this._post(url.slice(0, url.lastIndexOf('/')), JSON.stringify({
-      protocolVersion: PROTOCOL_VERSION, canonicalVersion: CANONICAL_VERSION,
+      protocolVersion: PROTOCOL_VERSION,
       sessionId: this._sessionId, startedAt: Date.now(), clientAckThrough: this._ackThrough, device,
     }));
     if (!this._current(generation)) return;

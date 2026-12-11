@@ -30,8 +30,6 @@ export interface NetworkFeatureConfig {
   excludeUrls?: readonly (string | RegExp)[];
   /** Maximum number of network logs to keep (default: 200) */
   maxLogs?: number;
-  /** URLs to filter out from logging */
-  blacklist?: Array<string | RegExp>;
 }
 
 export const createNetworkFeature = (
@@ -40,7 +38,7 @@ export const createNetworkFeature = (
   onAppend?: (entry: NetworkLogEntry) => void,
 ) => {
   const networkChannel = createEventChannel<NetworkLogPayload>();
-  const userBlacklist = [...(config?.blacklist ?? []), ...(config?.excludeUrls ?? [])];
+  const userBlacklist = [...(config?.excludeUrls ?? [])];
 
   return createChannelFeature<NetworkLogPayload, NetworkLogEntry>(
     () => networkChannel,

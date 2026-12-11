@@ -26,7 +26,7 @@ import {
   type DetailFilter,
   type FlatSessionLogEntry,
   type LogCounts,
-  type LogFeatureKey,
+  type SessionLogStorageKey,
 } from './sessionLogCatalog';
 
 // ── Types ──────────────────────────────────────────────────────────────
@@ -48,7 +48,7 @@ export interface SessionHistoryFeature extends DebugFeature<SessionHistoryState>
 
 export interface SelectedSession {
   sessionId: string;
-  logs: Record<LogFeatureKey, unknown[]>;
+  logs: Record<SessionLogStorageKey, unknown[]>;
 }
 
 // ── Helpers ────────────────────────────────────────────────────────────
@@ -79,7 +79,7 @@ function formatFullDate(ts: number): string {
   return d.toLocaleDateString(getLocale(), { month: 'short', day: 'numeric' }) + ' ' + time;
 }
 
-function totalLogs(logs: Record<LogFeatureKey, unknown[]>): number {
+function totalLogs(logs: Record<SessionLogStorageKey, unknown[]>): number {
   return Object.values(logs).reduce((sum, arr) => sum + arr.length, 0);
 }
 
@@ -100,8 +100,8 @@ function shortenUrl(url: string): string {
   }
 }
 
-function sessionLogLabel(key: LogFeatureKey): string {
-  const keys: Record<LogFeatureKey, Parameters<typeof t>[0]> = {
+function sessionLogLabel(key: SessionLogStorageKey): string {
+  const keys: Record<SessionLogStorageKey, Parameters<typeof t>[0]> = {
     console_logs: 'feature.console',
     network_logs: 'feature.network',
     native_logs: 'feature.native',
@@ -204,7 +204,7 @@ export const SessionHistoryTab: React.FC<DebugFeatureRenderProps<SessionHistoryS
 
                   {counts && total > 0 ? (
                     <View style={s.pillRow}>
-                      {(Object.keys(counts) as LogFeatureKey[]).map((key) => {
+                      {(Object.keys(counts) as SessionLogStorageKey[]).map((key) => {
                         const c = counts[key] ?? 0;
                         if (c === 0) return null;
                         return (
@@ -238,7 +238,7 @@ export const SessionHistoryTab: React.FC<DebugFeatureRenderProps<SessionHistoryS
 // ── Session Detail (uses LogListScreen for tap-to-detail) ──────────────
 
 const SessionDetail: React.FC<{
-  logs: Record<LogFeatureKey, unknown[]>;
+  logs: Record<SessionLogStorageKey, unknown[]>;
   sessionId: string;
   onBack: () => void;
 }> = React.memo(({ logs, sessionId, onBack }) => {
@@ -264,7 +264,7 @@ const SessionDetail: React.FC<{
         renderListHeader={() => (
           <View style={s.filterBar}>
             <FilterChip label={t('common.all')} count={total} active={filter === 'all'} onPress={() => setFilter('all')} color={Colors.text} />
-            {(Object.keys(logs) as LogFeatureKey[]).map((key) => {
+            {(Object.keys(logs) as SessionLogStorageKey[]).map((key) => {
               const c = (logs[key] ?? []).length;
               return (
                 <FilterChip

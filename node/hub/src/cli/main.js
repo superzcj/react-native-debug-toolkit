@@ -337,8 +337,16 @@ async function main(argv) {
   const resolved = await resolveCliHubEndpoint({
     explicitEndpoint: parsed.hub,
     projectEndpoint: parsed.endpoint,
+    localEndpoint: localOverride.value,
   });
   if (!resolved.endpoint) {
+    if (resolved.incompatible?.length) {
+      const { PROTOCOL_VERSION } = require('../protocol/constants');
+      process.stderr.write(
+        `Hub protocol mismatch at ${resolved.incompatible.join(', ')} (expected protocol v${PROTOCOL_VERSION}). Restart 'debug-toolkit hub dev'.\n`,
+      );
+      return { exitCode: 4 };
+    }
     const tried = resolved.attempted.length > 0
       ? resolved.attempted.join(', ')
       : '(no candidates)';

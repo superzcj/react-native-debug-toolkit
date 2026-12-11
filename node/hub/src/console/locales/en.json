@@ -114,7 +114,7 @@
   "web.type.network": "Network",
   "web.type.navigation": "Navigation",
   "web.type.track": "Track",
-  "web.type.zustand": "State",
+  "web.type.state": "State",
   "web.type.native": "Native",
   "web.channelTruncated": "Truncated · originally {bytes} bytes",
   "web.channelTextExport": "Export .txt",

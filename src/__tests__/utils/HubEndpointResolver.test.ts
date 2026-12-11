@@ -53,8 +53,13 @@ describe('HubEndpointResolver', () => {
     expect(isCompatibleHubReadyPayload({
       ok: true,
       name: 'react-native-debug-toolkit-hub',
-      protocolVersion: 2,
+      protocolVersion: 3,
     })).toBe(true);
+    expect(isCompatibleHubReadyPayload({
+      ok: true,
+      name: 'react-native-debug-toolkit-hub',
+      protocolVersion: 2,
+    })).toBe(false);
 
     expect(isCompatibleHubReadyPayload({ ok: true, name: 'something-else' })).toBe(false);
     expect(isCompatibleHubReadyPayload({ ok: true })).toBe(false);
@@ -64,7 +69,7 @@ describe('HubEndpointResolver', () => {
   it('probes candidates until a compatible Hub answers', async () => {
     const probeReady = jest.fn(async (endpoint: string) => {
       if (endpoint === 'http://10.0.2.2:3800') {
-        return { ok: true, name: 'react-native-debug-toolkit-hub', protocolVersion: 2 };
+        return { ok: true, name: 'react-native-debug-toolkit-hub', protocolVersion: 3 };
       }
       return null;
     });
@@ -109,6 +114,20 @@ describe('HubEndpointResolver', () => {
       attempted: [
         'http://10.20.4.10:3800',
       ],
+    });
+
+    const mismatch = await resolveHubEndpoint({
+      isDev: true,
+      platform: 'ios',
+      runtimeOverride: null,
+      configuredEndpoint: 'http://10.20.4.10:3800',
+      getMetroHost: () => null,
+      probeReady: async () => ({ ok: true, name: 'react-native-debug-toolkit-hub', protocolVersion: 2 }),
+    });
+    expect(mismatch).toEqual({
+      endpoint: null,
+      attempted: ['http://10.20.4.10:3800'],
+      incompatible: ['http://10.20.4.10:3800'],
     });
   });
 

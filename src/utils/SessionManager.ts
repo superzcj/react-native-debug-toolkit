@@ -3,10 +3,10 @@ import type { SessionInfo } from './deviceReport';
 import type { StorageAdapter } from './StorageAdapter';
 import {
   SESSION_LOG_FEATURE_KEYS,
-  type LogFeatureKey,
+  type SessionLogStorageKey,
 } from './sessionLogKeys';
 
-export type { LogFeatureKey } from './sessionLogKeys';
+export type { SessionLogStorageKey } from './sessionLogKeys';
 
 export type LogSession = SessionInfo;
 
@@ -18,7 +18,7 @@ export interface SessionIndex {
 
 export interface SessionManagerOptions {
   maxSessions?: number;
-  featureKeys?: LogFeatureKey[];
+  featureKeys?: SessionLogStorageKey[];
   channels?: SessionInfo['channels'];
 }
 
@@ -75,7 +75,7 @@ export class SessionManager {
   private readonly storage: StorageAdapter;
   private currentSession: LogSession | null = null;
   private readonly maxSessions: number;
-  private readonly featureKeys: readonly LogFeatureKey[];
+  private readonly featureKeys: readonly SessionLogStorageKey[];
   private readonly channels: SessionInfo['channels'];
 
   constructor(storage: StorageAdapter, options: SessionManagerOptions = {}) {
@@ -119,22 +119,22 @@ export class SessionManager {
     return (index?.sessions ?? []).sort(compareNewestFirst);
   }
 
-  async getSessionLogKeys(sessionId: string): Promise<LogFeatureKey[]> {
+  async getSessionLogKeys(sessionId: string): Promise<SessionLogStorageKey[]> {
     const session = sessionId === this.getCurrentSession().id ? this.getCurrentSession()
       : (await this.getSessionHistory()).find(item => item.id === sessionId);
     return this.keysFor(session);
   }
 
-  private keysFor(session?: LogSession): LogFeatureKey[] {
+  private keysFor(session?: LogSession): SessionLogStorageKey[] {
     const channels = Array.isArray(session?.channels) ? session.channels : [];
     return [...new Set([...this.featureKeys, ...channels.map(channel => `channel.${channel.id}`).filter(isChannelKey)])];
   }
 
-  getLogStorageKey(featureKey: LogFeatureKey, sessionId = this.getCurrentSession().id): string {
+  getLogStorageKey(featureKey: SessionLogStorageKey, sessionId = this.getCurrentSession().id): string {
     return `@react_native_debug_toolkit/${sessionId}/${featureKey}`;
   }
 
-  async loadSessionLogs<T>(sessionId: string, featureKey: LogFeatureKey): Promise<T[]> {
+  async loadSessionLogs<T>(sessionId: string, featureKey: SessionLogStorageKey): Promise<T[]> {
     const raw = await this.storage.getItem(this.getLogStorageKey(featureKey, sessionId));
     if (!raw) {
       return [];
@@ -148,11 +148,11 @@ export class SessionManager {
     }
   }
 
-  async getSessionLogCount(sessionId: string, featureKey: LogFeatureKey): Promise<number> {
+  async getSessionLogCount(sessionId: string, featureKey: SessionLogStorageKey): Promise<number> {
     return (await this.loadSessionLogs(sessionId, featureKey)).length;
   }
 
-  async clearCurrentSessionLogs(featureKey: LogFeatureKey): Promise<void> {
+  async clearCurrentSessionLogs(featureKey: SessionLogStorageKey): Promise<void> {
     await this.storage.setItem(this.getLogStorageKey(featureKey), '[]');
   }
 

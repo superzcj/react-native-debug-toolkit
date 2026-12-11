@@ -194,12 +194,12 @@ export function DevConnectTabV4({ snapshot }: DebugFeatureRenderProps<DevConnect
 
   const [uploadError, setUploadError] = useState<string | null>(null);
   const handleSyncNow = useCallback(async () => {
-    if (!current() || !appId || status.state === 'protocol_mismatch' || status.state === 'invalid_config' || status.state === 'session_error') return;
+    if (!current() || !appId || status.state === 'invalid_config' || status.state === 'session_error') return;
 
     setSyncing(true);
     setUploadError(null);
     try {
-      if (!client.getEffectiveEndpoint()) {
+      if (!client.getEffectiveEndpoint() || status.state === 'protocol_mismatch') {
         const resolved = await (resolveFromSnapshot?.() ?? resolveAndApplyHubEndpoint(canonicalEndpoint || null, { client, isCurrent: current }));
         if (!resolved) return;
       }
@@ -215,8 +215,8 @@ export function DevConnectTabV4({ snapshot }: DebugFeatureRenderProps<DevConnect
   const handleTogglePause = useCallback(() => {
     void (async () => {
       if (!current() || !appId) { return; }
-      if (client.isSyncPaused() || !client.isActive()) {
-        if (!client.getEffectiveEndpoint()) {
+      if (client.isSyncPaused() || !client.isActive() || status.state === 'protocol_mismatch') {
+        if (!client.getEffectiveEndpoint() || status.state === 'protocol_mismatch') {
           const resolved = await (resolveFromSnapshot?.() ?? resolveAndApplyHubEndpoint(canonicalEndpoint || null, { client, isCurrent: current }));
           if (!resolved) return;
         }
@@ -226,7 +226,7 @@ export function DevConnectTabV4({ snapshot }: DebugFeatureRenderProps<DevConnect
       }
       client.pauseSync();
     })();
-  }, [client, current, appId, resolveFromSnapshot, canonicalEndpoint]);
+  }, [client, current, appId, resolveFromSnapshot, canonicalEndpoint, status.state]);
 
   const stateColor = STATE_COLORS[status.state] || Colors.textMuted;
   const live = client.isActive() && !client.isSyncPaused();
@@ -384,7 +384,7 @@ export function DevConnectTabV4({ snapshot }: DebugFeatureRenderProps<DevConnect
             isLoading && styles.syncButtonLoading,
           ]}
           onPress={handleSyncNow}
-          disabled={!snapshot.appId || syncing || status.state === 'protocol_mismatch' || status.state === 'invalid_config' || status.state === 'session_error'}
+          disabled={!snapshot.appId || syncing || status.state === 'invalid_config' || status.state === 'session_error'}
           activeOpacity={0.75}
         >
           <View style={styles.syncButtonContent}>
@@ -401,7 +401,7 @@ export function DevConnectTabV4({ snapshot }: DebugFeatureRenderProps<DevConnect
         <TouchableOpacity
           style={styles.pauseButton}
           onPress={handleTogglePause}
-          disabled={!snapshot.appId || syncing || status.state === 'session_error' || status.state === 'protocol_mismatch'}
+          disabled={!snapshot.appId || syncing || status.state === 'invalid_config' || status.state === 'session_error'}
           activeOpacity={0.75}
         >
           <Text style={styles.pauseButtonText}>

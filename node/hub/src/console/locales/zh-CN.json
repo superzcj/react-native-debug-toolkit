@@ -114,7 +114,7 @@
   "web.type.network": "网络",
   "web.type.navigation": "导航",
   "web.type.track": "埋点",
-  "web.type.zustand": "状态",
+  "web.type.state": "状态",
   "web.type.native": "原生",
   "web.channelTruncated": "已截断 · 原 {bytes} 字节",
   "web.channelTextExport": "导出 .txt",

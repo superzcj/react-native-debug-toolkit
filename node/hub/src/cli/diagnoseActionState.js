@@ -253,7 +253,11 @@ function materializeDiagnoseDecision(decision, resumeState) {
 function materializeHubFailure(failure, resumeState) {
   const attempted = failure.attempted || [];
   if (failure.code === 'PROTOCOL_MISMATCH') {
-    return wrap(unavailable('PROTOCOL_MISMATCH', 'Hub protocol mismatch', attempted), resumeState);
+    const { PROTOCOL_VERSION } = require('../protocol/constants');
+    return wrap(
+      unavailable('PROTOCOL_MISMATCH', `Hub protocol mismatch (expected protocol v${PROTOCOL_VERSION}). Restart 'debug-toolkit hub dev'.`, attempted),
+      resumeState,
+    );
   }
   if (failure.reasonCode === 'no_usable_implicit_hub' || failure.code === 'LOCAL_HUB_NOT_RUNNING') {
     return materializeOneAttempt(

@@ -14,7 +14,7 @@ describe('Hub development and AI setup', () => {
     expect(options).toMatchObject({
       bind: '0.0.0.0',
       port: 3800,
-      dataDir: '/workspace/app/.debug-toolkit/hub-v2',
+      dataDir: '/workspace/app/.debug-toolkit/hub-v3',
     });
   });
 

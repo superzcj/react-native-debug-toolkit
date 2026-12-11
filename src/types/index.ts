@@ -32,7 +32,7 @@ export type {
 } from '../utils/StorageAdapter';
 
 export type {
-  LogFeatureKey,
+  SessionLogStorageKey,
   LogCounts,
 } from '../utils/sessionLogKeys';
 

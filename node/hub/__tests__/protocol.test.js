@@ -5,7 +5,6 @@ const os = require('os');
 const path = require('path');
 const { DatabaseSync } = require('node:sqlite');
 const { validateWireEvent } = require('../src/protocol/validation');
-const { computePayloadHash } = require('../src/protocol/canonical');
 const { SessionStore } = require('../src/storage/sessionStore');
 const { sendJson } = require('../src/server/httpUtils');
 
@@ -64,11 +63,6 @@ describe('Local Hub protocol', () => {
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
-  it('keeps the cross-runtime canonical hash vector stable', () => {
-    const event = wireEvent();
-    expect(computePayloadHash({ ...event, sessionId }))
-      .toBe('d81f12ba4811116fed294e3236a34a341f036a7e05d2e6bdf489656a784cb53b');
-  });
 
   it('preserves dual clocks across summary, query, and restart', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'debug-toolkit-hub-'));

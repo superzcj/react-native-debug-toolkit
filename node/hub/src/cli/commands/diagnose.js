@@ -314,12 +314,10 @@ function mapContextFailure(failure, nextState, io) {
     }, released.state));
   }
   if (failure.code === 'PROTOCOL_MISMATCH') {
-    return finalizeDiagnoseResult({
-      schemaVersion: 1,
-      state: 'unavailable',
+    return materializeAndFinalize(materializeHubFailure({
       code: 'PROTOCOL_MISMATCH',
-      error: { message: 'Hub protocol mismatch', attempted },
-    });
+      attempted,
+    }, nextState));
   }
   if (failure.code === 'HUB_NOT_READY') {
     return materializeAndFinalize(materializeHubFailure({

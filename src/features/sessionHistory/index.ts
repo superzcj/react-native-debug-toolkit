@@ -3,7 +3,7 @@ import { type LogRuntimeContext } from '../../utils/logRuntime';
 import {
   createEmptyLogCounts,
   type LogCounts,
-  type LogFeatureKey,
+  type SessionLogStorageKey,
 } from './sessionLogCatalog';
 
 export function createSessionHistoryFeature(
@@ -55,7 +55,7 @@ export function createSessionHistoryFeature(
     selected = null;
     notify();
 
-    const logs: Record<LogFeatureKey, unknown[]> = {} as Record<LogFeatureKey, unknown[]>;
+    const logs: Record<SessionLogStorageKey, unknown[]> = {} as Record<SessionLogStorageKey, unknown[]>;
     await Promise.all(
       (await runtime.sessionManager.getSessionLogKeys(sessionId)).map(async (key) => {
         logs[key] = await runtime.sessionManager.loadSessionLogs(sessionId, key);

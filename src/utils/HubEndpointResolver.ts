@@ -5,7 +5,7 @@ import { getMetroBundleHost } from './metroBundleHost';
 
 export const HUB_DEFAULT_PORT = 3800;
 export const HUB_READY_NAME = 'react-native-debug-toolkit-hub';
-export const HUB_PROTOCOL_VERSION = 2;
+export const HUB_PROTOCOL_VERSION = 3;
 export const HUB_READY_TIMEOUT_MS = 800;
 
 export type HubReadyPayload = {
@@ -30,6 +30,7 @@ export type ResolveHubEndpointOptions = {
 export type ResolveHubEndpointResult = {
   endpoint: string | null;
   attempted: string[];
+  incompatible?: string[];
 };
 
 export function selectEndpoint(input: { manual?: string; configured?: string; automatic?: string }): {
@@ -49,6 +50,16 @@ export function isCompatibleHubReadyPayload(payload: unknown): boolean {
   return body.ok === true
     && body.name === HUB_READY_NAME
     && body.protocolVersion === HUB_PROTOCOL_VERSION;
+}
+
+export function isIncompatibleHubReadyPayload(payload: unknown): boolean {
+  if (!payload || typeof payload !== 'object') {
+    return false;
+  }
+  const body = payload as HubReadyPayload;
+  return body.ok === true
+    && body.name === HUB_READY_NAME
+    && body.protocolVersion !== HUB_PROTOCOL_VERSION;
 }
 
 function pushUnique(list: string[], endpoint: string | null | undefined): void {
@@ -109,6 +120,7 @@ export async function resolveHubEndpoint(
   });
 
   const attempted: string[] = [];
+  const incompatible: string[] = [];
   for (const candidate of candidates) {
     if (options.signal?.aborted) { break; }
     attempted.push(candidate);
@@ -118,12 +130,15 @@ export async function resolveHubEndpoint(
       if (isCompatibleHubReadyPayload(payload)) {
         return { endpoint: candidate, attempted };
       }
+      if (isIncompatibleHubReadyPayload(payload)) {
+        incompatible.push(candidate);
+      }
     } catch {
       // Keep trying the remaining candidates.
     }
   }
 
-  return { endpoint: null, attempted };
+  return { endpoint: null, attempted, ...(incompatible.length ? { incompatible } : {}) };
 }
 
 type FetchLike = (

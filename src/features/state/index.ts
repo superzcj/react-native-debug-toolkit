@@ -31,7 +31,7 @@ export function createStateFeature(config: StateFeatureConfig = {}, onAppend?: (
     const snapshot = sanitizeDebugLogEntry(event) as StateEvent;
     const entry = { ...snapshot, storeId, id: String(nextId++), timestamp: Date.now() };
     store.push(entry, config.maxLogs ?? 200);
-    onAppend?.({ ...entry, storeName: storeId, prevState: entry.before, nextState: entry.after } as StateLogEntry);
+    onAppend?.(entry);
 
     status();
   };

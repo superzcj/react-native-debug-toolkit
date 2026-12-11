@@ -16,7 +16,7 @@ test('default host keeps Connect paused without starting Hub discovery', async (
   NativeModules.DebugToolkitDevConnect = { isDebugBuild: async () => true };
   const { createToolkitHost } = require('../../core/DebugToolkit') as typeof import('../../core/DebugToolkit');
   const fetch = jest.spyOn(globalThis, 'fetch').mockImplementation(async () => ({
-    ok: true, status: 200, json: async () => ({ ok: true, name: 'react-native-debug-toolkit-hub', protocolVersion: 2 }),
+    ok: true, status: 200, json: async () => ({ ok: true, name: 'react-native-debug-toolkit-hub', protocolVersion: 3 }),
   } as Response));
   const host: ToolkitHost = createToolkitHost({ enabled: true, connect: { appId: 'test.app' } });
   host.start();
@@ -45,7 +45,7 @@ test('active host discovers the Hub at the RN 0.88 Metro host and selected port'
   jest.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
     if (String(url).endsWith('/ready')) {
       observed(String(url));
-      return { ok: true, status: 200, json: async () => ({ ok: true, name: 'react-native-debug-toolkit-hub', protocolVersion: 2 }) } as Response;
+      return { ok: true, status: 200, json: async () => ({ ok: true, name: 'react-native-debug-toolkit-hub', protocolVersion: 3 }) } as Response;
     }
     return { ok: true, status: 200, json: async () => ({ ok: true, sessionId: 'test', deviceId: 'test-device', expectedSequence: 1, ackThrough: 0 }) } as Response;
   });
