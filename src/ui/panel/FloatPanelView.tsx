@@ -79,6 +79,27 @@ interface PanelConnectionStatus {
 
 interface DevConnectSnapshot {
   canonicalEndpoint?: string;
+  client?: {
+    isActive(): boolean;
+    isSyncPaused(): boolean;
+    getStatus(): { state: string };
+  };
+}
+
+function getConnectSnapshot(features: AnyDebugFeature[]): DevConnectSnapshot | null {
+  const devConnect = features.find((f) => f.name === 'connect');
+  if (!devConnect) return null;
+  try {
+    return (devConnect.getSnapshot() ?? {}) as DevConnectSnapshot;
+  } catch {
+    return null;
+  }
+}
+
+function isHubLiveStreaming(features: AnyDebugFeature[]): boolean {
+  const client = getConnectSnapshot(features)?.client;
+  if (!client) return false;
+  return client.isActive() && !client.isSyncPaused() && client.getStatus().state === 'connected';
 }
 
 function buildPanelConnectionStatus(features: AnyDebugFeature[]): PanelConnectionStatus {
@@ -89,6 +110,23 @@ function buildPanelConnectionStatus(features: AnyDebugFeature[]): PanelConnectio
 
   try {
     const snap = (devConnect.getSnapshot() ?? {}) as DevConnectSnapshot;
+    const client = snap.client;
+    if (client) {
+      const state = client.getStatus().state;
+      if (client.isActive() && !client.isSyncPaused() && state === 'connected') {
+        return { label: t('connect.liveUploading'), color: Colors.success };
+      }
+      if (state === 'connecting') return { label: t('connect.connecting'), color: Colors.warning };
+      if (state === 'retrying') return { label: t('connect.retrying'), color: Colors.warning };
+      if (state === 'hub_not_ready') return { label: t('connect.hubStarting'), color: Colors.warning };
+      if (state === 'hub_unreachable') return { label: t('connect.hubUnreachable'), color: Colors.error };
+      if (state === 'storage_full') return { label: t('connect.storageFull'), color: Colors.error };
+      if (state === 'protocol_mismatch') return { label: t('connect.versionMismatch'), color: Colors.error };
+      if (state === 'session_error') return { label: t('connect.error'), color: Colors.error };
+      if (state === 'paused' && snap.canonicalEndpoint?.trim()) {
+        return { label: t('connect.paused'), color: Colors.textMuted };
+      }
+    }
     const endpoint = snap.canonicalEndpoint?.trim();
     return {
       label: endpoint ? t('panel.sharedHubConfigured') : t('panel.sharedHubNotConfigured'),
@@ -204,7 +242,7 @@ export function FloatPanelView({ features, panelOpen, panelTarget, panelRequest,
       }, panelOpen ? 250 : 0);
     };
     const unsubs = features
-      .filter(feature => panelOpen || feature.badge)
+      .filter(feature => panelOpen || feature.badge || feature.name === 'connect')
       .map((f) => f.subscribe?.(scheduleRefresh))
       .filter((u): u is () => void => typeof u === 'function');
     return () => {
@@ -225,9 +263,17 @@ export function FloatPanelView({ features, panelOpen, panelTarget, panelRequest,
       : feature.label;
   };
 
+  const streaming = isHubLiveStreaming(features);
+
   const railItems: RailItem[] = panelOpen ? features.map((f) => {
     const b = f.badge?.();
-    return { id: f.name, label: featureLabel(f), dotColor: b?.color ?? null, count: snapshotCount(f), disabled: !!f.action && !tabs.includes(f) && (!f.onSelect || f.status.phase === 'initializing') };
+    return {
+      id: f.name,
+      label: featureLabel(f),
+      dotColor: b?.color ?? (f.name === 'connect' && streaming ? Colors.success : null),
+      count: snapshotCount(f),
+      disabled: !!f.action && !tabs.includes(f) && (!f.onSelect || f.status.phase === 'initializing'),
+    };
   }) : [];
 
   const panelConnectionStatus = panelOpen ? buildPanelConnectionStatus(features) : undefined;
@@ -273,7 +319,7 @@ export function FloatPanelView({ features, panelOpen, panelTarget, panelRequest,
   return (
     <DebugErrorBoundary onError={onClosePanel}>
       <View style={styles.container} pointerEvents="box-none">
-        <FloatIcon visible={!panelOpen} onPress={onOpenPanel} badge={envBadge} streaming={false} quickActions={quickActions} />
+        <FloatIcon visible={!panelOpen} onPress={onOpenPanel} badge={envBadge} streaming={streaming} quickActions={quickActions} />
         {panelOpen && (
           <DebugPanel
             onDismissStart={onClearPanelTarget}
