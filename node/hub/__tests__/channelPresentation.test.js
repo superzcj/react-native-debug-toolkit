@@ -649,10 +649,10 @@ test('vehicle module levels and enable flags are independent, including an empty
     ].map(event => ({ ...event, timestamp: event.sequence })),
   };
   const filter = filterEvents({ state });
-  expect(filter().map(event => event.sequence)).toEqual([2, 1]);
+  expect(filter().map(event => event.sequence)).toEqual([1, 2]);
   state.moduleLevels = {};
   state.disabledModules = [];
-  expect(filter().map(event => event.sequence)).toEqual([3, 1]);
+  expect(filter().map(event => event.sequence)).toEqual([1, 3]);
   state.channelMinLevel = 'error';
   expect(filter().map(event => event.sequence)).toEqual([2]);
 });
@@ -674,14 +674,15 @@ test('first-page vehicle Info ignores background Debug notifications and refresh
   expect(view.state.eventBuckets.get('channel.vehicle')).toHaveLength(3);
 });
 
-test('vehicle notifications count matching arrivals only when off the first page or paused', () => {
+test('vehicle notifications count matching arrivals only when off the newest page or paused', () => {
   const info = '12-09 12:00:00.000 [Info] AppLog: App->Cloud POST /lock';
   const view = liveChannel(Array.from({ length: 201 }, (_, index) => vehicleEvent(index + 1, info, 'info')), 'channel.vehicle');
-  view.state.page = 2;
+  // In continuous ascending order, page 1 holds older rows 1..200 and page 2 holds newest row 201.
+  view.state.page = 1;
   view.appendLiveEvent(vehicleEvent(202, 'App->Cloud push.renew vin=VIN'));
   view.appendLiveEvent(vehicleEvent(203, info, 'info'));
   expect(view.state.pendingLiveUpdates).toBe(1);
-  view.state.page = 1;
+  view.state.page = 2;
   view.state.streamStatus = 'paused';
   view.appendLiveEvent(vehicleEvent(204, 'App->Cloud push.renew vin=VIN'));
   view.appendLiveEvent(vehicleEvent(205, info, 'info'));
@@ -759,6 +760,29 @@ test.each([['4G', 'AppLog'], ['BLE', 'AppBleLog'], ['ECU', 'TFTLog'], ['', 'All'
   await exportChannelText();
   expect(api.mock.calls[0][0]).toContain('type=channel.vehicle');
   expect(downloadChannelLogs).toHaveBeenCalledWith('first\nline two\nlast', 'txt', 'channel.vehicle', 'session', name + '_20261209.txt');
+});
+
+test('vehicle TXT export rejects future dates beyond today', async () => {
+  const downloadChannelLogs = jest.fn();
+  const showToast = jest.fn();
+  const api = jest.fn();
+  const { exportChannelText } = historyFunctions({
+    state: { appId: 'app', selectedType: 'channel.vehicle', sessionId: 'session', search: '' },
+    $: selector => (selector === '#channelExportDay' ? { value: '2099-01-01', max: '2026-12-11' } : { value: '' }),
+    api,
+    downloadChannelLogs,
+    showToast,
+    t: String,
+    eventTime: row => row.timestamp,
+    channelCategory: data => data.category,
+    channelLevel: () => 'info',
+    matchesChannelLevel: () => true,
+    VEHICLE_MODULES: { '4G': 'AppLog', BLE: 'AppBleLog', ECU: 'TFTLog' },
+  });
+  await exportChannelText();
+  expect(api).not.toHaveBeenCalled();
+  expect(downloadChannelLogs).not.toHaveBeenCalled();
+  expect(showToast).toHaveBeenCalledWith('web.invalidExportDate');
 });
 
 test('history shortcuts set an exact duration and the next request reuses even a zero ACK', async () => {
@@ -949,6 +973,17 @@ test('sortOrder toggles chronological order, delta sign, newestPage, and preserv
   bleView.appendLiveEvent(channelEvent(202, 'TX'));
   expect(bleView.state.pendingLiveUpdates).toBe(1);
 
+  // Default aligned vehicle timeline is continuously ascending across pages (no backwards jump on page 2)
+  const pagedEvents = Array.from({ length: 205 }, (_, i) => info(i + 1, 1000 + i));
+  const pagedView = liveChannel(pagedEvents, 'channel.vehicle');
+  pagedView.state.page = 1;
+  pagedView.refreshLogList();
+  expect(pagedView.rows[0].id).toBe('entry-1');
+  expect(pagedView.rows[pagedView.rows.length - 1].id).toBe('entry-200');
+  pagedView.state.page = 2;
+  pagedView.refreshLogList();
+  expect(pagedView.rows.map(row => row.id)).toEqual(['entry-201', 'entry-202', 'entry-203', 'entry-204', 'entry-205']);
+
   // Non-vehicle TXT export stays oldest-first even when sortOrder is asc
   const downloadChannelLogs = jest.fn();
   const exportState = {
@@ -1068,6 +1103,9 @@ test('compact toolbar markup retains step=1 precision, export popover, sort togg
   expect(html).toContain('id="customTimeBar"');
   expect(html).toContain('id="historyFrom" step="1"');
   expect(html).toContain('id="historyTo" step="1"');
+  expect(html).toContain('id="dtPicker"');
+  expect(html).toContain('id="dtConfirmBtn"');
+  expect(html).toContain('id="applyTimeWindowBtn"');
   expect(html).toContain('id="historyBanner"');
   expect(html).toContain('id="detailNoteBtn"');
   expect(html).toContain('id="noteDialog"');
@@ -1096,14 +1134,19 @@ test('scheme 2 unifies vehicle module toggles, keeps column dividers and tight p
   expect(view.markup).toContain('data-module-level="ECU"');
   expect(view.rows.map(row => row.id)).toEqual(['entry-1', 'entry-3', 'entry-4']);
 
-  // Independent per-column overrides: 4G only Info, BLE Error, highlighting overridden selects
+  // Independent per-column overrides: 4G only Info, BLE only Debug (matches global Debug semantics), highlighting overridden selects
   view.state.channelLevels = ['info', 'error'];
   view.state.moduleLevels = { '4G': 'info', BLE: 'debug' };
   view.refreshLogList();
-  expect(view.rows.map(row => row.id)).toEqual(['entry-1', 'entry-2', 'entry-3']);
+  expect(view.rows.map(row => row.id)).toEqual(['entry-1', 'entry-2']);
   expect(view.markup).toMatch(/class="channel-col-level is-override" data-module-level="4G"/);
   expect(view.markup).toMatch(/class="channel-col-level is-override" data-module-level="BLE"/);
   expect(view.markup).toMatch(/class="channel-col-level" data-module-level="ECU"/);
+
+  // Per-column 'all' shows Info + Error + Debug for that column
+  view.state.moduleLevels = { '4G': 'info', BLE: 'all' };
+  view.refreshLogList();
+  expect(view.rows.map(row => row.id)).toEqual(['entry-1', 'entry-2', 'entry-3']);
 
   // Global multi-select Info + Debug (without Error) filters accordingly when no column overrides
   view.state.moduleLevels = {};
@@ -1169,11 +1212,12 @@ test('tab ordering puts vehicle channel first, remembers saved tab per app, and 
   expect(tabs.resolveInitialTab('app1', { network: 1, 'channel.vehicle': 1 })).toBe('');
 });
 
-test('filterByIdentifier unlocks hidden channel levels and modules while preserving exact idFilter', () => {
+test('filterByIdentifier stays on current tab, unlocks hidden channel levels and modules, and preserves exact idFilter', () => {
   const state = {
     selectedType: 'channel.vehicle',
     selectedCategory: '4G',
     channelMinLevel: 'info',
+    channelLevels: ['info', 'error'],
     moduleLevels: { BLE: 'error' },
     disabledModules: ['ECU'],
     failedOnly: true,
@@ -1195,10 +1239,11 @@ test('filterByIdentifier unlocks hidden channel levels and modules while preserv
   expect(state).toMatchObject({
     idFilter: { kind: 'commandId', value: 'cmd-12345' },
     search: '',
-    selectedType: '',
+    selectedType: 'channel.vehicle',
     selectedCategory: '',
     failedOnly: false,
     channelMinLevel: 'debug',
+    channelLevels: ['info', 'error', 'debug'],
     moduleLevels: {},
     disabledModules: [],
     activeHitIndex: -1,
@@ -1334,7 +1379,7 @@ test('multiline vehicle logs format HTTP and BLE JSON payloads with formatted/ra
   expect(plainRaw).toContain('<pre class="channel-body">line A\nline B</pre>');
 });
 
-test('locateEventContext minimally widens filters, preserves module/Debug preferences, and supports expand-all and restore', () => {
+test('locateEventContext minimally widens filters, preserves module/Debug preferences, and supports restore', () => {
   const events = Array.from({ length: 205 }, (_, i) => ({
     sequence: i + 1,
     timestamp: i + 1,
@@ -1366,13 +1411,12 @@ test('locateEventContext minimally widens filters, preserves module/Debug prefer
   const start = html.indexOf('function locateEventContext(');
   const end = html.indexOf('function applyLayoutWidth(', start);
   const ctx = vm.runInNewContext(
-    html.slice(start, end) + '({ locateEventContext, canExpandContextAll, expandContextAll, restoreContextFilter })',
+    html.slice(start, end) + '({ locateEventContext, restoreContextFilter })',
     {
       state,
       PAGE_SIZE: 200,
       isChannelType: type => type.startsWith('channel.'),
       activeChannelLevels: () => state.channelLevels,
-      levelSpecToList: spec => (spec === 'debug' ? ['info', 'error', 'debug'] : spec === 'error' ? ['error'] : ['info', 'error']),
       filteredEvents: () => events,
       channelDisplayRows: rows => rows,
       renderDetail,
@@ -1405,26 +1449,12 @@ test('locateEventContext minimally widens filters, preserves module/Debug prefer
     disabledModules: ['ECU'],
     page: 1,
   });
-  expect(ctx.canExpandContextAll()).toBe(true);
   expect(renderDetail).toHaveBeenCalledTimes(1);
   expect(targetEl.classList.contains('is-context-target')).toBe(true);
   expect(targetEl.scrollIntoView).toHaveBeenCalledTimes(1);
   expect(showToast).toHaveBeenCalledWith('web.locatedContextToast:2');
 
-  // Step 2: optional expand-all opens Debug & all modules while keeping contextReturn intact
-  ctx.expandContextAll();
-  expect(state).toMatchObject({
-    channelMinLevel: 'debug',
-    channelLevels: ['info', 'error', 'debug'],
-    moduleLevels: {},
-    disabledModules: [],
-    foldChannels: false,
-    page: 2,
-  });
-  expect(ctx.canExpandContextAll()).toBe(false);
-  expect(showToast).toHaveBeenLastCalledWith('web.expandedContextAllToast:2');
-
-  // Step 3: restore brings back exact previous search, error-only level, overrides, disabledModules, fold, and page
+  // Step 2: restore brings back exact previous search, error-only level, overrides, disabledModules, fold, and page
   ctx.restoreContextFilter();
   expect(state).toMatchObject({
     search: 'msg 203',
@@ -1439,6 +1469,82 @@ test('locateEventContext minimally widens filters, preserves module/Debug prefer
     contextReturn: null,
   });
   expect(showToast).toHaveBeenLastCalledWith('web.restoredFilterToast');
+});
+
+test('locateEventContext unlocks target row level/module when hidden after clearing idFilter and aborts cleanly if target is missing', () => {
+  const debugBleEvent = {
+    sequence: 77,
+    timestamp: 77,
+    type: 'channel.ble',
+    data: { level: 'debug', message: 'frame', data: { correlationId: 'trace-1' } },
+  };
+  const infoNetEvent = {
+    sequence: 76,
+    timestamp: 76,
+    type: 'network',
+    data: { request: { method: 'GET', url: 'https://example.com' } },
+  };
+  const allEvents = [infoNetEvent, debugBleEvent];
+  const state = {
+    selectedType: '',
+    selectedCategory: '',
+    channelMinLevel: 'info-error',
+    channelLevels: ['info', 'error'],
+    moduleLevels: {},
+    disabledModules: [],
+    foldChannels: true,
+    failedOnly: false,
+    search: '',
+    idFilter: { kind: 'correlationId', value: 'trace-1' },
+    activeHitIndex: -1,
+    page: 1,
+    contextReturn: null,
+  };
+  const renderDetail = jest.fn();
+  const showToast = jest.fn();
+  const filterFns = html.slice(html.indexOf('function channelLevel('), html.indexOf('function renderLogEntry('));
+  const locateFns = html.slice(html.indexOf('function locateEventContext('), html.indexOf('function applyLayoutWidth('));
+  const ctx = vm.runInNewContext(
+    filterFns + locateFns + '({ locateEventContext, restoreContextFilter, filteredEvents })',
+    {
+      state,
+      PAGE_SIZE: 200,
+      VEHICLE_MODULES: { '4G': 'AppLog', BLE: 'AppBleLog', ECU: 'TFTLog' },
+      isChannelType: type => type.startsWith('channel.'),
+      isFailed: () => false,
+      eventIdentifiers: event => ({ correlationId: event.data?.data?.correlationId }),
+      summary: event => event.data?.message || '',
+      stringify: JSON.stringify,
+      windowEvents: () => allEvents,
+      renderDetail,
+      showToast,
+      $: () => null,
+      t: (key, params) => (params?.page != null ? `${key}:${params.page}` : key),
+      setTimeout: jest.fn(),
+    },
+  );
+
+  // Target is a non-vehicle Debug channel event in the All tab matched via idFilter.
+  ctx.locateEventContext(77);
+  expect(state.idFilter).toBeNull();
+  expect(state.channelLevels).toEqual(expect.arrayContaining(['info', 'error', 'debug']));
+  expect(ctx.filteredEvents().map(e => e.sequence)).toContain(77);
+  expect(renderDetail).toHaveBeenCalledTimes(1);
+  expect(showToast).toHaveBeenCalledWith('web.locatedContextToast:1');
+
+  // Restoring returns back to exact idFilter and original Info+Error levels.
+  ctx.restoreContextFilter();
+  expect(state.idFilter).toEqual({ kind: 'correlationId', value: 'trace-1' });
+  expect(state.channelLevels).toEqual(['info', 'error']);
+
+  // Evicted / missing target does not wipe filters or falsely claim success.
+  renderDetail.mockClear();
+  showToast.mockClear();
+  ctx.locateEventContext(9999);
+  expect(state.idFilter).toEqual({ kind: 'correlationId', value: 'trace-1' });
+  expect(state.contextReturn).toBeNull();
+  expect(renderDetail).not.toHaveBeenCalled();
+  expect(showToast).toHaveBeenCalledWith('web.contextNotFound');
 });
 
 test('wide detail layout, sticky channel header, and floating scroll controls are wired in console.html', () => {
@@ -1457,7 +1563,7 @@ test('URL hash serializes and restores active view filters, exact ID, column ove
   const readWriteStart = html.indexOf('function readHash(');
   const readWriteEnd = html.indexOf('function sessionStatus(', readWriteStart);
   const viewStart = html.indexOf('function serializeViewParams(');
-  const viewEnd = html.indexOf('function redactSensitiveText(', viewStart);
+  const viewEnd = html.indexOf('function buildDiagnosticSnippet(', viewStart);
   const state = {
     appId: 'com.demo.app',
     sessionId: 'sess-1234',
@@ -1524,8 +1630,140 @@ test('URL hash serializes and restores active view filters, exact ID, column ove
   expect(pendingHistory).toEqual({ since: 1700000000000, until: 1700000600000 });
 });
 
-test('redactSensitiveText and buildDiagnosticSnippet mask credentials and phones while preserving diagnostic IDs', () => {
-  const start = html.indexOf('function redactSensitiveText(');
+test('URL hash preserves explicit All tab, restores historical tabs absent from live counts, and updates on same-session hashchange', () => {
+  const location = { hash: '' };
+  const history = { replaceState: (_s, _t, next) => { location.hash = next; } };
+  const readWriteStart = html.indexOf('function readHash(');
+  const readWriteEnd = html.indexOf('function sessionStatus(', readWriteStart);
+  const viewStart = html.indexOf('function serializeViewParams(');
+  const viewEnd = html.indexOf('function buildDiagnosticSnippet(', viewStart);
+  const state = {
+    appId: 'com.demo.app',
+    sessionId: 'sess-1234',
+    selectedType: '',
+    selectedCategory: '',
+    search: '',
+    idFilter: null,
+    failedOnly: false,
+    channelMinLevel: 'info-error',
+    channelLevels: ['info', 'error'],
+    disabledModules: [],
+    moduleLevels: {},
+    foldChannels: true,
+    sortOrder: null,
+    history: null,
+    timeWindowPreset: '',
+    page: 1,
+  };
+  const renderDetail = jest.fn();
+  const loadHistory = jest.fn();
+  const cancelLogRequest = jest.fn();
+  const ctx = vm.runInNewContext(
+    html.slice(readWriteStart, readWriteEnd) + html.slice(viewStart, viewEnd)
+      + '({ readHash, writeHash, serializeViewParams, syncViewHash, applyHashParams, applySameSessionHash })',
+    {
+      state,
+      location,
+      history,
+      URLSearchParams,
+      VEHICLE_MODULES: { '4G': 'AppLog', BLE: 'AppBleLog', ECU: 'TFTLog' },
+      ORDINARY_TAB_ORDER: ['network', 'console', 'native', 'zustand', 'navigation', 'track'],
+      isChannelType: type => type.startsWith('channel.'),
+      activeChannelLevels: () => state.channelLevels,
+      orderedTypes: counts => Object.keys(counts),
+      countsByType: () => ({ 'channel.vehicle': 1 }),
+      resolveInitialTab: () => 'channel.vehicle',
+      renderDetail,
+      loadHistory,
+      cancelLogRequest,
+    },
+  );
+
+  // Issue 4: All tab with no other filters still serializes tab=__all__ so recipients do not fall back to Vehicle tab
+  expect(ctx.serializeViewParams()).toBe('tab=__all__');
+  ctx.syncViewHash();
+  expect(location.hash).toBe('#/com.demo.app/sess-1234?tab=__all__');
+  state.selectedType = 'channel.vehicle';
+  ctx.applyHashParams(ctx.readHash().params, { 'channel.vehicle': 1 });
+  expect(state.selectedType).toBe('');
+
+  // Issue 5: Historical link for network tab stays on network even when live window only has channel.vehicle
+  const histRange = ctx.applyHashParams(
+    new URLSearchParams('tab=network&since=1700000000000&until=1700000600000'),
+    { 'channel.vehicle': 1 },
+  );
+  expect(state.selectedType).toBe('network');
+  expect(histRange).toEqual({ since: 1700000000000, until: 1700000600000 });
+
+  // Issue 6: Same-session hashchange resets old filters and applies the incoming share link
+  state.search = 'old-query';
+  state.selectedType = 'channel.vehicle';
+  state.failedOnly = false;
+  ctx.applySameSessionHash(new URLSearchParams('tab=network&q=timeout&failed=1&since=1700000000000&until=1700000600000'));
+  expect(cancelLogRequest).toHaveBeenCalledTimes(1);
+  expect(state).toMatchObject({
+    selectedType: 'network',
+    search: 'timeout',
+    failedOnly: true,
+    page: 1,
+  });
+  expect(renderDetail).toHaveBeenCalledTimes(1);
+  expect(loadHistory).toHaveBeenCalledWith(1700000000000, 1700000600000, 'custom');
+});
+
+test('copyText falls back to document.execCommand when Clipboard API is unavailable or rejected', async () => {
+  const showToast = jest.fn();
+  const focusPrev = jest.fn();
+  let appended = null;
+  const execCommand = jest.fn(() => true);
+  const fakeDoc = {
+    activeElement: { focus: focusPrev },
+    body: {
+      appendChild: node => { appended = node; },
+    },
+    createElement: () => ({
+      value: '',
+      style: {},
+      setAttribute: jest.fn(),
+      focus: jest.fn(),
+      select: jest.fn(),
+      setSelectionRange: jest.fn(),
+      remove: jest.fn(),
+    }),
+    execCommand,
+  };
+
+  // Plain HTTP context: navigator.clipboard is undefined
+  const copyHttp = fn('copyText', 'stopListPolling', {
+    navigator: {},
+    document: fakeDoc,
+    showToast,
+    t: key => key,
+  });
+  copyHttp('http://172.16.55.49:3800/#/app/sess?tab=channel.vehicle', 'web.linkCopied');
+  expect(appended.value).toBe('http://172.16.55.49:3800/#/app/sess?tab=channel.vehicle');
+  expect(execCommand).toHaveBeenCalledWith('copy');
+  expect(focusPrev).toHaveBeenCalledTimes(1);
+  expect(showToast).toHaveBeenCalledWith('web.linkCopied');
+
+  // Clipboard API present but rejects -> still falls back to execCommand
+  showToast.mockClear();
+  execCommand.mockClear();
+  const copyReject = fn('copyText', 'stopListPolling', {
+    navigator: { clipboard: { writeText: () => Promise.reject(new Error('denied')) } },
+    document: fakeDoc,
+    showToast,
+    t: key => key,
+  });
+  copyReject('summary text', 'web.snippetCopied');
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(execCommand).toHaveBeenCalledWith('copy');
+  expect(showToast).toHaveBeenCalledWith('web.snippetCopied');
+});
+
+test('buildDiagnosticSnippet formats structured diagnostic summary with metadata, IDs, and payload', () => {
+  const start = html.indexOf('function buildDiagnosticSnippet(');
   const end = html.indexOf('  loadApps(false);', start);
   const state = {
     session: {
@@ -1544,7 +1782,7 @@ test('redactSensitiveText and buildDiagnosticSnippet mask credentials and phones
   const renderers = html.slice(html.indexOf('function stringify('), html.indexOf('function showToast('));
   const detailFns = html.slice(html.indexOf('function channelLevel('), html.indexOf('function renderLogEntry('));
   const snippetCtx = vm.runInNewContext(
-    renderers + detailFns + html.slice(start, end) + '({ redactSensitiveText, buildDiagnosticSnippet })',
+    renderers + detailFns + html.slice(start, end) + '({ buildDiagnosticSnippet })',
     {
       state,
       LOCALE: 'en',
@@ -1569,12 +1807,10 @@ test('redactSensitiveText and buildDiagnosticSnippet mask credentials and phones
       message: [
         '12-10 19:10:01.120 [Error] AppLog: App->Cloud POST https://api.example.com/commands/lock',
         '12-10 19:10:01.120 [Error] AppLog:  Headers',
-        '12-10 19:10:01.120 [Error] AppLog:   Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcdefghijk1234',
-        '12-10 19:10:01.120 [Error] AppLog:   Cookie: sid=super-secret-cookie',
         '12-10 19:10:01.120 [Error] AppLog:   x-correlation-id: corr-keep-123',
-        '12-10 19:10:01.120 [Error] AppLog:  Body {"phone":"15639297874","pin":"1234","vin":"VIN001"}',
+        '12-10 19:10:01.120 [Error] AppLog:  Body {"action":"lock","vin":"VIN001"}',
         '12-10 19:10:02.420 [Error] AppLog: Cloud->App 504 Gateway Timeout (1300ms)',
-        '12-10 19:10:02.420 [Error] AppLog:  Response Body {"accessToken":"tok_secret_999","commandId":"cmd-keep-456","note":"call 15639297874"}',
+        '12-10 19:10:02.420 [Error] AppLog:  Response Body {"error":"timeout","commandId":"cmd-keep-456"}',
       ].join('\n'),
       data: { correlationId: 'corr-keep-123', commandId: 'cmd-keep-456' },
     },
@@ -1584,20 +1820,8 @@ test('redactSensitiveText and buildDiagnosticSnippet mask credentials and phones
   expect(snippet).toContain('#a1b2');
   expect(snippet).toContain('corrId=corr-keep-123, cmdId=cmd-keep-456');
   expect(snippet).toContain('Garage BLE test');
-  expect(snippet).toContain('Authorization: [REDACTED]');
-  expect(snippet).toContain('Cookie: [REDACTED]');
-  expect(snippet).toContain('"pin": "[REDACTED]"');
-  expect(snippet).toContain('"accessToken": "[REDACTED]"');
-  expect(snippet).toContain('156****7874');
-  expect(snippet).toContain('VIN001');
-  expect(snippet).toContain('cmd-keep-456');
-  expect(snippet).not.toContain('super-secret-cookie');
-  expect(snippet).not.toContain('tok_secret_999');
-  expect(snippet).not.toContain('15639297874');
-  expect(snippet).not.toContain('eyJhbGciOiJIUzI1NiJ9');
-
-  // Even raw prefixed log lines must have Cookie / Authorization redacted
-  const prefixed = snippetCtx.redactSensitiveText('12-10 19:10:01.120 [Error] AppLog:   Cookie: sid=raw-secret');
-  expect(prefixed).toContain('Cookie: [REDACTED]');
-  expect(prefixed).not.toContain('raw-secret');
+  expect(snippet).toContain('POST https://api.example.com/commands/lock');
+  expect(snippet).toContain('Response: 504 Gateway Timeout (1300ms)');
+  expect(snippet).toContain('"vin": "VIN001"');
+  expect(snippet).toContain('"commandId": "cmd-keep-456"');
 });
