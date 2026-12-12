@@ -78,7 +78,7 @@ export const createEnvironmentFeature = (
         } catch (cause) {
           if (!valid()) { return { status: 'disabled' }; }
           error = cause instanceof Error ? cause.message : String(cause);
-          try { apply(previous); } catch { selection = previous; }
+          // The host has already switched; a failed preference write only affects the next launch.
           publish([{ path: 'environment.preferences', message: error }]);
           return { status: 'error', error: cause };
         }

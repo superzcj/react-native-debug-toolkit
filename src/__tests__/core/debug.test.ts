@@ -156,29 +156,30 @@ test('explicit per-feature false removes only that page and its actions', async 
 });
 
 test('setSessionMeta caches pre-ready metadata and forwards updates to HubClient', async () => {
-  const fetch = jest.spyOn(global, 'fetch').mockImplementation(async (_url, init) => {
-    if (init?.method === 'PATCH') {
-      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+  const patchBodies: unknown[] = [];
+  let patchSent!: () => void;
+  const nextPatch = () => new Promise<void>(resolve => { patchSent = resolve; });
+  const first = nextPatch();
+  const fetch = jest.spyOn(global, 'fetch').mockImplementation(async (url, init) => {
+    if (String(url).endsWith('/ready')) {
+      return new Response(JSON.stringify({ ok: true, name: 'react-native-debug-toolkit-hub', protocolVersion: 3 }));
     }
-    return new Response(
-      JSON.stringify({ ok: true, sessionId: 'meta-session', deviceId: 'device', expectedSequence: 1, ackThrough: 0 }),
-      { status: 201 },
-    );
+    if (init?.method === 'PATCH') {
+      patchBodies.push(JSON.parse(String(init.body)));
+      patchSent();
+      return new Response(JSON.stringify({ ok: true }));
+    }
+    return new Response(JSON.stringify({ ok: true, sessionId: JSON.parse(String(init?.body)).sessionId, deviceId: 'device', ackThrough: 0 }), { status: 201 });
   });
-  const host = mount({ enabled: true, connect: { appId: 'meta-app', endpoint: 'http://hub.example.test:3800' } });
+  const host = mount({ enabled: true, connect: { appId: 'meta-app', endpoint: 'http://hub.example.test:3800', autoLive: true } });
   try {
     debug.setSessionMeta({ account: { id: 'pre-ready-user', label: 'Alice' } });
     await debug.ready();
-    for (let i = 0; i < 30; i++) { await Promise.resolve(); }
-    const patches = () => fetch.mock.calls.filter(([, init]) => init?.method === 'PATCH');
-    expect(patches()).toHaveLength(1);
-    expect(JSON.parse(String(patches()[0]?.[1]?.body))).toEqual({
-      meta: { account: { id: 'pre-ready-user', label: 'Alice' } },
-    });
+    await first;
+    const second = nextPatch();
     debug.setSessionMeta(null);
-    for (let i = 0; i < 30; i++) { await Promise.resolve(); }
-    expect(patches()).toHaveLength(2);
-    expect(JSON.parse(String(patches()[1]?.[1]?.body))).toEqual({ meta: null });
+    await second;
+    expect(patchBodies).toEqual([{ meta: { account: { id: 'pre-ready-user', label: 'Alice' } } }, { meta: null }]);
   } finally {
     host.dispose();
     fetch.mockRestore();

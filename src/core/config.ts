@@ -280,7 +280,7 @@ export function normalizeConfig(input?: unknown): NormalizedConfig {
     else {
       const ids = new Set<string>();
       for (let i = 0; i < config.logChannels.length; i++) {
-        const v = config.logChannels[i], path = `logChannels[${i}]`;
+        const v: unknown = config.logChannels[i], path = `logChannels[${i}]`;
         if (!isRecord(v) || !isString(v.id) || !/^[A-Za-z0-9_-]{1,40}$/.test(v.id)
           || !isString(v.title) || !v.title.trim() || v.title.length > 80 || ids.has(v.id)) {
           issues.push({ path, message: 'Expected a unique channel ID and a non-empty title (max 80 characters).' }); continue;

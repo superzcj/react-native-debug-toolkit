@@ -42,7 +42,7 @@ test('metadata admits channel labels and optional categories but rejects malform
   expect(
     validateDeviceMetadata({
       platform: 'ios',
-      logChannels: [{ id: 'channel.telemetry', title: 'Telemetry', categories: ['bad/key'] }],
+      logChannels: [{ id: 'channel.telemetry', title: 'Telemetry', categories: ['BLE', 'ble'] }],
     }),
   ).not.toBeNull();
 });

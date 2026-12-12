@@ -104,6 +104,7 @@ class FakeXMLHttpRequest {
 describe('httpInterceptor XHR and fetch owner leases', () => {
   const originalXhr = globalThis.XMLHttpRequest;
   const originalFetch = globalThis.fetch;
+  const originalRequest = globalThis.Request;
   const originalOpen = FakeXMLHttpRequest.prototype.open;
   const originalSend = FakeXMLHttpRequest.prototype.send;
   const releases: Array<() => void> = [];
@@ -118,6 +119,7 @@ describe('httpInterceptor XHR and fetch owner leases', () => {
     releases.splice(0).forEach((release) => release());
     globalThis.XMLHttpRequest = originalXhr;
     globalThis.fetch = originalFetch;
+    globalThis.Request = originalRequest;
     jest.restoreAllMocks();
   });
 
@@ -264,6 +266,29 @@ describe('httpInterceptor XHR and fetch owner leases', () => {
     expect(emit).toHaveBeenCalledTimes(1);
   });
 
+  it('sends a keepalive POST only to the rewritten origin, preserving its payload and RequestInit', async () => {
+    const sent: Array<[string, string, boolean, string | null, string]> = [];
+    globalThis.fetch = (async (input, init) => {
+      const req = new Request(input instanceof URL ? input.toString() : input, init);
+      sent.push([req.url, req.method, req.keepalive, req.headers.get('x-env'), await req.text()]);
+      return new Response(null);
+    }) as typeof fetch;
+    releases.push(acquireRewriter(Symbol(), url => url.replace('prod.test', 'dev.test')));
+    const req = new Request('https://prod.test/events', { method: 'POST', body: 'event', keepalive: true });
+    await fetch(req, { headers: { 'x-env': 'dev' } });
+    expect(sent).toEqual([['https://dev.test/events', 'POST', true, 'dev', 'event']]);
+    expect(req.bodyUsed).toBe(true);
+  });
+
+  it('rejects an invalid Request override without dispatching to either origin', async () => {
+    const transport = jest.fn(async () => new Response(null));
+    globalThis.fetch = transport;
+    releases.push(acquireRewriter(Symbol(), url => url.replace('prod.test', 'dev.test')));
+    const req = new Request('https://prod.test/events', { method: 'POST', body: 'event' });
+    await expect(fetch(req, { method: 'GET' })).rejects.toMatchObject({ name: 'TypeError', message: expect.stringMatching(/body/i) });
+    expect(transport).not.toHaveBeenCalled();
+  });
+
   it('rewrites native fetch string, URL, and unconsumed Request while skipping consumed Request.bodyUsed and ignored endpoints', async () => {
     const calls: Array<{ url: string; method: string; body: string; header: string | null }> = [];
     const transport = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -297,7 +322,9 @@ describe('httpInterceptor XHR and fetch owner leases', () => {
           .replace('https://prod.test', 'https://dev.test'),
       ),
     );
-    const captured = jest.fn();
+    let captureComplete!: () => void;
+    const completed = new Promise<void>(resolve => { captureComplete = resolve; });
+    const captured = jest.fn(() => { if (captured.mock.calls.length === 3) captureComplete(); });
     releases.push(startFetch(captured));
 
     // 1. Ignored Hub endpoint bypasses BOTH URL rewrite and network capture
@@ -318,7 +345,8 @@ describe('httpInterceptor XHR and fetch owner leases', () => {
       body: '{"item":42}',
     });
     await fetch(unconsumedReq);
-    expect(unconsumedReq.bodyUsed).toBe(false);
+    expect(unconsumedReq.bodyUsed).toBe(true);
+    await completed;
 
     // 4. Consumed Request (bodyUsed === true) safely skips URL rewrite instead of crashing
     const consumedReq = new Request('https://prod.test/v1/consumed', {
@@ -337,7 +365,6 @@ describe('httpInterceptor XHR and fetch owner leases', () => {
     await expect(fetch(consumedReq)).resolves.toBeDefined();
     expect(passthroughTransport).toHaveBeenCalledTimes(1);
 
-    await new Promise(resolve => setImmediate(resolve));
     expect(calls.map(c => [c.url, c.method, c.body, c.header])).toEqual([
       ['http://hub.example.test:3800/api/v1/apps/demo/sessions', 'GET', '', null],
       ['https://dev.test/v1/users', 'GET', '', null],
@@ -348,16 +375,13 @@ describe('httpInterceptor XHR and fetch owner leases', () => {
   });
 
   it('preserves React Native whatwg-fetch _bodyInit on Request rewrite and clips oversized XHR responseText', async () => {
-    const rnReq = Object.create(Request.prototype) as Request & { _bodyInit?: string };
-    Object.assign(rnReq, {
-      url: 'https://prod.test/v1/rn-post',
+    // Use the same Request implementation that ships with React Native.
+    const polyfill = require(require.resolve('whatwg-fetch', { paths: [require.resolve('react-native/package.json')] }));
+    globalThis.Request = polyfill.Request;
+    const rnReq = new Request('https://prod.test/v1/rn-post', {
       method: 'POST',
-      headers: new Headers({ 'content-type': 'application/json' }),
-      body: undefined,
-      bodyUsed: false,
-      mode: 'navigate',
-      _bodyInit: '{"rn":true}',
-      clone: () => ({ text: async () => '{"rn":true}' }),
+      headers: { 'content-type': 'application/json' },
+      body: '{"rn":true}',
     });
 
     let rewrittenBody = '';
@@ -369,19 +393,21 @@ describe('httpInterceptor XHR and fetch owner leases', () => {
       return new Response('{"ok":true}', { status: 200, headers: { 'content-type': 'application/json' } });
     }) as unknown as typeof fetch;
 
-    const capturedFetch = jest.fn();
+    let finishCapture!: () => void;
+    const captureDone = new Promise<void>(resolve => { finishCapture = resolve; });
+    const capturedFetch = jest.fn((_entry: { request: { body?: unknown } }) => finishCapture());
     const capturedXhr = jest.fn();
     releases.push(
       acquireRewriter(Symbol('env-rn'), (url) => url.replace('https://prod.test', 'https://dev.test')),
-      startFetch(capturedFetch),
+      startFetch(entry => capturedFetch(entry)),
       acquireCollector(Symbol('xhr-limit'), capturedXhr),
     );
 
     await fetch(rnReq);
-    await new Promise(resolve => setImmediate(resolve));
+    await captureDone;
     expect(rewrittenUrl).toBe('https://dev.test/v1/rn-post');
     expect(rewrittenBody).toBe('{"rn":true}');
-    expect(capturedFetch.mock.calls[0][0].request.body).toBe('{"rn":true}');
+    expect(capturedFetch.mock.calls[0]![0].request.body).toBe('{"rn":true}');
 
     const huge = 'x'.repeat(100_050);
     const xhr = request('https://prod.test/v1/huge');

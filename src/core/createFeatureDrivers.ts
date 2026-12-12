@@ -6,7 +6,7 @@ import type { ToolkitHubStatus } from './DebugToolkit';
 import { createLogChannelFeature } from '../features/logChannels';
 import { LogChannelTab } from '../features/logChannels/LogChannelTab';
 import type { LogChannelConfig } from '../types/logChannel';
-import { FEATURE_LABELS, isChannelKey } from './featureCatalog';
+import { isChannelKey } from './featureCatalog';
 import type { LogRuntimeContext } from '../utils/logRuntime';
 import { createNetworkFeature } from '../features/network';
 import { createConsoleLogFeature } from '../features/console';
@@ -33,16 +33,6 @@ import type { ConsoleLogEntry } from '../types/logs';
 export interface FeatureDriverBinding extends FeatureDriver {
   feature: DebugFeature<any>;
   actions: Partial<DebugActions>;
-}
-
-function wrapFeature(target: AnyDebugFeature, overrides: PropertyDescriptorMap): AnyDebugFeature {
-  const descriptors = Object.getOwnPropertyDescriptors(target);
-  for (const [key, desc] of Object.entries(descriptors)) {
-    if (key !== 'renderContent' && typeof desc.value === 'function') {
-      descriptors[key] = { ...desc, value: desc.value.bind(target) };
-    }
-  }
-  return Object.create(Object.getPrototypeOf(target), { ...descriptors, ...overrides });
 }
 
 /** One registry per host. All captured instances use the supplied log runtime. */
@@ -165,24 +155,11 @@ export function createFeatureDrivers(services: {
     let live = false;
     let releaseCapabilities: (() => void) | undefined;
     let status: FeatureStatus = { phase: 'initializing', issues: [] };
-    const hasDynamicLabel = Boolean(Object.getOwnPropertyDescriptor(rawFeature, 'label')?.get);
-    const feature = wrapFeature(rawFeature, {
-      name: { value: config.key, enumerable: true, configurable: true },
-      ...(isChannelKey(config.key) || !hasDynamicLabel
-        ? {
-            label: {
-              value: isChannelKey(config.key) ? String(options.title) : FEATURE_LABELS[config.key],
-               enumerable: true,
-              configurable: true,
-            },
-          }
-        : {}),
-      status: {
-        get: () => services.getFeatureStatus?.(config.key) ?? status,
-        enumerable: true,
-        configurable: true,
-      },
-    });
+    const feature: AnyDebugFeature = {
+      ...rawFeature,
+      get label() { return rawFeature.label; },
+      get status() { return services.getFeatureStatus?.(config.key) ?? status; },
+    };
     features.set(config.key, feature);
     if (config.key === 'connect') emitHubStatus();
 

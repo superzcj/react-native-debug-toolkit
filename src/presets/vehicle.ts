@@ -203,15 +203,14 @@ export function transformVehicleLog(input: LogChannelInput): LogChannelInput | n
     status = undefined;
   }
 
-  const { status: _prevStatus, durationMs: _prevDurationMs, ...restInput } = input;
   return {
-    ...restInput,
+    ...input,
     message,
     ...(summary !== undefined ? { summary } : {}),
     ...(category !== undefined ? { category } : {}),
     level,
-    ...(status !== undefined ? { status } : {}),
-    ...(durationMs !== undefined ? { durationMs } : {}),
+    status,
+    durationMs,
     ...(data !== undefined ? { data } : {}),
     ...(attachments !== undefined ? { attachments } : {}),
   };
@@ -221,8 +220,7 @@ export function transformVehicleLog(input: LogChannelInput): LogChannelInput | n
  * Temporary standalone vehicle log channel preset (`react-native-debug-toolkit/presets/vehicle`).
  * Uses only public `LogChannelConfig` contracts so it can be moved directly into a business App repository.
  */
-export function createVehicleLogChannel(overrides: Partial<LogChannelConfig> = {}): LogChannelConfig {
-  const customTransform = overrides.transform;
+export function createVehicleLogChannel(overrides: Partial<Omit<LogChannelConfig, 'transform'>> = {}): LogChannelConfig {
   return {
     id: overrides.id ?? 'vehicle',
     title: overrides.title ?? '整车',
@@ -230,11 +228,6 @@ export function createVehicleLogChannel(overrides: Partial<LogChannelConfig> = {
     ...(overrides.maxLogs === undefined ? {} : { maxLogs: overrides.maxLogs }),
     ...(overrides.maxBytes === undefined ? {} : { maxBytes: overrides.maxBytes }),
     categories: overrides.categories ?? VEHICLE_CHANNEL_CATEGORIES,
-    transform: customTransform
-      ? (input) => {
-          const normalized = transformVehicleLog(input);
-          return normalized === null ? null : customTransform(normalized);
-        }
-      : transformVehicleLog,
+    transform: transformVehicleLog,
   };
 }

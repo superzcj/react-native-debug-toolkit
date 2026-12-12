@@ -212,7 +212,7 @@ function ensureXhrInstalled(): void {
   };
   const requests = new WeakMap<XMLHttpRequestLike, RequestState>();
 
-  const openWrapper: XMLHttpRequestLike['open'] = function (method, url, ...args) {
+  const openWrapper: XMLHttpRequestLike['open'] = function (this: XMLHttpRequestLike, method, url, ...args) {
     requests.get(this)?.dispose?.();
     requests.delete(this);
     const rawUrl = typeof url === 'string' ? url : String(url ?? '');
@@ -241,13 +241,13 @@ function ensureXhrInstalled(): void {
     return originalOpen.call(this, method, rewritten ? effectiveUrl : url, ...args);
   };
 
-  const setHeaderWrapper: XMLHttpRequestLike['setRequestHeader'] = function (header, value) {
+  const setHeaderWrapper: XMLHttpRequestLike['setRequestHeader'] = function (this: XMLHttpRequestLike, header, value) {
     const state = requests.get(this);
     if (state) state.headers[header] = value;
     return originalSetHeader.call(this, header, value);
   };
 
-  const sendWrapper: XMLHttpRequestLike['send'] = function (body) {
+  const sendWrapper: XMLHttpRequestLike['send'] = function (this: XMLHttpRequestLike, body) {
     const state = requests.get(this);
     if (!state || !state.collectors.some((item) => xhrCollectors.get(item.owner) === item)) {
       return originalSend.call(this, body);
@@ -379,8 +379,8 @@ function shouldReadBody(contentType: string): boolean {
   );
 }
 
-function getPolyfillBody(request: Request): BodyInit | undefined {
-  const internal = request as unknown as { _bodyInit?: BodyInit; _bodyText?: string };
+function getPolyfillBody(request: Request): RequestInit['body'] {
+  const internal = request as unknown as { _bodyInit?: RequestInit['body']; _bodyText?: string };
   return internal._bodyInit !== undefined ? internal._bodyInit : internal._bodyText;
 }
 
@@ -420,42 +420,28 @@ function describeFetch(url: string, request: Request | null, init?: RequestInit)
   };
 }
 
-function rewriteFetchRequest(
-  request: Request,
-  rewrittenUrl: string,
-  init?: RequestInit,
-): Request | null {
-  if (request.bodyUsed) return null;
-  try {
-    const method = init?.method ?? request.method ?? 'GET';
-    const upperMethod = method.toUpperCase();
-    const canCarryBody = upperMethod !== 'GET' && upperMethod !== 'HEAD';
-    const hasInitBodyOverride = init?.body != null;
-    const hasStreamBody = request.body != null;
-    const body = !canCarryBody || hasInitBodyOverride
-      ? undefined
-      : hasStreamBody
-        ? request.clone().body
-        : getPolyfillBody(request);
-    const nextInit: RequestInit & { duplex?: 'half' } = {
-      method,
-      headers: request.headers,
-      ...(request.credentials ? { credentials: request.credentials } : {}),
-      ...(request.mode && request.mode !== 'navigate' ? { mode: request.mode } : {}),
-      ...(request.cache ? { cache: request.cache } : {}),
-      ...(request.redirect ? { redirect: request.redirect } : {}),
-      ...(request.referrer ? { referrer: request.referrer } : {}),
-      ...(request.referrerPolicy ? { referrerPolicy: request.referrerPolicy } : {}),
-      ...(request.integrity ? { integrity: request.integrity } : {}),
-      ...(typeof request.keepalive === 'boolean' ? { keepalive: request.keepalive } : {}),
-      ...(request.signal ? { signal: request.signal } : {}),
-      ...(body !== undefined ? { body } : {}),
-      ...(hasStreamBody && body !== undefined ? { duplex: 'half' } : {}),
-    };
-    return new Request(rewrittenUrl, nextInit);
-  } catch {
-    return null;
-  }
+async function rewriteFetchRequest(input: Request, url: string, init?: RequestInit): Promise<Request> {
+  // Let the platform validate overrides and transfer ownership of the original body.
+  const request = new Request(input, init);
+  const body = request.body == null ? getPolyfillBody(request)
+    : request.keepalive ? await request.arrayBuffer() : request.body;
+  const options = {
+    method: request.method,
+    headers: request.headers,
+    credentials: request.credentials,
+    mode: request.mode,
+    cache: request.cache,
+    redirect: request.redirect,
+    referrer: request.referrer,
+    referrerPolicy: request.referrerPolicy as RequestInit['referrerPolicy'],
+    integrity: request.integrity,
+    keepalive: request.keepalive,
+    signal: request.signal,
+    // RN's ambient BodyInit omits streams supported by native fetch implementations.
+    body: body as RequestInit['body'],
+    ...(request.body != null && !request.keepalive ? { duplex: 'half' as const } : {}),
+  };
+  return new Request(url, options);
 }
 
 async function readResponseData(response: Response): Promise<unknown> {
@@ -551,18 +537,14 @@ function ensureFetchInstalled(): void {
     const rewriter = getActiveRewriter();
     if (rewriter) {
       const candidate = safeRead(() => rewriter.rewrite(originalUrl)) ?? originalUrl;
-      if (candidate !== originalUrl) {
+      if (candidate !== originalUrl && (!request?.bodyUsed || init?.body != null)) {
+        effectiveUrl = candidate;
+        alreadyRewritten = true;
         if (request) {
-          const rewrittenReq = rewriteFetchRequest(request, candidate, init);
-          if (rewrittenReq) {
-            effectiveInput = rewrittenReq;
-            effectiveUrl = candidate;
-            alreadyRewritten = true;
-          }
+          effectiveInput = await rewriteFetchRequest(request, candidate, init);
+          init = undefined;
         } else {
           effectiveInput = candidate;
-          effectiveUrl = candidate;
-          alreadyRewritten = true;
         }
       }
     }

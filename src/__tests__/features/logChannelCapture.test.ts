@@ -1,3 +1,4 @@
+import { createVehicleLogChannel } from '../../presets/vehicle';
 import { createLogChannelFeature } from '../../features/logChannels';
 import { createLogRuntime } from '../../utils/logRuntime';
 import { MemoryStorageAdapter } from '../../utils/StorageAdapter';
@@ -16,6 +17,19 @@ const ctx = () => ({
   setStatus: jest.fn(),
 });
 afterEach(() => jest.useRealTimers());
+test('vehicle redaction cannot fall back to raw input when JS passes a transform override', async () => {
+  const r = runtime();
+  const pushHub = jest.fn();
+  const overrides = { title: 'Vehicle', transform: () => { throw new Error('custom transform failed'); } };
+  const f = createLogChannelFeature(createVehicleLogChannel(overrides), r, pushHub);
+  try {
+    await f.start(ctx());
+    expect(f.record({ message: 'set_power_on_pin=1234' })).toBe('recorded');
+    const redacted = expect.objectContaining({ message: 'set_power_on_pin=[redacted len=4]' });
+    expect(pushHub).toHaveBeenCalledWith(redacted);
+    expect(f.getSnapshot()).toEqual([redacted]);
+  } finally { f.dispose(); r.dispose(); }
+});
 test('capture preserves original data and timestamp while summary remains separate', async () => {
   const r = runtime(),
     f = createLogChannelFeature(options, r);

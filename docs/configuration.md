@@ -70,6 +70,7 @@ Register up to 16 dedicated domain log tabs with top-level `logChannels?: readon
 - Optional `enabled?: boolean` (default `true`), `maxLogs?: number` (`1..10000`, default `1000`), and `maxBytes?: number` (`16384..16777216`, default `2097152`) bound retention.
 - Optional `categories?: readonly string[]` (`1..8` unique labels, `1..24` UTF-8 bytes each, normalized to uppercase) predeclares fixed category filters; channels declaring `2..4` categories also unlock the aligned multi-column swimlane view in the Hub Web Console.
 - Optional `transform?: (input: LogChannelInput) => LogChannelInput | null` normalizes, redacts, or enriches (`summary`, `category`, `level`, `status`, `durationMs`) records at capture time after `source.sequence` deduplication; returning `null` drops noisy records while advancing the source watermark, and thrown exceptions safely fall back to the sanitized original record.
+- With `createVehicleLogChannel()` from `react-native-debug-toolkit/presets/vehicle`, you can override the title, categories, and storage limits. The preset owns its `transform` so an override cannot bypass PIN redaction.
 
 ## Sidebar tab order
 

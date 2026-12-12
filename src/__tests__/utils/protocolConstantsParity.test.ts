@@ -34,7 +34,7 @@ describe('App and Hub protocol v3 parity', () => {
     (AppState as { currentState: string }).currentState = 'active';
     let serverProtocol = 2;
     const client = new HubClient({
-      featureProvider: { features: [], subscribe: () => () => {} },
+      featureProvider: { features: [] },
       fetch: async (url, init) => {
         const body = init.body ? JSON.parse(init.body) : {};
         if (url.endsWith('/sessions')) {
@@ -82,7 +82,7 @@ describe('App and Hub protocol v3 parity', () => {
     (AppState as { currentState: string }).currentState = 'active';
     const requests: Array<{ url: string; body: Record<string, unknown> }> = [];
     const client = new HubClient({
-      featureProvider: { features: [], subscribe: () => () => {} },
+      featureProvider: { features: [] },
       fetch: async (url, init) => {
         const body = init.body ? JSON.parse(init.body) : {};
         requests.push({ url, body });

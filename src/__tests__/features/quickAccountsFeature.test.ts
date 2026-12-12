@@ -142,6 +142,7 @@ describe('atomic account source and serialized switching', () => {
     if (change === 'dispose') { feature.dispose(); }
     else { data.update({ items: change === 'replace' ? [{ ...a }, b] : change === 'remove' ? [b] : [a, b], scopeKey: change === 'scope' ? 'two' : 'one' }); }
     expect(signal.aborted).toBe(true);
+    expect(feature.getSnapshot().busy).toBe(true);
     await expect(feature.actions.switchTo('b')).resolves.toEqual({ status: change === 'dispose' ? 'disabled' : 'busy' });
     login.resolve();
     await expect(switching).resolves.toEqual({ status: 'superseded' });
@@ -152,6 +153,10 @@ describe('atomic account source and serialized switching', () => {
     expect(rt.preferenceStorage.getItem('react-native-debug-toolkit.quick-accounts.last:one')).toBeNull();
     expect(rt.preferenceStorage.getItem('react-native-debug-toolkit.quick-accounts.last:two')).toBeNull();
     expect(feature.getViewState().lastUsedAccountId).toBeNull();
+    if (change !== 'dispose') {
+      await expect(feature.actions.switchTo('b')).resolves.toEqual({ status: 'success' });
+      expect(onSwitch).toHaveBeenCalledTimes(2);
+    }
   });
 
   it('invalid dynamic snapshots cancel work and release the source', async () => {

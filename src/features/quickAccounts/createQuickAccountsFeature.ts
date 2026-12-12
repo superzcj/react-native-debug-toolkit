@@ -141,7 +141,6 @@ export function createQuickAccountsFeature<A extends DebugAccount = DebugAccount
   let lifecycle: AbortController | undefined;
   let active = false;
   let failed = false;
-  let busy = false;
   let status: FeatureStatus = { phase: 'empty', issues: [] };
   let release: (() => void) | undefined;
   let lastUsedAccountId: string | null = null;
@@ -208,11 +207,7 @@ export function createQuickAccountsFeature<A extends DebugAccount = DebugAccount
   };
 
   const invalidateInFlight = () => {
-    const op = inFlight;
-    if (!op) { return; }
-    inFlight = undefined;
-    busy = false;
-    op.abort.abort();
+    inFlight?.abort.abort();
   };
 
   const fail = (error: unknown) => {
@@ -242,20 +237,20 @@ export function createQuickAccountsFeature<A extends DebugAccount = DebugAccount
 
   const switchTo = async (id: string): Promise<AccountSwitchResult> => {
     if (!current() || failed) { return { status: 'disabled' }; }
-    if (busy) { return { status: 'busy' }; }
+    if (inFlight) { return { status: 'busy' }; }
     const account = state.items.find(item => item.id === id);
     if (!account) { return { status: 'not_found' }; }
     if (!options.onSwitch) { return { status: 'not_configured' }; }
 
     const op = { scope: state.scopeKey!, target: account, lifecycle, abort: new AbortController() };
     inFlight = op;
-    busy = true;
     errorMessage = null;
     status = { phase: 'ready', issues: [] };
     lastResult = 'idle';
     notify();
 
     try {
+      if (!isOpValid(op)) { return { status: 'superseded' }; }
       try {
         await options.onSwitch(account, { signal: op.abort.signal });
       } catch (error) {
@@ -273,6 +268,7 @@ export function createQuickAccountsFeature<A extends DebugAccount = DebugAccount
       invalidateHydration();
       notify();
 
+      if (!isOpValid(op)) { return { status: 'superseded' }; }
       try { await runtime.preferenceStorage.setItem(getQuickAccountsLastUsedStorageKey(op.scope), account.id); }
       catch (error) { if (isOpValid(op)) { showError(error, 'accounts.preferences'); } }
       if (!isOpValid(op)) { return { status: 'superseded' }; }
@@ -291,7 +287,6 @@ export function createQuickAccountsFeature<A extends DebugAccount = DebugAccount
     } finally {
       if (inFlight === op) {
         inFlight = undefined;
-        busy = false;
         notify();
       }
     }
@@ -354,7 +349,7 @@ export function createQuickAccountsFeature<A extends DebugAccount = DebugAccount
       accounts, scopeKey: state.scopeKey!, contextLabel: state.contextLabel,
       isAuthenticated: state.isAuthenticated, currentAccountId: state.currentId ?? null,
       currentAccountDetails: (state.currentDetails ?? []).map(detail => ({ ...detail })),
-      lastUsedAccountId, busy,
+      lastUsedAccountId, busy: !!inFlight,
       switchConfigured: !!options.onSwitch,
       lastResult, errorMessage, copy: getDefaultQuickAccountsCopy(),
     };
@@ -388,7 +383,7 @@ export function createQuickAccountsFeature<A extends DebugAccount = DebugAccount
     switchAccount: switchTo,
     waitForStorage,
     getViewState, getStatus: () => status,
-    getSnapshot: () => ({ accountCount: state.items.length, busy, lastResult }),
+    getSnapshot: () => ({ accountCount: state.items.length, busy: !!inFlight, lastResult }),
     subscribe: listener => { listeners.add(listener); return () => { listeners.delete(listener); }; },
   };
 }

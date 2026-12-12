@@ -198,7 +198,7 @@ describe('buildFeatureSummary', () => {
 
   it('sessionHistory & nativeLogs: delegate to feature getSummary', () => {
     const history = builtInFeature('history');
-    expect(buildFeatureSummary(history, null).capabilityText).toBe('Browse logs from previous app sessions');
+    expect(buildFeatureSummary(history, null).capabilityText).toBe('Session log recording and replay');
 
     const native = builtInFeature('native');
     const nativeSummary = buildFeatureSummary(native, [

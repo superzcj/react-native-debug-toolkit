@@ -610,9 +610,11 @@ export class HubClient {
     const url = this._sessionUrl();
     if (!url || !this._canSend() || !this._session || this._terminal()) return false;
     if (!this._buffer.inFlight) {
-      const nextMetaJson = this._buffer.headBoundary;
-      if (nextMetaJson !== undefined && (!this._syncPaused || this._once)) {
+      if (this._buffer.headBoundary !== undefined && (!this._syncPaused || this._once)) {
         if (!await this._syncSessionMeta() || !this._current(generation)) return false;
+        // A later account switch can update the boundary while PATCH is pending.
+        const nextMetaJson = this._buffer.headBoundary;
+        if (nextMetaJson === undefined) return true; // A priority copy is now at the head.
         this._buffer.takeHead();
         if (this._once) this._once.remaining--;
         this._sessionMetaJson = nextMetaJson;

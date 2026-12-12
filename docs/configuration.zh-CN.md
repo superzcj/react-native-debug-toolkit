@@ -70,6 +70,7 @@
 - 可选 `enabled?: boolean`（默认 `true`）、`maxLogs?: number`（`1..10000`，默认 `1000`）与 `maxBytes?: number`（`16384..16777216`，默认 `2097152`）。
 - 可选 `categories?: readonly string[]`（`1..8` 个唯一分类标签，每项 `1..24` UTF-8 字节，自动归一化为大写）预声明固定分类筛选胶囊；声明 `2..4` 个分类的通道在电脑端 Hub Web Console 中自动支持多列并排时间轴视图。
 - 可选 `transform?: (input: LogChannelInput) => LogChannelInput | null` 在 `source.sequence` 去重推进水位线之后、落盘与上报之前执行采集端归一化与脱敏（可提取 `summary`、`category`、`level`、`status`、`durationMs`）；返回 `null` 可丢弃高频噪声日志而不影响去重水位线，回调抛错时自动降级保留净化后的原始输入，绝不阻塞宿主 App。
+- 使用 `react-native-debug-toolkit/presets/vehicle` 的 `createVehicleLogChannel()` 时，可以覆盖标题、分类和存储上限，但不能覆盖预设的 `transform`，以免绕过 PIN 脱敏。
 
 ## 侧栏页签顺序
 

@@ -764,6 +764,41 @@ describe('HubClient transport', () => {
     } finally { client.disconnect(); }
   });
 
+  it('uses the latest queued account when an earlier metadata PATCH finishes', async () => {
+    jest.useFakeTimers();
+    let finishPatch!: () => void;
+    const pending = new Promise<void>(resolve => { finishPatch = resolve; });
+    const accounts = new Map<string, string>();
+    const delivered: Array<[string | undefined, string]> = [];
+    const client = new HubClient({ featureProvider: createFeatureProvider(), fetch: async (url, init) => {
+      const body = JSON.parse(init.body!);
+      if (url.endsWith('/sessions')) return response(201, { ...openBody, sessionId: body.sessionId });
+      if (init.method === 'PATCH') {
+        accounts.set(url, body.meta.account.id);
+        if (body.meta.account.id === 'A') await pending;
+      }
+      if (url.endsWith('/events')) {
+        delivered.push([accounts.get(url.slice(0, -'/events'.length)), body.events[0].data.message]);
+        return response(200, { ok: true, ackThrough: body.events.at(-1).sequence, rejected: [] });
+      }
+      return response(200, { ok: true });
+    } });
+    try {
+      client.configure({ appId: 'app', endpoint: 'http://hub:3800' });
+      client.setSessionMeta({ account: { id: 'A' } });
+      client.connect({ live: true });
+      await jest.advanceTimersByTimeAsync(1);
+      expect([...accounts.values()]).toEqual(['A']);
+      client.setSessionMeta({ account: { id: 'B' } });
+      await jest.advanceTimersByTimeAsync(1);
+      client.setSessionMeta({ account: { id: 'C' } });
+      client.capture('console', { message: 'C log' });
+      finishPatch();
+      await jest.advanceTimersByTimeAsync(500);
+      expect(delivered).toEqual([['C', 'C log']]);
+    } finally { client.disconnect(); }
+  });
+
   it('stores logs under separate account sessions through the actual Hub API', async () => {
     const fs = require('node:fs');
     const os = require('node:os');
@@ -912,7 +947,7 @@ describe('HubClient transport', () => {
       client.configure({ appId: 'app', endpoint: 'http://hub:3800' });
       client.setSessionMeta({ account: { id: 'A' } });
       client.connect();
-      await flushPromises();
+      await jest.advanceTimersByTimeAsync(0);
       expect(patchAttempts).toBe(1);
       expect(client.getStatus().state).toBe('hub_not_ready');
 
