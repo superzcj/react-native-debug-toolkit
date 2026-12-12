@@ -8,6 +8,7 @@ export type { DebugSource, StateAdapter } from './types/source';
 export type {
   DebugActions, DebugReport, ReadyResult, FeatureStatus, FeaturePhase,
   AccountsActions, EnvironmentActions, AccountSwitchResult, CopyResult, DeliveryStatus,
+  SessionMeta, SessionMetaAccount, SessionMetaItem,
 } from './types/debug';
 export type { FeatureConfig } from './types/feature';
 export type { FeatureKey, LogFeatureKey } from './core/featureCatalog';

@@ -12,6 +12,8 @@ export interface PendingEvent {
   json: string;
   bytes: number;
   copy?: { finish(error?: string): void };
+  nextMetaJson?: string;
+  gapDropped?: number;
 }
 
 export interface Batch {
@@ -55,6 +57,9 @@ export class HubEventBuffer {
   private _pending: Array<PendingEvent | undefined> = [];
   private _head = 0;
   private _pendingBytes = 0;
+  private _boundaryCount = 0;
+  private _queuedGapCount = 0;
+  private _queuedGapDropped = 0;
   private _gap = new Map<string, number>();
 
   inFlight: Batch | null = null;
@@ -65,7 +70,7 @@ export class HubEventBuffer {
   }
 
   get queued(): number {
-    return this.count + (this.inFlight?.count ?? 0);
+    return this.count - this._boundaryCount - this._queuedGapCount + (this.inFlight?.count ?? 0);
   }
 
   get numbered(): number {
@@ -76,6 +81,10 @@ export class HubEventBuffer {
     return this._gap.size > 0;
   }
 
+  get hasBoundary(): boolean {
+    return this._boundaryCount > 0;
+  }
+
   get headEvent(): PendingEvent | undefined {
     return this._pending[this._head];
   }
@@ -84,14 +93,21 @@ export class HubEventBuffer {
     return this._pending[this._head]?.copy;
   }
 
+  get headBoundary(): string | undefined {
+    return this._pending[this._head]?.nextMetaJson;
+  }
+
   dropped(extraGap?: Map<string, number>): number {
-    return [...this._gap.values(), ...(extraGap?.values() ?? [])].reduce((sum, n) => sum + n, 0);
+    return (
+      this._queuedGapDropped +
+      [...this._gap.values(), ...(extraGap?.values() ?? [])].reduce((sum, n) => sum + n, 0)
+    );
   }
 
   fits(entry: PendingEvent): boolean {
     return (
       entry.bytes <= MAX_EVENT_WIRE_BYTES &&
-      this.count + (this.inFlight?.count ?? 0) < MAX_BUFFER_EVENTS &&
+      this.count - this._boundaryCount - this._queuedGapCount + (this.inFlight?.count ?? 0) < MAX_BUFFER_EVENTS &&
       this._pendingBytes + (this.inFlight?.bytes ?? 0) + entry.bytes <= MAX_BUFFER_BYTES
     );
   }
@@ -116,13 +132,60 @@ export class HubEventBuffer {
     }
   }
 
+  queueGap(): void {
+    if (!this._gap.size) return;
+    const dropped = [...this._gap.values()].reduce((sum, n) => sum + n, 0);
+    const event = encodeHubEvent(
+      'gap',
+      { dropped, byType: Object.fromEntries(this._gap), stage: 'hub-buffer' },
+      Date.now(),
+      'warn',
+    );
+    event.gapDropped = dropped;
+    this._pending.push(event);
+    this._pendingBytes += event.bytes;
+    this._queuedGapCount++;
+    this._queuedGapDropped += dropped;
+    this._gap.clear();
+  }
+
+  pushOrUpdateBoundary(nextMetaJson: string): void {
+    this.queueGap();
+    const lastIdx = this._pending.length - 1;
+    const last = lastIdx >= this._head ? this._pending[lastIdx] : undefined;
+    if (last?.nextMetaJson !== undefined) {
+      last.nextMetaJson = nextMetaJson;
+    } else {
+      this._pending.push({ json: '', bytes: 0, nextMetaJson });
+      this._boundaryCount++;
+    }
+  }
+
+  updateLastBoundary(nextMetaJson: string): void {
+    for (let i = this._pending.length - 1; i >= this._head; i--) {
+      const pending = this._pending[i];
+      if (pending?.nextMetaJson !== undefined) {
+        pending.nextMetaJson = nextMetaJson;
+        break;
+      }
+    }
+  }
+
   prependCopy(event: PendingEvent): void {
     this._pending.splice(this._head, 0, event);
     this._pendingBytes += event.bytes;
   }
 
   takeHead(): void {
-    this._pendingBytes -= this._pending[this._head]!.bytes;
+    const event = this._pending[this._head]!;
+    this._pendingBytes -= event.bytes;
+    if (event.gapDropped) {
+      this._queuedGapCount--;
+      this._queuedGapDropped -= event.gapDropped;
+    }
+    if (event.nextMetaJson !== undefined) {
+      this._boundaryCount--;
+    }
     this._pending[this._head++] = undefined;
     if (this._head >= 256 && this._head * 2 >= this._pending.length) {
       this._pending = this._pending.slice(this._head);
@@ -165,11 +228,12 @@ export class HubEventBuffer {
     };
 
     for (let i = 0; i < count; i++) {
+      if (this._pending[this._head]?.nextMetaJson !== undefined) break;
       if (!add(this._pending[this._head]!)) break;
       this.takeHead();
       if (once) once.remaining--;
     }
-    if (!copy && canSendLogs && gap.size && pieces.length < MAX_BATCH_EVENTS) {
+    if (!copy && canSendLogs && !this._boundaryCount && gap.size && pieces.length < MAX_BATCH_EVENTS) {
       const dropped = [...gap.values()].reduce((sum, n) => sum + n, 0);
       const gapEvent = encodeHubEvent(
         'gap',
@@ -201,6 +265,8 @@ export class HubEventBuffer {
     this.inFlight?.copy?.finish('Copy delivery is unknown because the connection changed.');
     this._pending = [];
     this._head = this._pendingBytes = 0;
+    this._boundaryCount = 0;
+    this._queuedGapCount = this._queuedGapDropped = 0;
     extraGap?.clear();
     this._gap = new Map();
   }

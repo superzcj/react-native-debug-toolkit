@@ -135,7 +135,9 @@ export function createFeatureDrivers(services: {
         actions.track = (name, data) => track.record({ eventName: name, ...(data === undefined ? {} : { data }) }); break;
       }
       case 'connect':
-        rawFeature = createDevConnectFeature(options, { client: hubClient, isDebugBuild: services.debugBuild }); break;
+        rawFeature = createDevConnectFeature(options, { client: hubClient, isDebugBuild: services.debugBuild });
+        actions.setSessionMeta = meta => hubClient.setSessionMeta(meta);
+        break;
       case 'clipboard': rawFeature = createClipboardFeature({}, copy); actions.copyToComputer = copy; break;
       case 'history': rawFeature = createSessionHistoryFeature(services.logs); break;
       case 'environment': {

@@ -1,5 +1,5 @@
 import React from 'react';
-import { withDebugToolkit, debug, type DebugToolkitConfig, type DebugAccount, type AccountsSnapshot, type DebugSource, type DebugQuickAction, type EnvironmentSwitchResult } from '../src';
+import { withDebugToolkit, debug, type DebugToolkitConfig, type DebugAccount, type AccountsSnapshot, type DebugSource, type DebugQuickAction, type EnvironmentSwitchResult, type SessionMeta, type SessionMetaAccount, type SessionMetaItem } from '../src';
 // @ts-expect-error Old bootstrap and default export were removed.
 import initializeDebugToolkit from '../src';
 // @ts-expect-error Old factories, Provider, hooks and utility exports were removed.
@@ -79,6 +79,11 @@ const invalidRef = { navigation: { ref: { current: {} } } } satisfies DebugToolk
 debug.track('checkout', { total: 20 });
 debug.state('cart', { action: 'add', before: 0, after: 1 });
 debug.navigation({ action: 'navigate', to: 'Cart' });
+const sessionAccount: SessionMetaAccount = { id: 'acc-1', label: 'Demo User' };
+const sessionItem: SessionMetaItem = { id: 'item-1', label: 'Primary', detail: 'Owner', active: true };
+const sessionMeta: SessionMeta = { account: sessionAccount, items: [sessionItem], tags: { env: 'dev' } };
+debug.setSessionMeta(sessionMeta);
+debug.setSessionMeta(null);
 const envSwitchResult: Promise<EnvironmentSwitchResult> = debug.environment.switchTo('staging');
 void envSwitchResult;
 // @ts-expect-error Legacy account rollback option was removed.

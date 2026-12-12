@@ -20,6 +20,7 @@ export const debug: DebugActions = {
   navigation: event => active()?.actions.navigation(event),
   copyToComputer: (text, options) => active()?.actions.copyToComputer(text, options)
     ?? copyToComputer(text, { ...options, enabled: false, channels: {} }),
+  setSessionMeta: meta => active()?.actions.setSessionMeta(meta),
   environment: {
     switchTo: id => active()?.actions.environment.switchTo(id) ?? Promise.resolve({ status: 'disabled' }),
   },

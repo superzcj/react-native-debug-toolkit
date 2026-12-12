@@ -5,7 +5,7 @@ const path = require('path');
 const { DatabaseSync } = require('node:sqlite');
 const { generateDeviceId } = require('../protocol/deviceId');
 const { createEventEnvelope, createControlRecord } = require('../protocol/envelope');
-const { STALE_TIMEOUT_MS, MAX_ENVELOPE_BYTES } = require('../protocol/constants');
+const { STALE_TIMEOUT_MS, MAX_ENVELOPE_BYTES, SESSION_NOTE_MAX_CHARS } = require('../protocol/constants');
 const { validateWireEvent } = require('../protocol/validation');
 const { TIME_CLIP_MS, parseIsoInstant, toIsoInstant } = require('../protocol/time');
 
@@ -68,7 +68,7 @@ class SessionStore {
       this._db.exec("CREATE TABLE session_state (" +
         "id INTEGER PRIMARY KEY CHECK (id = 1), app_id TEXT NOT NULL, device_json TEXT NOT NULL," +
         "device_id TEXT NOT NULL, ack INTEGER NOT NULL, last_seen_at TEXT NOT NULL," +
-        "started_at TEXT NOT NULL, sync_state TEXT NOT NULL, source_ip TEXT NOT NULL, note TEXT);" +
+        "started_at TEXT NOT NULL, sync_state TEXT NOT NULL, source_ip TEXT NOT NULL, note TEXT, meta_json TEXT);" +
         "CREATE TABLE events (sequence INTEGER PRIMARY KEY, ts INTEGER NOT NULL," +
         "received_at TEXT NOT NULL, type TEXT NOT NULL, severity TEXT NOT NULL, data_json TEXT NOT NULL);" +
         "CREATE INDEX idx_events_type ON events(type, sequence);" +
@@ -198,14 +198,30 @@ class SessionStore {
     return this._channelIds ??= new Set(this._device().logChannels?.map(channel => channel.id));
   }
 
+  _meta() {
+    const raw = this._state?.meta_json ?? null;
+    if (this._metaCacheRaw === raw) return this._metaCache;
+    this._metaCacheRaw = raw;
+    if (!raw) {
+      this._metaCache = null;
+      return null;
+    }
+    try {
+      this._metaCache = JSON.parse(raw);
+    } catch {
+      this._metaCache = null;
+    }
+    return this._metaCache;
+  }
+
   setNote(rawNote) {
     if (this._purged) return { ok: false, code: 'SESSION_EXPIRED' };
     if (rawNote !== null && typeof rawNote !== 'string') {
       return { ok: false, code: 'INVALID_ARGUMENT', message: 'note must be a string or null' };
     }
     const note = rawNote?.replace(/\s+/g, ' ').trim() || null;
-    if (note && note.length > 120) {
-      return { ok: false, code: 'INVALID_ARGUMENT', message: 'note must be at most 120 characters' };
+    if (note && note.length > SESSION_NOTE_MAX_CHARS) {
+      return { ok: false, code: 'INVALID_ARGUMENT', message: `note must be at most ${SESSION_NOTE_MAX_CHARS} characters` };
     }
     const archived = !this._db;
     this._openWriter();
@@ -229,6 +245,33 @@ class SessionStore {
     }
   }
 
+  setMeta(meta) {
+    if (this._purged) return { ok: false, code: 'SESSION_EXPIRED' };
+    const metaJson = meta ? JSON.stringify(meta) : null;
+    const archived = !this._db;
+    this._openWriter();
+    try {
+      this._db.exec('BEGIN IMMEDIATE');
+      try {
+        if (!Object.hasOwn(this._state, 'meta_json')
+            && !this._db.prepare('PRAGMA table_info(session_state)').all().some(column => column.name === 'meta_json')) {
+          this._db.exec('ALTER TABLE session_state ADD COLUMN meta_json TEXT');
+        }
+        this._db.prepare('UPDATE session_state SET meta_json = ? WHERE id = 1').run(metaJson);
+        this._db.exec('COMMIT');
+      } catch (error) {
+        try { this._db.exec('ROLLBACK'); } catch { /* SQLite may already have rolled back. */ }
+        throw error;
+      }
+      this._state.meta_json = metaJson;
+      this._metaCacheRaw = metaJson;
+      this._metaCache = meta;
+      return { ok: true, meta };
+    } finally {
+      if (archived) this.archive();
+    }
+  }
+
   heartbeat(syncState) {
     if (this._purged) return { ok: false, code: 'SESSION_EXPIRED' };
     this._state.last_seen_at = new Date().toISOString();
@@ -243,7 +286,8 @@ class SessionStore {
       device: this._device(), ackThrough: state.ack, startedAt: state.started_at,
       lastSeenAt: state.last_seen_at,
       connectionState: Date.now() - Date.parse(state.last_seen_at) <= STALE_TIMEOUT_MS ? 'active' : 'stale',
-      syncState: state.sync_state, sourceIp: state.source_ip, truncated: false, note: state.note ?? null,
+      syncState: state.sync_state, sourceIp: state.source_ip, truncated: false,
+      note: state.note ?? null, meta: this._meta(),
     };
   }
 

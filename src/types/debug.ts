@@ -47,6 +47,25 @@ export interface DebugReport {
   sessionId?: string;
 }
 
+export interface SessionMetaAccount {
+  id?: string;
+  label?: string;
+}
+
+export interface SessionMetaItem {
+  id: string;
+  label?: string;
+  detail?: string;
+  active?: boolean;
+}
+
+export interface SessionMeta {
+  account?: SessionMetaAccount;
+  items?: readonly SessionMetaItem[];
+  omittedItems?: number;
+  tags?: Record<string, string>;
+}
+
 export interface DebugActions {
   ready(): Promise<ReadyResult>;
   open(feature?: FeatureKey): void;
@@ -57,6 +76,7 @@ export interface DebugActions {
   state(id: string, event: StateEvent): void;
   navigation(event: NavigationEvent): void;
   copyToComputer: CopyAction;
+  setSessionMeta(meta: SessionMeta | null): void;
   getReport(): DebugReport;
   environment: EnvironmentActions;
   accounts: AccountsActions;

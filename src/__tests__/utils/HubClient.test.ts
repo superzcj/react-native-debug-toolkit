@@ -383,14 +383,14 @@ describe('HubClient transport', () => {
     _resetNetworkForTesting();
   });
 
-  it('excludes the configured Hub origin via instance-scoped ignoredEndpoints and releases on disconnect', () => {
+  it('excludes the configured Hub origin via instance-scoped ignoredEndpoints and releases on dispose', () => {
     const client = new HubClient({ fetch: jest.fn(), featureProvider: createFeatureProvider() });
 
     client.configure({ appId: 'com.example.audit', endpoint: 'http://10.20.4.10:3800' });
     expect(isHttpUrlIgnored('http://10.20.4.10:3800/api/v1/apps/com.example.audit/sessions'))
       .toBe(true);
 
-    client.disconnect();
+    client.dispose();
     expect(isHttpUrlIgnored('http://10.20.4.10:3800/api/v1/apps/com.example.audit/sessions'))
       .toBe(false);
   });
@@ -607,5 +607,318 @@ describe('HubClient transport', () => {
     expect(isHttpUrlIgnored('http://hub.example.test:3800/api/v1/apps/com.test.app/sessions')).toBe(true);
     client.dispose();
     expect(isHttpUrlIgnored('http://hub.example.test:3800/api/v1/apps/com.test.app/sessions')).toBe(false);
+  });
+
+  it('syncs session meta on open, deduplicates identical updates, and patches dynamic changes', async () => {
+    const fetch = jest.fn()
+      .mockResolvedValueOnce(response(201, openBody))
+      .mockResolvedValueOnce(response(200, { ok: true }))
+      .mockResolvedValueOnce(response(200, { ok: true }))
+      .mockResolvedValueOnce(response(200, { ok: true }));
+    const client = new HubClient({ fetch, featureProvider: createFeatureProvider() });
+    try {
+      client.configure({ appId: 'com.example.audit', endpoint: 'http://10.20.4.10:3800' });
+      const initialMeta = {
+        account: { id: 'acc-1', label: '138****0001' },
+        items: [{ id: 'VIN-1', label: 'Model A', active: true }],
+      };
+      client.setSessionMeta(initialMeta);
+      client.connect();
+      await flushPromises();
+
+      const patchCalls = () => fetch.mock.calls.filter(([, init]) => init.method === 'PATCH');
+      expect(patchCalls()).toHaveLength(1);
+      expect(JSON.parse(patchCalls()[0]![1].body)).toEqual({ meta: initialMeta });
+
+      // Identical payload should be deduplicated
+      client.setSessionMeta({
+        account: { id: 'acc-1', label: '138****0001' },
+        items: [{ id: 'VIN-1', label: 'Model A', active: true }],
+      });
+      await flushPromises();
+      expect(patchCalls()).toHaveLength(1);
+
+      // Switching active vehicle sends a new PATCH
+      const switchedMeta = {
+        account: { id: 'acc-1', label: '138****0001' },
+        items: [
+          { id: 'VIN-1', label: 'Model A' },
+          { id: 'VIN-2', label: 'Model B', active: true },
+        ],
+      };
+      client.setSessionMeta(switchedMeta);
+      await flushPromises();
+      expect(patchCalls()).toHaveLength(2);
+      expect(JSON.parse(patchCalls()[1]![1].body)).toEqual({ meta: switchedMeta });
+
+    } finally {
+      client.disconnect();
+    }
+  });
+
+  it.each([
+    { previousStatus: 200, nextAccount: 'account-b' },
+    { previousStatus: 400, nextAccount: 'account-a' },
+  ])('clears session metadata when reconfigured for a different app (previous PATCH: $previousStatus)', async ({ previousStatus, nextAccount }) => {
+    jest.useFakeTimers();
+    const requests: { url: string; method: string; body: any }[] = [];
+    const fetch = jest.fn(async (url: string, init: { method: string; body?: string }) => {
+      requests.push({ url, method: init.method, body: init.body ? JSON.parse(init.body) : undefined });
+      if (url.endsWith('/sessions')) return response(201, { ...openBody, sessionId: JSON.parse(init.body!).sessionId });
+      if (init.method === 'PATCH' && url.includes('/apps/app-a/')) return response(previousStatus, { ok: previousStatus === 200 });
+      return response(200, { ok: true });
+    });
+    const client = new HubClient({ fetch, featureProvider: createFeatureProvider() });
+    try {
+      client.configure({ appId: 'app-a', endpoint: 'http://hub:3800' });
+      client.setSessionMeta({ account: { id: 'account-a' } });
+      client.connect();
+      await jest.advanceTimersByTimeAsync(1);
+
+      const patches = () => requests.filter(request => request.method === 'PATCH');
+      expect(patches()).toHaveLength(1);
+      expect(patches()[0]!.body).toEqual({ meta: { account: { id: 'account-a' } } });
+      if (previousStatus === 400) expect(client.getStatus().error).toContain('400');
+
+      client.configure({ appId: 'app-b', endpoint: 'http://hub:3800' });
+      expect(client.getStatus().error).toBeUndefined();
+      client.connect();
+      await jest.advanceTimersByTimeAsync(1);
+
+      expect(patches()).toHaveLength(1);
+      expect(requests.filter(request => request.url.includes('/apps/app-b/'))).toHaveLength(1);
+
+      client.setSessionMeta({ account: { id: nextAccount } });
+      await jest.advanceTimersByTimeAsync(1);
+      expect(patches()).toHaveLength(2);
+      expect(patches()[1]!.url).toContain('/apps/app-b/');
+      expect(patches()[1]!.body).toEqual({ meta: { account: { id: nextAccount } } });
+    } finally { client.disconnect(); }
+  });
+
+  it('retains session metadata set before configuration when reconfiguring the same app', async () => {
+    jest.useFakeTimers();
+    const patches: { url: string; body: unknown }[] = [];
+    const fetch = jest.fn(async (url: string, init: { method: string; body?: string }) => {
+      const body = JSON.parse(init.body!);
+      if (init.method === 'PATCH') patches.push({ url, body });
+      return url.endsWith('/sessions') ? response(201, { ...openBody, sessionId: body.sessionId }) : response(200, { ok: true });
+    });
+    const client = new HubClient({ fetch, featureProvider: createFeatureProvider() });
+    const meta = { account: { id: 'account-a' } };
+    try {
+      client.setSessionMeta(meta);
+      client.configure({ appId: 'app-a', endpoint: 'http://hub:3800' });
+      client.connect();
+      await jest.advanceTimersByTimeAsync(1);
+
+      client.configure({ appId: 'app-a', endpoint: 'http://other-hub:3800' });
+      client.connect();
+      await jest.advanceTimersByTimeAsync(1);
+
+      expect(patches.map(request => request.url.split('/api/')[0])).toEqual(['http://hub:3800', 'http://other-hub:3800']);
+      expect(patches.map(request => request.body)).toEqual([{ meta }, { meta }]);
+    } finally { client.disconnect(); }
+  });
+
+  it('keeps each account’s queued logs in its own session when uploading after a switch', async () => {
+    jest.useFakeTimers();
+    const requests: { url: string; method: string; body: any }[] = [];
+    const fetch = jest.fn(async (url: string, init: { method: string; body?: string }) => {
+      const body = JSON.parse(init.body!);
+      requests.push({ url, method: init.method, body });
+      if (url.endsWith('/sessions')) return response(201, { ...openBody, sessionId: body.sessionId });
+      if (url.endsWith('/events')) return response(200, { ok: true, ackThrough: body.events.at(-1).sequence, rejected: [] });
+      return response(200, { ok: true });
+    });
+    const client = new HubClient({ fetch, featureProvider: createFeatureProvider() });
+    try {
+      client.configure({ appId: 'app', endpoint: 'http://hub:3800' });
+      client.setSessionMeta({ account: { id: 'A' } });
+      client.connect({ live: false });
+      const initial = client.syncNow();
+      await jest.advanceTimersByTimeAsync(5);
+      await initial;
+      const previousPatchCount = requests.filter(request => request.method === 'PATCH').length;
+      client.capture('console', { message: 'A log' });
+      client.setSessionMeta(null);
+      client.setSessionMeta({ account: { id: 'B' } });
+      client.capture('console', { message: 'B log' });
+      await jest.advanceTimersByTimeAsync(30_000);
+      expect(requests.filter(request => request.method === 'PATCH')).toHaveLength(previousPatchCount);
+      expect(requests.filter(request => request.url.endsWith('/events'))).toHaveLength(0);
+
+      const upload = client.syncNow();
+      await jest.advanceTimersByTimeAsync(50);
+      await upload;
+      const patches = requests.filter(request => request.method === 'PATCH');
+      const events = requests.filter(request => request.url.endsWith('/events'));
+      const a = patches.find(request => request.body.meta?.account?.id === 'A')!;
+      const b = patches.find(request => request.body.meta?.account?.id === 'B')!;
+      expect(a.url).not.toBe(b.url);
+      expect(events.map(request => [request.url, request.body.events[0].data.message])).toEqual([
+        [a.url + '/events', 'A log'],
+        [b.url + '/events', 'B log'],
+      ]);
+      expect(client.isSyncPaused()).toBe(true);
+    } finally { client.disconnect(); }
+  });
+
+  it('stores logs under separate account sessions through the actual Hub API', async () => {
+    const fs = require('node:fs');
+    const os = require('node:os');
+    const path = require('node:path');
+    const { createHubServer } = require('../../../node/hub/src/server/hubServer');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'toolkit-account-regression-'));
+    const server = createHubServer({ dataDir: dir, port: 0, bindAddress: '127.0.0.1' });
+    const started = await server.start();
+    const base = `http://127.0.0.1:${started.address.port}`;
+    const client = new HubClient({ featureProvider: createFeatureProvider() });
+    try {
+      client.configure({ appId: 'review.app', endpoint: base });
+      client.setSessionMeta({ account: { id: 'A' }, items: [{ id: 'VIN-A', active: true }] });
+      client.connect({ live: false });
+      await client.syncNow();
+      client.capture('console', { message: 'A log' });
+      client.setSessionMeta(null);
+      client.setSessionMeta({ account: { id: 'B' }, items: [{ id: 'VIN-B', active: true }] });
+      client.capture('console', { message: 'B log' });
+      await client.syncNow();
+
+      const list = await (await fetch(`${base}/api/v1/apps/review.app/sessions`)).json() as {
+        sessions: { sessionId: string; meta: { account: { id: string } } }[];
+      };
+      expect(list.sessions).toHaveLength(2);
+      for (const session of list.sessions) {
+        const result = await (await fetch(`${base}/api/v1/apps/review.app/sessions/${session.sessionId}/events`)).json() as {
+          events: { data: { message: string } }[];
+        };
+        expect(result.events.map(event => event.data.message)).toEqual([`${session.meta.account.id} log`]);
+      }
+    } finally {
+      client.disconnect();
+      await server.stop();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('limits a large garage while keeping the selected vehicle and reporting omissions', async () => {
+    const requests: any[] = [];
+    const fetch = jest.fn(async (url: string, init: { method: string; body?: string }) => {
+      const body = JSON.parse(init.body!);
+      if (init.method === 'PATCH') requests.push(body);
+      return url.endsWith('/sessions') ? response(201, { ...openBody, sessionId: body.sessionId }) : response(200, { ok: true });
+    });
+    const client = new HubClient({ fetch, featureProvider: createFeatureProvider() });
+    try {
+      client.configure({ appId: 'app', endpoint: 'http://hub:3800' });
+      client.setSessionMeta({ account: { id: 'A' }, items: Array.from({ length: 40 }, (_, index) => ({
+        id: `VIN-${index}`, label: '车型'.repeat(35), ...(index === 39 ? { active: true } : {}),
+      })) });
+      client.connect();
+      await flushPromises();
+      const meta = requests[0].meta;
+      expect(meta.items.length).toBeLessThanOrEqual(32);
+      expect(meta.items[0]).toMatchObject({ id: 'VIN-39', active: true });
+      expect(meta.omittedItems).toBe(40 - meta.items.length);
+      expect(Buffer.byteLength(JSON.stringify(meta))).toBeLessThanOrEqual(4096);
+      expect(require('../../../node/hub/src/protocol/validation').normalizeSessionMeta(meta).ok).toBe(true);
+    } finally { client.disconnect(); }
+  });
+
+  it('reports a rejected metadata update once and retries only after the data changes', async () => {
+    jest.useFakeTimers();
+    let patchCount = 0;
+    const fetch = jest.fn(async (url: string, init: { method: string; body?: string }) => {
+      const body = JSON.parse(init.body!);
+      if (init.method === 'PATCH') { patchCount++; return response(patchCount === 1 ? 400 : 200, { ok: patchCount !== 1 }); }
+      return url.endsWith('/sessions') ? response(201, { ...openBody, sessionId: body.sessionId }) : response(200, { ok: true });
+    });
+    const client = new HubClient({ fetch, featureProvider: createFeatureProvider() });
+    try {
+      client.configure({ appId: 'app', endpoint: 'http://hub:3800' });
+      client.setSessionMeta({ account: { id: 'A' } });
+      client.connect();
+      await jest.advanceTimersByTimeAsync(30_000);
+      expect(patchCount).toBe(1);
+      expect(client.getStatus().error).toContain('400');
+      client.setSessionMeta({ account: { id: 'A', label: 'changed' } });
+      await jest.advanceTimersByTimeAsync(1);
+      expect(patchCount).toBe(2);
+      expect(client.getStatus().error).toBeUndefined();
+    } finally { client.disconnect(); }
+  });
+
+  it('retries an unacknowledged in-flight batch before rotating across an account boundary', async () => {
+    jest.useFakeTimers();
+    let failFirstEvents = true;
+    const requests: { url: string; method: string; body: any }[] = [];
+    const fetch = jest.fn(async (url: string, init: { method: string; body?: string }) => {
+      const body = JSON.parse(init.body!);
+      requests.push({ url, method: init.method, body });
+      if (url.endsWith('/sessions')) return response(201, { ...openBody, sessionId: body.sessionId });
+      if (url.endsWith('/events')) {
+        if (failFirstEvents) {
+          failFirstEvents = false;
+          return response(503, { ok: false });
+        }
+        return response(200, { ok: true, ackThrough: body.events.at(-1).sequence, rejected: [] });
+      }
+      return response(200, { ok: true });
+    });
+    const client = new HubClient({ fetch, featureProvider: createFeatureProvider() });
+    try {
+      client.configure({ appId: 'app', endpoint: 'http://hub:3800' });
+      client.setSessionMeta({ account: { id: 'A' } });
+      client.connect();
+      await flushPromises();
+
+      client.capture('console', { message: 'A-before-switch' });
+      client.setSessionMeta({ account: { id: 'B' } });
+      client.capture('console', { message: 'B-after-switch' });
+
+      await jest.advanceTimersByTimeAsync(60);
+      expect(client.getStatus().state).toBe('hub_not_ready');
+
+      await jest.advanceTimersByTimeAsync(1100);
+      await jest.advanceTimersByTimeAsync(100);
+
+      const sessions = requests.filter(r => r.url.endsWith('/sessions')).map(r => r.body.sessionId);
+      expect(sessions).toHaveLength(2);
+      const [sessionA, sessionB] = sessions;
+      const deliveredEvents = requests.filter((r, idx) => r.url.endsWith('/events') && idx > requests.findIndex(first => first.url.endsWith('/events')));
+      expect(deliveredEvents.map(r => [r.url.includes(sessionA) ? 'A' : r.url.includes(sessionB) ? 'B' : '?', r.body.firstSequence, r.body.events[0].data.message])).toEqual([
+        ['A', 1, 'A-before-switch'],
+        ['B', 1, 'B-after-switch'],
+      ]);
+      expect(client.getStatus()).toMatchObject({ state: 'connected', queued: 0, numbered: 0 });
+    } finally { client.disconnect(); }
+  });
+
+  it('retries transient metadata PATCH failure via backoff even when event buffer is empty and restores connected state', async () => {
+    jest.useFakeTimers();
+    let patchAttempts = 0;
+    const fetch = jest.fn(async (url: string, init: { method: string; body?: string }) => {
+      const body = JSON.parse(init.body!);
+      if (url.endsWith('/sessions')) return response(201, { ...openBody, sessionId: body.sessionId });
+      if (init.method === 'PATCH') {
+        patchAttempts += 1;
+        return patchAttempts === 1 ? response(503, { ok: false }) : response(200, { ok: true });
+      }
+      return response(200, { ok: true });
+    });
+    const client = new HubClient({ fetch, featureProvider: createFeatureProvider() });
+    try {
+      client.configure({ appId: 'app', endpoint: 'http://hub:3800' });
+      client.setSessionMeta({ account: { id: 'A' } });
+      client.connect();
+      await flushPromises();
+      expect(patchAttempts).toBe(1);
+      expect(client.getStatus().state).toBe('hub_not_ready');
+
+      await jest.advanceTimersByTimeAsync(1100);
+      expect(patchAttempts).toBe(2);
+      expect(client.getStatus()).toMatchObject({ state: 'connected', error: undefined });
+    } finally { client.disconnect(); }
   });
 });

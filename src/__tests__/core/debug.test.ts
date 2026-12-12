@@ -154,3 +154,33 @@ test('explicit per-feature false removes only that page and its actions', async 
   expect(debug.getReport().logs.track).toBeUndefined();
   expect((await debug.accounts.switchTo('a')).status).toBe('disabled');
 });
+
+test('setSessionMeta caches pre-ready metadata and forwards updates to HubClient', async () => {
+  const fetch = jest.spyOn(global, 'fetch').mockImplementation(async (_url, init) => {
+    if (init?.method === 'PATCH') {
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    }
+    return new Response(
+      JSON.stringify({ ok: true, sessionId: 'meta-session', deviceId: 'device', expectedSequence: 1, ackThrough: 0 }),
+      { status: 201 },
+    );
+  });
+  const host = mount({ enabled: true, connect: { appId: 'meta-app', endpoint: 'http://hub.example.test:3800' } });
+  try {
+    debug.setSessionMeta({ account: { id: 'pre-ready-user', label: 'Alice' } });
+    await debug.ready();
+    for (let i = 0; i < 30; i++) { await Promise.resolve(); }
+    const patches = () => fetch.mock.calls.filter(([, init]) => init?.method === 'PATCH');
+    expect(patches()).toHaveLength(1);
+    expect(JSON.parse(String(patches()[0]?.[1]?.body))).toEqual({
+      meta: { account: { id: 'pre-ready-user', label: 'Alice' } },
+    });
+    debug.setSessionMeta(null);
+    for (let i = 0; i < 30; i++) { await Promise.resolve(); }
+    expect(patches()).toHaveLength(2);
+    expect(JSON.parse(String(patches()[1]?.[1]?.body))).toEqual({ meta: null });
+  } finally {
+    host.dispose();
+    fetch.mockRestore();
+  }
+});
