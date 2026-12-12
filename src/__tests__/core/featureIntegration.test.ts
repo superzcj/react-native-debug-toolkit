@@ -20,6 +20,8 @@ test('panel bindings keep the live feature label and host channel status', async
     await host.ready;
     const accounts = host.features.find(f => f.name === 'accounts')!;
     const channel = host.features.find(f => f.name === 'channel.app')!;
+    expect(typeof Object.getOwnPropertyDescriptor(accounts, 'label')?.get).toBe('function');
+    expect(typeof Object.getOwnPropertyDescriptor(channel, 'status')?.get).toBe('function');
     expect(accounts.label).toBe('Accounts');
     configureLocale('zh-CN');
     expect(accounts.label).toBe(t('accounts.tab'));
