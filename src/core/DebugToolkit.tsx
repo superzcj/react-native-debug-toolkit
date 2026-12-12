@@ -178,8 +178,8 @@ export function createToolkitHost(input?: unknown): ToolkitHost {
               start() {},
               dispose() {},
               getSnapshot: () => [],
-              ...(config.features[key]!.action ? { action: true } : {}),
             };
+            if (config.features[key]!.action) { page.action = true; }
             pages.set(key, page);
           }
           return page;

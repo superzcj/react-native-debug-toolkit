@@ -155,11 +155,11 @@ export function createFeatureDrivers(services: {
     let live = false;
     let releaseCapabilities: (() => void) | undefined;
     let status: FeatureStatus = { phase: 'initializing', issues: [] };
-    const feature: AnyDebugFeature = {
-      ...rawFeature,
-      get label() { return rawFeature.label; },
-      get status() { return services.getFeatureStatus?.(config.key) ?? status; },
-    };
+    // Expo/Babel can compile object spread with getters to Object.assign, flattening getters.
+    const feature: AnyDebugFeature = Object.defineProperties({ ...rawFeature }, {
+      label: { enumerable: true, get: () => rawFeature.label },
+      status: { enumerable: true, get: () => services.getFeatureStatus?.(config.key) ?? status },
+    });
     features.set(config.key, feature);
     if (config.key === 'connect') emitHubStatus();
 

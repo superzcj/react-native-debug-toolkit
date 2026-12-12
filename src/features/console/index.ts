@@ -117,6 +117,17 @@ export const createConsoleLogFeature = (
     }
   };
 
+  // Console calls can occur during React render; publish host status after that call stack.
+  let statusQueued = false;
+  const scheduleStatus = () => {
+    if (statusQueued) { return; }
+    statusQueued = true;
+    queueMicrotask(() => {
+      statusQueued = false;
+      publishStatus();
+    });
+  };
+
   const dispose = () => {
     context?.signal.removeEventListener('abort', dispose);
     context = undefined;
@@ -149,7 +160,7 @@ export const createConsoleLogFeature = (
         const snapshot = sanitizeDebugLogEntry({ ...entry, id: logStore.nextId() }) as ConsoleLogEntry;
         logStore.push(snapshot, maxLogs);
         onAppend?.(snapshot);
-        publishStatus();
+        scheduleStatus();
       });
       initialized = true;
       return logStore.ready.then(() => {
@@ -161,7 +172,7 @@ export const createConsoleLogFeature = (
       if (!isCurrent()) { return; }
       const entry: ConsoleLogEntry = { id: logStore.nextId(), timestamp: Date.now(), level: 'log', data: label ? [label, text] : [text] };
       logStore.push(entry, maxLogs);
-      publishStatus();
+      scheduleStatus();
       return entry;
     },
     getSnapshot: () => logStore.getData(),

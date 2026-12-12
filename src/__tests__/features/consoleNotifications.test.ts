@@ -94,4 +94,34 @@ describe('console subscription notifications', () => {
     expect(feature.getSnapshot()).toEqual([]);
     unsubscribe();
   });
+
+  it('defers and coalesces host setStatus updates to a microtask on console logs and record', async () => {
+    feature.dispose();
+    const setStatus = jest.fn();
+    feature = createConsoleLogFeature({ maxLogs: 5 }, runtime);
+    await feature.start({ ...testCtx(), setStatus });
+    setStatus.mockClear();
+
+    console.warn('render warning');
+    feature.record('direct log');
+    expect(setStatus).not.toHaveBeenCalled();
+
+    await new Promise<void>(resolve => queueMicrotask(resolve));
+    expect(setStatus).toHaveBeenCalledTimes(1);
+    expect(setStatus).toHaveBeenCalledWith({ phase: 'ready', issues: [] });
+  });
+
+  it('does not publish queued setStatus updates after feature dispose', async () => {
+    feature.dispose();
+    const setStatus = jest.fn();
+    feature = createConsoleLogFeature({ maxLogs: 5 }, runtime);
+    await feature.start({ ...testCtx(), setStatus });
+    setStatus.mockClear();
+
+    console.warn('before dispose');
+    feature.dispose();
+
+    await new Promise<void>(resolve => queueMicrotask(resolve));
+    expect(setStatus).not.toHaveBeenCalled();
+  });
 });
