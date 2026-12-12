@@ -217,12 +217,13 @@ function liveChannel(events, selectedType = 'channel.ble') {
       : selector === '.channel-entry' ? rows : [],
     querySelector: () => rows.length > 0 ? {} : null,
   };
-  const elements = { '#logMount': mount, '#channelCategories': categories, '#liveUpdateButton': {} };
+  const fold = { hidden: false, setAttribute: jest.fn() };
+  const elements = { '#logMount': mount, '#channelCategories': categories, '#channelFold': fold, '#liveUpdateButton': {} };
   const renderers = html.slice(html.indexOf('function stringify('), html.indexOf('function showToast('));
   const liveList = html.slice(html.indexOf('function windowEvents('), html.indexOf('function renderDetail('));
   let frame;
   const actions = vm.runInNewContext(
-    renderers + liveList + '({ updateChannelCategories, refreshLogList, appendLiveEvent })',
+    renderers + liveList + '({ updateChannelCategories, refreshLogList, appendLiveEvent, failedCountsByType, renderChannelControls })',
     {
       state,
       EVENT_WINDOW: 1000,
@@ -241,27 +242,68 @@ function liveChannel(events, selectedType = 'channel.ble') {
   const tx = categories.children.find(button => button.dataset.category === 'TX');
   if (tx) {tx.click();}
   else {actions.refreshLogList();}
-  return { state, categories, get markup() { return rendered; }, updateChannelCategories: actions.updateChannelCategories, get rows() { return rows; }, refreshLogList: actions.refreshLogList, appendLiveEvent(event) {
+  return { state, categories, fold, get markup() { return rendered; }, updateChannelCategories: actions.updateChannelCategories, failedCountsByType: actions.failedCountsByType, renderChannelControls: actions.renderChannelControls, get rows() { return rows; }, refreshLogList: actions.refreshLogList, appendLiveEvent(event) {
     actions.appendLiveEvent(event);
     const render = frame; frame = undefined; render?.();
   } };
 }
 
-test('level switches admit diagnostic capsules and reset a capsule that becomes invisible', () => {
-  const debug = channelEvent(3, 'CMD');
-  debug.data.level = 'debug';
-  const view = liveChannel([channelEvent(1, 'RX'), channelEvent(2, 'TX'), debug]);
-  const options = () => view.categories.children.map(button => button.dataset.category);
-  expect(options()).toEqual(['', 'RX', 'TX']);
-  view.state.channelMinLevel = 'debug';
+test('categories discovered from live logs remain available after selecting 4G', () => {
+  const view = liveChannel([channelEvent(1, '4G')]);
+  expect(view.categories.children).toHaveLength(0);
+  expect(view.renderChannelControls()).toContain('id="channelExportFields" hidden');
+
+  view.appendLiveEvent(channelEvent(2, 'BLE'));
+  expect(view.categories.children.map(button => button.dataset.category)).toEqual(['', '4G', 'BLE']);
+  view.categories.children.find(button => button.dataset.category === '4G').click();
+  expect(view.categories.children.map(button => button.dataset.category)).toEqual(['', '4G', 'BLE']);
+  expect(view.rows.map(row => row.id)).toEqual(['entry-1']);
+  const controls = view.renderChannelControls();
+  expect(controls).toContain('value="4G" selected');
+  expect(controls).toContain('value="BLE"');
+});
+
+test('dynamic category and export options ignore hidden modules from another channel', () => {
+  const view = liveChannel([channelEvent(1, '4G'), channelEvent(2, 'BLE')]);
+  view.state.disabledModules = ['BLE'];
   view.updateChannelCategories();
-  expect(options()).toEqual(['', 'RX', 'TX', 'CMD']);
-  view.categories.children.at(-1).click();
-  view.state.channelMinLevel = 'info';
+
+  expect(view.categories.children.map(button => button.dataset.category)).toEqual(['', '4G', 'BLE']);
+  expect(view.renderChannelControls()).toContain('value="BLE"');
+  view.refreshLogList();
+  expect(view.rows.map(row => row.id)).toEqual(['entry-2', 'entry-1']);
+});
+
+test('level switches keep discovered module pills, export fields, and Fold visible', () => {
+  const debug = channelEvent(3, 'BLE');
+  debug.data.level = 'debug';
+  const view = liveChannel([channelEvent(1, '4G'), debug]);
+  const options = () => view.categories.children.map(button => button.dataset.category);
+  expect(options()).toEqual(['', '4G', 'BLE']);
+  const defaultControls = view.renderChannelControls();
+  expect(defaultControls).toContain('id="channelFold"');
+  expect(defaultControls).not.toMatch(/id="channelFold"[^>]*hidden/);
+  expect(defaultControls).not.toContain('id="channelExportFields" hidden');
+  expect(view.fold.hidden).toBe(false);
+
+  view.state.channelLevels = ['info', 'error', 'debug'];
   view.updateChannelCategories();
   view.refreshLogList();
-  expect(view.state.selectedCategory).toBe('');
-  expect(view.rows.map(row => row.id)).toEqual(['entry-2', 'entry-1']);
+  expect(options()).toEqual(['', '4G', 'BLE']);
+  expect(view.fold.hidden).toBe(false);
+
+  view.categories.children.at(-1).click();
+  expect(view.state.selectedCategory).toBe('BLE');
+  expect(view.rows.map(row => row.id)).toEqual(['entry-3']);
+
+  view.state.channelLevels = ['info', 'error'];
+  view.updateChannelCategories();
+  view.refreshLogList();
+  expect(options()).toEqual(['', '4G', 'BLE']);
+  expect(view.state.selectedCategory).toBe('BLE');
+  expect(view.rows).toHaveLength(0);
+  expect(view.fold.hidden).toBe(false);
+  expect(view.renderChannelControls()).not.toMatch(/id="channelFold"[^>]*hidden/);
 });
 
 test('an incoming RX removes an evicted TX row without closing details in the retained TX row', () => {
@@ -353,6 +395,83 @@ test('copyText reports unavailable when the Clipboard API is missing', () => {
   });
   copy('payload');
   expect(messages).toEqual(['web.copyUnavailable']);
+});
+
+test('empty Hub renders first-connection steps and copies the advertised address', () => {
+  const state = {
+    appId: '',
+    advertiseUrl: 'http://192.168.1.20:3800',
+    sessions: [],
+    sessionId: null,
+    session: null,
+    eventBuckets: new Map(),
+    searchTimer: null,
+    pendingLiveUpdates: 0,
+  };
+  const app = { innerHTML: '' };
+  const copyButton = { addEventListener: jest.fn() };
+  const copyText = jest.fn();
+  const start = html.indexOf('function renderList(');
+  const end = html.indexOf('  function filterSessions(', start);
+  const renderList = vm.runInNewContext('(' + html.slice(start, end).trim() + ')', {
+    state,
+    app,
+    closeStream() {},
+    stopListPolling() {},
+    cancelLogRequest() {},
+    writeHash() {},
+    scheduleListPolling() {},
+    copyText,
+    clearTimeout() {},
+    $: selector => selector === '#copyHubAddressBtn' ? copyButton : null,
+    esc: value => String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'),
+    t: key => ({
+      'web.noApps': '尚未连接应用。',
+      'web.firstConnectionHint': '首次连接手机端时，请按以下步骤操作：',
+      'web.firstConnectionStep1': '打开手机端 Connect 页面',
+      'web.firstConnectionStep2': '将下面的 Hub 地址填入 Hub 地址输入框',
+      'web.firstConnectionStep3': '点击“开始实时日志”',
+      'web.hubAddress': 'Hub 地址',
+      'web.copyHubAddress': '复制地址',
+    }[key] || key),
+  });
+
+  renderList();
+
+  expect(app.innerHTML).toContain('首次连接手机端时，请按以下步骤操作：');
+  expect(app.innerHTML).toContain('打开手机端 Connect 页面');
+  expect(app.innerHTML).toContain('http://192.168.1.20:3800');
+  expect(app.innerHTML).toContain('id="copyHubAddressBtn"');
+  expect(copyButton.addEventListener).toHaveBeenCalledWith('click', expect.any(Function));
+  copyButton.addEventListener.mock.calls[0][1]();
+  expect(copyText).toHaveBeenCalledWith('http://192.168.1.20:3800', 'web.hubAddressCopied');
+});
+
+test('loadApps keeps the Hub advertised address for the empty state', async () => {
+  const state = { appId: '', advertiseUrl: '', sessionId: null };
+  const select = { options: [], value: '', innerHTML: '' };
+  const elements = {
+    '#hubVersion': { textContent: '' },
+    '#storageText': { textContent: '' },
+    '#pulseDot': { classList: { remove: jest.fn() } },
+    '#appSelect': select,
+  };
+  const start = html.indexOf('async function loadApps(');
+  const end = html.indexOf('  async function loadSessions(', start);
+  const loadApps = vm.runInNewContext('(' + html.slice(start, end).trim() + ')', {
+    state,
+    api: jest.fn().mockResolvedValue({ version: '1.0.0', apps: [], advertiseUrl: 'http://192.168.1.20:3800' }),
+    $: selector => elements[selector],
+    readHash: () => ({ appId: '' }),
+    loadSessions: jest.fn(),
+    formatBytes: value => String(value),
+    esc: String,
+    t: key => key,
+  });
+
+  await loadApps(false);
+
+  expect(state.advertiseUrl).toBe('http://192.168.1.20:3800');
 });
 
 test('list polling schedules once, skips hidden pages, and stops for an open session', async () => {
@@ -787,6 +906,28 @@ test.each([['4G', '4G'], ['BLE', 'BLE'], ['ECU', 'ECU'], ['', 'All']])('exports 
   expect(downloadChannelLogs).toHaveBeenCalledWith('first\nline two\nlast', 'txt', 'channel.telemetry', 'session', name + '_20261209.txt');
 });
 
+test.each([['BLE', 'BLE row', 'BLE'], ['', '4G row\nBLE row', 'All']])(
+  'daily TXT export uses module %s selected in the menu even when BLE is hidden in the view',
+  async (module, expected, prefix) => {
+    const day = '2026-12-09';
+    const timestamp = new Date(2026, 11, 9, 12).getTime();
+    const events = [
+      { sequence: 1, timestamp, data: { category: '4G', message: '4G row' } },
+      { sequence: 2, timestamp, data: { category: 'BLE', message: 'BLE row' } },
+    ];
+    const downloadChannelLogs = jest.fn();
+    const { exportChannelText } = historyFunctions({
+      state: { appId: 'app', selectedType: 'channel.telemetry', sessionId: 'session', search: '', disabledModules: ['BLE'], selectedCategory: '4G' },
+      $: selector => ({ value: selector === '#channelExportDay' ? day : module }),
+      api: jest.fn(async () => ({ ackThrough: 2, hasMore: false, events })),
+      downloadChannelLogs, eventTime: row => row.timestamp,
+      channelCategory: data => data.category, channelLevel: () => 'info', matchesChannelLevel: () => true,
+    });
+    await exportChannelText();
+    expect(downloadChannelLogs).toHaveBeenCalledWith(expected, 'txt', 'channel.telemetry', 'session', prefix + '_20261209.txt');
+  },
+);
+
 test('daily TXT export rejects future dates beyond today', async () => {
   const downloadChannelLogs = jest.fn();
   const showToast = jest.fn();
@@ -840,6 +981,35 @@ test('history reads one channel, retains its snapshot and leaves incoming SSE in
   expect(view.rows.map(row => row.id)).toEqual(['entry-4']);
 });
 
+test('switching history tabs queries the selected type over the original time range and snapshot', async () => {
+  const network = { sequence: 2, type: 'network' };
+  const events = [channelEvent(1, 'RX'), network];
+  const state = { appId: 'app', sessionId: 'session', selectedType: 'channel.ble', search: 'timeout' };
+  const api = jest.fn()
+    .mockResolvedValueOnce({ ackThrough: 2, events: [events[0]] })
+    .mockResolvedValueOnce({ ackThrough: 3, events })
+    .mockResolvedValueOnce({ ackThrough: 4, events: [network] });
+  const { loadHistory } = historyFunctions({ state, api, $: () => null, saveTab: jest.fn(), renderDetail: jest.fn(), t: String, typeLabel: String });
+  await loadHistory(10, 100, '1h');
+
+  const tabs = { addEventListener(name, callback) { this[name] = callback; } };
+  const start = html.indexOf("$('.tabs').addEventListener('click'");
+  const end = html.indexOf("$('#sortOrderBtn')", start);
+  vm.runInNewContext(html.slice(start, end), { $: () => tabs, state, loadHistory });
+  for (const [type, expected] of [['', events], ['network', [network]]]) {
+    await tabs.click({ target: { closest: () => ({ dataset: { type } }) } });
+    const query = new URL(api.mock.lastCall[0], 'http://test').searchParams;
+    expect(query.get('type')).toBe(type || null);
+    expect(query.get('through')).toBe('2');
+    expect(query.get('since')).toBe(new Date(10).toISOString());
+    expect(query.get('until')).toBe(new Date(100).toISOString());
+    expect(state).toMatchObject({
+      selectedType: type, search: 'timeout',
+      history: { type, events: expected, since: 10, until: 100, through: 2, preset: '1h' },
+    });
+  }
+});
+
 test('cancelling a history request ignores a late response', async () => {
   let send;
   const api = jest.fn(() => new Promise(resolve => { send = resolve; }));
@@ -856,9 +1026,92 @@ test('cancelling a history request ignores a late response', async () => {
   expect(renderDetail).not.toHaveBeenCalled();
 });
 
-test.each(['abort', 'disjoint', 'oversize'])('daily TXT never downloads a partial file for %s', async reason => {
+test('history time window replaces export day picker with active range display and exports that exact window', async () => {
+  const since = new Date(2026, 11, 11, 23, 0, 0).getTime();
+  const until = new Date(2026, 11, 12, 1, 0, 0).getTime();
+  const view = liveChannel([channelEvent(1, '4G'), channelEvent(2, 'BLE')]);
+  const liveControls = view.renderChannelControls();
+  expect(liveControls).toContain('id="channelExportDayField">');
+  expect(liveControls).toContain('id="channelExportRange" hidden');
+  expect(liveControls).toContain('web.channelExportHintModules');
+
+  view.state.history = { since, until, through: 9, events: [channelEvent(1, '4G'), channelEvent(2, 'BLE')] };
+  const historyControls = view.renderChannelControls();
+  expect(historyControls).toContain('id="channelExportDayField" hidden');
+  expect(historyControls).toContain('id="channelExportRange">');
+  expect(historyControls).toContain('2026-12-11 23:00:00 ～ 2026-12-12 01:00:00');
+  expect(historyControls).toContain('web.channelExportHintHistoryModules');
+
+  const downloadChannelLogs = jest.fn();
+  const events = [
+    { sequence: 1, timestamp: since + 1000, data: { category: 'BLE', message: 'cross-day row' } },
+  ];
+  const api = jest.fn(async () => ({ ackThrough: 9, hasMore: false, events }));
+  const { exportChannelText } = historyFunctions({
+    state: {
+      appId: 'app',
+      selectedType: 'channel.telemetry',
+      sessionId: 'session',
+      search: '',
+      history: { since, until, through: 9 },
+    },
+    // Even if hidden day input holds an unrelated or future date, history mode uses history.since..until.
+    $: selector => (selector === '#channelExportDay' ? { value: '2099-01-01', max: '2026-12-12' } : selector === '#channelExportModule' ? { value: 'BLE' } : {}),
+    api,
+    downloadChannelLogs,
+    eventTime: row => row.timestamp,
+    channelCategory: data => data.category,
+    channelLevel: () => 'info',
+    matchesChannelLevel: () => true,
+  });
+  await exportChannelText();
+  const url = new URL('http://test' + api.mock.calls[0][0]);
+  expect(url.searchParams.get('since')).toBe(new Date(since).toISOString());
+  expect(url.searchParams.get('until')).toBe(new Date(until).toISOString());
+  expect(url.searchParams.get('through')).toBe('9');
+  expect(downloadChannelLogs).toHaveBeenCalledWith(
+    'cross-day row',
+    'txt',
+    'channel.telemetry',
+    'session',
+    'BLE_20261211_230000-20261212_010000.txt',
+  );
+
+  // Same-day history range uses compact HHMMSS end suffix and compact display range.
+  const sameDaySince = new Date(2026, 11, 12, 16, 0, 0).getTime();
+  const sameDayUntil = new Date(2026, 11, 12, 16, 15, 0).getTime();
+  view.state.history = { since: sameDaySince, until: sameDayUntil, through: 9, events: [channelEvent(1, '4G'), channelEvent(2, 'BLE')] };
+  expect(view.renderChannelControls()).toContain('2026-12-12 16:00:00 ～ 16:15:00');
+  const sameDayDownload = jest.fn();
+  const sameDayExport = historyFunctions({
+    state: {
+      appId: 'app',
+      selectedType: 'channel.telemetry',
+      sessionId: 'session',
+      search: '',
+      history: { since: sameDaySince, until: sameDayUntil, through: 9 },
+    },
+    $: selector => (selector === '#channelExportModule' ? { value: '' } : {}),
+    api: jest.fn(async () => ({ ackThrough: 9, hasMore: false, events: [{ sequence: 1, timestamp: sameDaySince + 1000, data: { category: '4G', message: 'same-day row' } }] })),
+    downloadChannelLogs: sameDayDownload,
+    eventTime: row => row.timestamp,
+    channelCategory: data => data.category,
+    channelLevel: () => 'info',
+    matchesChannelLevel: () => true,
+  });
+  await sameDayExport.exportChannelText();
+  expect(sameDayDownload).toHaveBeenCalledWith(
+    'same-day row',
+    'txt',
+    'channel.telemetry',
+    'session',
+    'All_20261212_160000-161500.txt',
+  );
+});
+
+test.each(['abort', 'invalidRange', 'oversize'])('daily TXT never downloads a partial file for %s', async reason => {
   const state = { appId: 'app', sessionId: 'session', selectedType: 'channel.telemetry', search: '' };
-  if (reason === 'disjoint') {state.history = { since: 1, until: 2, through: 0 };}
+  if (reason === 'invalidRange') {state.history = { since: 2, until: 1, through: 0 };}
   const api = jest.fn(async () => {
     if (reason === 'abort') {state.logRequest.abort();}
     return { ackThrough: 1, events: [{ timestamp: 1, sequence: 1, data: { category: 'BLE', message: '三' } }] };
@@ -871,7 +1124,7 @@ test.each(['abort', 'disjoint', 'oversize'])('daily TXT never downloads a partia
   });
   await exportChannelText();
   expect(downloadChannelLogs).not.toHaveBeenCalled();
-  if (reason === 'disjoint') {expect(api).not.toHaveBeenCalled();}
+  if (reason === 'invalidRange') {expect(api).not.toHaveBeenCalled();}
   if (reason === 'oversize') {expect(showToast).toHaveBeenCalledWith('web.exportLimit');}
   if (reason === 'abort') {expect(showToast).not.toHaveBeenCalled();}
 });
@@ -881,12 +1134,14 @@ test('exact ID uses the same field as Copy across channel and network, and faile
     { sequence: 1, timestamp: 1, type: 'channel.telemetry', severity: 'error', data: { data: { correlationId: 'ABC' } } },
     { sequence: 2, timestamp: 2, type: 'network', data: { request: { headers: { 'X-Correlation-Id': 'ABC' } }, response: { status: 400 } } },
     { sequence: 3, timestamp: 3, type: 'network', data: { request: { headers: { 'X-Correlation-Id': 'ABC-2' } }, response: { status: 200 } } },
+    { sequence: 4, timestamp: 4, type: 'channel.telemetry', severity: 'warn', data: { message: 'BLE timeout', data: { outcome: 'timeout' } } },
   ];
   const view = liveChannel(events, '');
   const { state } = view;
   state.idFilter = { kind: 'correlationId', value: 'ABC' };
   view.refreshLogList();
   expect(view.rows.map(row => row.id)).toEqual(['entry-2', 'entry-1']);
+  expect(view.failedCountsByType()['']).toBe(2);
   expect(view.markup).toContain('data-filter-id="correlationId"');
   const start = html.indexOf('function eventIdentifiers(');
   const end = html.indexOf('function copyButton(', start);
@@ -896,7 +1151,12 @@ test('exact ID uses the same field as Copy across channel and network, and faile
   state.idFilter = null;
   state.failedOnly = true;
   view.refreshLogList();
-  expect(view.rows.map(row => row.id)).toEqual(['entry-2', 'entry-1']);
+  expect(view.rows.map(row => row.id)).toEqual(['entry-4', 'entry-2', 'entry-1']);
+  expect(view.failedCountsByType()).toEqual({ '': 3, network: 1, 'channel.telemetry': 2 });
+  state.search = 'BLE timeout';
+  view.refreshLogList();
+  expect(view.rows.map(row => row.id)).toEqual(['entry-4']);
+  expect(view.failedCountsByType()['']).toBe(1);
 });
 
 test('device search combines note and ID matching with the online filter', () => {
@@ -908,6 +1168,61 @@ test('device search combines note and ID matching with the online filter', () =>
   expect(filter(sessions, 'BLE', true)).toEqual([sessions[0]]);
   expect(filter(sessions, '002', false)).toEqual([sessions[1]]);
   expect(filter(sessions, 'phone', true)).toEqual([]);
+});
+
+test('device search starts a historical lookup when the loaded page has no match', () => {
+  const state = {
+    sessions: [{ sessionId: 'current', note: 'other device' }],
+    sessionFilter: { search: 'VIN-099', notedOnly: false, onlineOnly: false, account: '' },
+    deviceSearchHistory: { term: 'VIN-099', results: [], loading: false, complete: false, error: '' },
+  };
+  const mount = { innerHTML: '' };
+  const clearButton = { addEventListener: jest.fn() };
+  const searchDeviceHistory = jest.fn();
+  const start = html.indexOf('function renderDeviceCards(');
+  const end = html.indexOf('  function resetDeviceSearchHistory(', start);
+  const renderDeviceCards = vm.runInNewContext('(' + html.slice(start, end).trim() + ')', {
+    state,
+    $: selector => selector === '#deviceGridMount' ? mount : selector === '#clearSessionFiltersBtn' ? clearButton : null,
+    filterSessions: (sessions, search) => sessions.filter(session => String(session.note || '').toLowerCase().includes(String(search).toLowerCase())),
+    searchDeviceHistory,
+    esc: String,
+    t: key => key,
+  });
+
+  renderDeviceCards();
+
+  expect(searchDeviceHistory).toHaveBeenCalledWith('VIN-099');
+});
+
+test('historical device search follows session cursor pages and keeps matching sessions', async () => {
+  const state = {
+    appId: 'app',
+    sessionId: null,
+    sessionFilter: { search: 'VIN-099' },
+    deviceSearchRequest: 4,
+    deviceSearchHistory: { term: 'VIN-099', results: [], loading: false, complete: false, error: '' },
+  };
+  const oldSession = { sessionId: 'old-001', note: 'VIN-099' };
+  const api = jest.fn()
+    .mockResolvedValueOnce({ sessions: [{ sessionId: 'first-001', note: 'other' }], hasMore: true, nextCursor: 'cursor-1' })
+    .mockResolvedValueOnce({ sessions: [oldSession], hasMore: false, nextCursor: null });
+  const start = html.indexOf('async function searchDeviceHistory(');
+  const end = html.indexOf('  function windowEvents(', start);
+  const searchDeviceHistory = vm.runInNewContext('(' + html.slice(start, end).trim() + ')', {
+    state,
+    api,
+    renderDeviceCards: jest.fn(),
+    filterSessions: sessions => sessions.filter(session => session.note === 'VIN-099'),
+    URLSearchParams,
+    encodeURIComponent,
+  });
+
+  await searchDeviceHistory('VIN-099');
+
+  expect(api).toHaveBeenNthCalledWith(1, '/api/v1/apps/app/sessions?limit=50&order=sessionId');
+  expect(api).toHaveBeenNthCalledWith(2, '/api/v1/apps/app/sessions?limit=50&order=sessionId&cursor=cursor-1');
+  expect(state.deviceSearchHistory).toMatchObject({ term: 'VIN-099', results: [oldSession], loading: false, complete: true });
 });
 
 test('search pre-renders details only for rows with detail matches and never highlights during exact ID filtering', () => {
@@ -1202,26 +1517,48 @@ test('findNewerDeviceSession detects only newer active sessions for the same dev
   expect(findNewer({ ...current, deviceId: '' }, sessions)).toBeNull();
 });
 
-test('tab ordering puts multi-module channel first, remembers saved tab per app, and counts ordinary failures', () => {
+test('detail polling refreshes the status and last seen even when the session leaves the first page', async () => {
+  const session = { sessionId: 's1', connectionState: 'active', syncState: 'live', lastSeenAt: '10:00' };
+  const state = { appId: 'app', sessionId: session.sessionId, session };
+  const paused = { ...session, syncState: 'paused', lastSeenAt: '10:01' };
+  const offline = { ...session, connectionState: 'stale', lastSeenAt: '10:02' };
+  const api = jest.fn().mockResolvedValueOnce({ sessions: [paused] })
+    .mockResolvedValueOnce({ sessions: [] }).mockResolvedValueOnce({ session: offline });
+  const elements = { '#detailSessionAge': {}, '#detailSessionStatus': {}, '#detailSessionMeta': {} };
+  const updateDetailSessionMeta = fn('updateDetailSessionMeta', 'updateDetailNoteButton', {
+    state, $: selector => elements[selector], formatAge: value => value, renderDetailSessionMetaHtml: () => '',
+    sessionStatus: fn('sessionStatus', 'formatBytes', { t: key => key }),
+  });
+  let tick;
+  const schedule = fn('scheduleSessionWatch', 'collectSearchHits', {
+    state, api, SESSION_WATCH_MS: 5000, document: { hidden: false }, updateDetailSessionMeta,
+    sessionPath: fn('sessionPath', 'localInputTime'), setTimeout(callback) { tick = callback; return 1; },
+    updateDetailNoteButton() {}, findNewerDeviceSession: () => null, updateNewerSessionBanner() {},
+  });
+  schedule();
+  await tick();
+  expect(elements['#detailSessionStatus']).toMatchObject({ className: 'tag tag-paused', textContent: 'web.pausedStatus' });
+  expect(elements['#detailSessionAge'].textContent).toBe('10:01');
+  expect(api).toHaveBeenCalledTimes(1);
+  await tick();
+  expect(api).toHaveBeenLastCalledWith('/api/v1/apps/app/sessions/s1');
+  expect(elements['#detailSessionStatus']).toMatchObject({ className: 'tag tag-offline', textContent: 'web.offline' });
+  expect(elements['#detailSessionAge'].textContent).toBe('10:02');
+});
+
+test('tab ordering puts multi-module channel first and remembers the saved tab per app', () => {
   const storage = new Map();
   const localStorage = {
     getItem: key => (storage.has(key) ? storage.get(key) : null),
     setItem: (key, value) => storage.set(key, String(value)),
   };
-  const start = html.indexOf('function failedCountsByType(');
+  const start = html.indexOf('const ORDINARY_TAB_ORDER');
   const end = html.indexOf('function channelLevel(', start);
-  const events = [
-    { type: 'network', severity: 'error', data: { response: { status: 500 } } },
-    { type: 'console', severity: 'error', data: { message: 'boom' } },
-    { type: 'channel.telemetry', severity: 'error', data: { level: 'error' } },
-  ];
   const tabs = vm.runInNewContext(
-    html.slice(start, end) + '({ failedCountsByType, orderedTypes, saveTab, resolveInitialTab })',
+    html.slice(start, end) + '({ orderedTypes, saveTab, resolveInitialTab })',
     {
       state: {},
-      windowEvents: () => events,
       isChannelType: type => type.startsWith('channel.'),
-      isFailed: event => event.severity === 'error',
       channelDescriptors: () => [
         { id: 'channel.ble' },
         { id: 'channel.telemetry', categories: ['4G', 'BLE', 'ECU'] },
@@ -1232,7 +1569,6 @@ test('tab ordering puts multi-module channel first, remembers saved tab per app,
   expect(tabs.orderedTypes({ track: 1, state: 1, console: 1, network: 1, 'channel.ble': 1, 'channel.telemetry': 1 })).toEqual([
     'channel.telemetry', 'channel.ble', 'network', 'console', 'state', 'track',
   ]);
-  expect(tabs.failedCountsByType()).toEqual({ '': 2, network: 1, console: 1 });
   expect(tabs.resolveInitialTab('app1', { network: 1, 'channel.telemetry': 1 })).toBe('channel.telemetry');
   tabs.saveTab('app1', 'network');
   expect(tabs.resolveInitialTab('app1', { network: 1, 'channel.telemetry': 1 })).toBe('network');
