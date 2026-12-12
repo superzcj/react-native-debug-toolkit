@@ -9,83 +9,76 @@ import {
   View,
 } from 'react-native';
 import type { DebugFeatureRenderProps } from '../../types/feature';
-import type { LogChannelEntry } from '../../types/logChannel';
+import type { LogChannelDescriptor, LogChannelEntry } from '../../types/logChannel';
 import { CopyButton } from '../../ui/shared/CopyButton';
 import { Colors } from '../../ui/theme/colors';
 import { Radius, Spacing } from '../../ui/theme/layout';
 import {
   CHANNEL_LEVELS,
-  VEHICLE_MODULES,
-  channelCategory,
   channelLevel,
   channelRows,
+  channelSignal,
   channelTime,
   formatChannelDetail,
+  normalizeChannelCategory,
   selectChannelLogs,
-  vehicleDetailParts,
-  vehiclePreviewLines,
-  vehicleSignal,
+  type ChannelLevel,
 } from './presentation';
-import type { ChannelLevel } from './presentation';
 import { t } from '../../i18n';
 
 export function LogChannelTab({ snapshot, feature }: DebugFeatureRenderProps<LogChannelEntry[]>) {
-  const [level, setLevel] = useState<ChannelLevel>('info-error');
+  const [level, setLevel] = useState<ChannelLevel>('info');
   const [category, setCategory] = useState<string | null>(null);
   const [fold, setFold] = useState(true);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
-  const vehicle = feature.name === 'channel.vehicle';
-  const categories: readonly string[] = vehicle ? VEHICLE_MODULES
-    : [...new Set(snapshot.flatMap(entry => channelCategory(entry, false) ?? []))];
+
+  const declared = (feature as { channelDescriptor?: LogChannelDescriptor }).channelDescriptor?.categories ?? [];
+  const categories: readonly string[] = [
+    ...new Set([
+      ...declared.flatMap(item => normalizeChannelCategory(item) ?? []),
+      ...snapshot.flatMap(entry => normalizeChannelCategory(entry.category) ?? []),
+    ]),
+  ];
   const selected = category && categories.includes(category) ? category : null;
-  const rows = channelRows(selectChannelLogs(snapshot, level, selected, vehicle), level === 'debug' && fold, vehicle);
-  const errorCount = selectChannelLogs(snapshot, 'error', selected, vehicle).length;
-  const tag = (label: string, press: () => void, active: boolean, kind?: 'level' | 'module' | 'fold', isError = false) => (
+  const rows = channelRows(selectChannelLogs(snapshot, level, selected), level === 'debug' && fold);
+  const errorCount = selectChannelLogs(snapshot, 'error', selected).length;
+
+  const tag = (label: string, press: () => void, active: boolean, isError = false) => (
     <TouchableOpacity
       key={label}
       accessibilityRole="button"
       accessibilityState={{ selected: active }}
       onPress={press}
-      style={[
-        styles.tag, vehicle && styles.vehicleTag, active && styles.active,
-        vehicle && kind === 'level' && styles.segmentTag,
-        vehicle && !active && kind !== 'level' && styles.plainTag,
-      ]}
+      style={[styles.tag, active && styles.active]}
     >
-      <Text style={[styles.tagText, vehicle && active && styles.emphasis, isError && styles.error]}>{label}</Text>
+      <Text style={[styles.tagText, active && styles.emphasis, isError && styles.error]}>{label}</Text>
     </TouchableOpacity>
   );
+
   const levels = CHANNEL_LEVELS.map(([value, label]) => tag(
-    value === 'error' && errorCount ? label + ' (' + errorCount + ')' : label,
-    () => setLevel(value), level === value, 'level', value === 'error' && errorCount > 0,
+    value === 'error' && errorCount ? `${label} (${errorCount})` : label,
+    () => setLevel(value),
+    level === value,
+    value === 'error' && errorCount > 0,
   ));
-  const foldTag = level === 'debug' && tag('Fold ×N', () => setFold(!fold), fold, 'fold');
-  const modules = [null, ...categories].map(value => tag(
-    value ?? 'ALL', () => setCategory(value), selected === value, 'module',
+  const foldTag = level === 'debug' && tag('Fold ×N', () => setFold(!fold), fold);
+  const categoryTags = [null, ...categories].map(value => tag(
+    value ?? 'ALL',
+    () => setCategory(value),
+    selected === value,
   ));
+
   return (
     <View style={styles.container}>
       <View style={styles.toolbar}>
-        {vehicle ? (
-          <>
-            <View style={[styles.filterRow, styles.wrappingFilters]}>
-              <View style={styles.segment}>{levels}</View>
-              {foldTag}
-            </View>
-            <View style={[styles.filterRow, styles.wrappingFilters]}>{modules}</View>
-          </>
-        ) : (
-          <>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.controls} contentContainerStyle={styles.filterRow}>
-              {levels}
-              {foldTag}
-            </ScrollView>
-            {categories.length > 0 && (
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.controls} contentContainerStyle={styles.filterRow}>
-                {modules}
-              </ScrollView>
-            )}
-          </>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.controls} contentContainerStyle={styles.filterRow}>
+          {levels}
+          {foldTag}
+        </ScrollView>
+        {categories.length > 0 && (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.controls} contentContainerStyle={styles.filterRow}>
+            {categoryTags}
+          </ScrollView>
         )}
       </View>
       <FlatList
@@ -94,75 +87,66 @@ export function LogChannelTab({ snapshot, feature }: DebugFeatureRenderProps<Log
         initialNumToRender={15}
         windowSize={5}
         ListEmptyComponent={
-          <Text style={[styles.note, vehicle && styles.vehicleNote]}>{snapshot.length
-            ? t('panel.channelHiddenLogs', { count: snapshot.length })
-            : t('panel.channelNoLogs')}</Text>
+          <Text style={styles.note}>
+            {snapshot.length
+              ? t('panel.channelHiddenLogs', { count: snapshot.length })
+              : t('panel.channelNoLogs')}
+          </Text>
         }
         renderItem={({ item: { entry, preview, count, last } }) => {
           const open = expanded.has(entry.id);
-          const severity = channelLevel(entry, vehicle);
-          const error = severity === 'error';
-          const label = severity[0]!.toUpperCase() + severity.slice(1);
-          const module = channelCategory(entry, vehicle) ?? 'LOG';
+          const severity = channelLevel(entry);
+          const severityLabel = severity[0]!.toUpperCase() + severity.slice(1);
+          const catLabel = normalizeChannelCategory(entry.category) ?? 'LOG';
           const time = channelTime(entry.timestamp);
-          const signal = vehicle && !open ? vehicleSignal(entry, error) : undefined;
+          const signal = channelSignal(entry);
           const toggle = () => {
             const next = new Set(expanded);
-            if (open) {next.delete(entry.id);}
-            else {next.add(entry.id);}
+            if (open) next.delete(entry.id);
+            else next.add(entry.id);
             setExpanded(next);
           };
           return (
-            <View style={[styles.row, vehicle && styles.vehicleRow, vehicle && open && styles.openRow]}>
+            <View style={[styles.row, open && styles.openRow]}>
               <View style={styles.rowHeader}>
-                <TouchableOpacity accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={toggle} style={styles.rowToggle}>
-                  {vehicle ? (
-                    <>
-                      <Text style={[styles.mono, styles.time]}>{time}</Text>
-                      <Text style={[styles.mono, styles.module]}>{module}</Text>
-                      <View style={styles.spacer} />
-                      {signal && (signal.status || signal.timing) ? (
-                        <Text style={[styles.mono, styles.dim, styles.signal]}>
-                          <Text style={signal.error ? styles.error : undefined}>{signal.status}</Text>
-                          {signal.status && signal.timing ? ' · ' : ''}{signal.timing}
-                        </Text>
-                      ) : null}
-                    </>
-                  ) : (
-                    <Text style={[styles.mono, styles.dim, styles.meta]}>
-                      {time} · {module} · <Text style={error ? styles.error : undefined}>{label}</Text>
-                    </Text>
-                  )}
-                  <Text style={[styles.mono, vehicle ? styles.time : styles.dim]}>{open ? '−' : '+'}</Text>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: open }}
+                  onPress={toggle}
+                  style={styles.rowToggle}
+                >
+                  <Text style={[styles.mono, styles.time]}>{time}</Text>
+                  <Text style={[styles.mono, styles.categoryBadge]}>{catLabel}</Text>
+                  <Text style={[styles.mono, styles.dim, signal.error && styles.error]}>
+                    {signal.status || severityLabel}
+                  </Text>
+                  {signal.timing ? (
+                    <Text style={[styles.mono, styles.dim, styles.timing]}>{signal.timing}</Text>
+                  ) : null}
+                  <View style={styles.spacer} />
+                  <Text style={[styles.mono, styles.dim]}>{open ? '−' : '+'}</Text>
                 </TouchableOpacity>
                 {open && <CopyButton compact text={entry.message} />}
               </View>
               {open ? (
                 <TouchableOpacity onPress={toggle} activeOpacity={1} style={styles.codeBlock}>
-                  <Text style={[styles.mono, styles.codeText, vehicle && styles.vehicleDetail]}>
-                    {vehicle ? vehicleDetailParts(formatChannelDetail(entry.message)).map((part, index) =>
-                      index % 2 === 0 ? part : (
-                        <Text key={index} style={part.includes('->') || part === 'App' ? styles.emphasis : styles.sectionLabel}>{part}</Text>
-                      ),
-                    ) : formatChannelDetail(entry.message)}
-                  </Text>
+                  <Text style={[styles.mono, styles.codeText]}>{formatChannelDetail(entry.message)}</Text>
                 </TouchableOpacity>
               ) : (
                 <TouchableOpacity onPress={toggle} accessible={false}>
-                  <Text style={[styles.mono, vehicle ? styles.vehiclePreview : error && styles.error]}>
-                    {vehicle ? vehiclePreviewLines(preview).map(({ direction, primary, secondary, error: failed }, index) => (
-                      <Text key={index}>
-                        {index > 0 ? '\n' : ''}
-                        <Text style={styles.muted}>{direction}</Text>
-                        <Text style={failed ? [styles.emphasis, styles.error] : styles.emphasis}>{primary}</Text>
-                        {secondary}
-                      </Text>
-                    )) : preview}
-                  </Text>
-                  {count > 1 && <Text style={[styles.mono, styles.dim, vehicle && styles.foldRange]}>×{count} · {time}–{channelTime(last)}</Text>}
+                  <Text style={[styles.mono, styles.preview, signal.error && styles.error]}>{preview}</Text>
+                  {count > 1 && (
+                    <Text style={[styles.mono, styles.dim, styles.foldRange]}>
+                      ×{count} · {time}–{channelTime(last)}
+                    </Text>
+                  )}
                 </TouchableOpacity>
               )}
-              {entry.truncated && <Text style={[styles.mono, styles.dim]}>{t('panel.channelTruncated', { bytes: entry.originalBytes ?? 0 })}</Text>}
+              {entry.truncated && (
+                <Text style={[styles.mono, styles.dim]}>
+                  {t('panel.channelTruncated', { bytes: entry.originalBytes ?? 0 })}
+                </Text>
+              )}
             </View>
           );
         }}
@@ -173,53 +157,66 @@ export function LogChannelTab({ snapshot, feature }: DebugFeatureRenderProps<Log
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Colors.background },
-  toolbar: { gap: Spacing.XS, paddingVertical: Spacing.XS, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: Colors.borderLight },
+  toolbar: {
+    gap: Spacing.XS,
+    paddingVertical: Spacing.XS,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: Colors.borderLight,
+  },
   controls: { flexGrow: 0 },
   filterRow: { alignItems: 'center', gap: Spacing.XS, paddingHorizontal: Spacing.SM },
-  wrappingFilters: { flexDirection: 'row', flexWrap: 'wrap' },
-  tag: { minHeight: 30, justifyContent: 'center', paddingHorizontal: Spacing.SM, borderRadius: Radius.SM, borderWidth: StyleSheet.hairlineWidth, borderColor: Colors.border },
-  vehicleTag: { minHeight: 26 },
-  segment: {
-    flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.XXS, padding: Spacing.XXS,
-    borderRadius: Radius.MD, borderWidth: 1, borderColor: Colors.borderLight, backgroundColor: Colors.surfaceInset,
+  tag: {
+    minHeight: 28,
+    justifyContent: 'center',
+    paddingHorizontal: Spacing.SM,
+    borderRadius: Radius.SM,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: Colors.border,
   },
-  segmentTag: { borderWidth: 0, paddingHorizontal: 6 },
-  plainTag: { borderColor: 'transparent' },
   tagText: { fontSize: 12, color: Colors.textSecondary, fontWeight: '500' },
   active: { backgroundColor: Colors.surfaceElevated, borderColor: Colors.textMuted },
   note: { fontSize: 12, color: Colors.textSecondary, padding: Spacing.SM },
-  vehicleNote: {
-    margin: Spacing.SM, paddingVertical: Spacing.MD,
-    borderWidth: 1, borderColor: Colors.borderLight, borderRadius: Radius.MD,
+  row: {
+    paddingHorizontal: Spacing.SM,
+    paddingVertical: 6,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderColor: Colors.borderLight,
   },
-  row: { paddingHorizontal: Spacing.SM, paddingVertical: 6, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: Colors.borderLight },
-  vehicleRow: {
-    marginHorizontal: Spacing.SM, marginTop: 6, paddingTop: 5, paddingBottom: Spacing.SM,
-    borderWidth: 1, borderBottomWidth: 1, borderLeftWidth: 2, borderRadius: Radius.MD, backgroundColor: Colors.surface,
-  },
-  openRow: { borderColor: Colors.primaryDim, borderLeftColor: Colors.primary },
+  openRow: { backgroundColor: Colors.surface },
   rowHeader: { flexDirection: 'row', alignItems: 'center', gap: Spacing.SM },
-  rowToggle: { flex: 1, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', minHeight: 24, gap: Spacing.XS },
+  rowToggle: { flex: 1, flexDirection: 'row', alignItems: 'center', minHeight: 24, gap: Spacing.XS },
   mono: {
     fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
-    fontVariant: ['tabular-nums'], fontSize: 12, lineHeight: 17, color: Colors.text,
+    fontVariant: ['tabular-nums'],
+    fontSize: 12,
+    lineHeight: 17,
+    color: Colors.text,
   },
-  dim: { color: Colors.textSecondary },
-  muted: { color: Colors.textMuted },
+  dim: { color: Colors.textSecondary, fontSize: 11 },
   time: { color: Colors.textMuted, fontSize: 10 },
-  module: {
-    width: 28, fontSize: 10, lineHeight: 16, textAlign: 'center', fontWeight: '600',
-    color: Colors.textSecondary, backgroundColor: Colors.surfaceElevated, borderRadius: Radius.XS, overflow: 'hidden',
+  categoryBadge: {
+    paddingHorizontal: 5,
+    fontSize: 10,
+    lineHeight: 16,
+    fontWeight: '600',
+    color: Colors.textSecondary,
+    backgroundColor: Colors.surfaceElevated,
+    borderRadius: Radius.XS,
+    overflow: 'hidden',
   },
+  timing: { fontSize: 10 },
   spacer: { flex: 1 },
-  signal: { fontSize: 10 },
   emphasis: { color: Colors.text, fontWeight: '600' },
-  meta: { flexShrink: 1 },
   error: { color: Colors.error },
-  codeBlock: { width: '100%', flexShrink: 1, backgroundColor: Colors.codeBackground, borderRadius: Radius.SM, marginTop: Spacing.XS, padding: Spacing.SM },
+  preview: { color: Colors.text, lineHeight: 18, marginTop: 2 },
+  codeBlock: {
+    width: '100%',
+    flexShrink: 1,
+    backgroundColor: Colors.codeBackground,
+    borderRadius: Radius.SM,
+    marginTop: Spacing.XS,
+    padding: Spacing.SM,
+  },
   codeText: { color: Colors.codeText },
-  vehicleDetail: { lineHeight: 18.6 },
-  sectionLabel: { color: Colors.textMuted, fontSize: 11 },
-  vehiclePreview: { color: Colors.textSecondary, lineHeight: 18, marginTop: Spacing.XXS },
-  foldRange: { fontSize: 10, marginTop: Spacing.XS },
+  foldRange: { fontSize: 10, marginTop: 2 },
 });

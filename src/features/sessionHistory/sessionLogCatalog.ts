@@ -4,43 +4,43 @@ import {
   countSessionLogs,
   createEmptyLogCounts,
   type LogCounts,
-  type LogFeatureKey,
+  type SessionLogStorageKey,
 } from '../../utils/sessionLogKeys';
 
 export { countSessionLogs, createEmptyLogCounts };
-export type { LogCounts, LogFeatureKey };
+export type { LogCounts, SessionLogStorageKey };
 
 export const SESSION_HISTORY_LOG_KEYS = SESSION_LOG_FEATURE_KEYS;
 
-export const SESSION_LOG_LABELS: Record<LogFeatureKey, string> = {
+export const SESSION_LOG_LABELS: Record<SessionLogStorageKey, string> = {
   console_logs: 'Console',
   network_logs: 'Network',
   native_logs: 'Native',
   track_logs: 'Track',
 };
 
-export const SESSION_LOG_COLORS: Record<LogFeatureKey, string> = {
+export const SESSION_LOG_COLORS: Record<SessionLogStorageKey, string> = {
   console_logs: Colors.info,
   network_logs: Colors.success,
   native_logs: '#FF9500',
   track_logs: Colors.primary,
 };
 
-export type DetailFilter = 'all' | LogFeatureKey;
+export type DetailFilter = 'all' | SessionLogStorageKey;
 
 export interface FlatSessionLogEntry {
   id: string;
-  type: LogFeatureKey;
+  type: SessionLogStorageKey;
   timestamp: number;
   raw: unknown;
 }
 
 export function flattenSessionLogs(
-  logs: Partial<Record<LogFeatureKey, unknown[]>>,
+  logs: Partial<Record<SessionLogStorageKey, unknown[]>>,
   filter: DetailFilter,
 ): FlatSessionLogEntry[] {
-  const keys: readonly LogFeatureKey[] = filter === 'all'
-    ? Object.keys(logs) as LogFeatureKey[]
+  const keys: readonly SessionLogStorageKey[] = filter === 'all'
+    ? Object.keys(logs) as SessionLogStorageKey[]
     : [filter];
   const entries: FlatSessionLogEntry[] = [];
 

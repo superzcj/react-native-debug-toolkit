@@ -6,12 +6,9 @@ const {
   loadAndMergeResumeState,
   deriveResumeState,
   buildResumeArgs,
-  MISSING_SESSION_AUTH,
-  EVIDENCE_PROJECTION_AUTH,
 } = require('../diagnoseResumeToken');
 const { resolveCliHubCandidates } = require('../resolveEndpoint');
-const { listAllSessions, HubReadError } = require('../httpClient');
-const { readContext } = require('./context');
+const { listAllSessions, readContext, HubReadError } = require('../httpClient');
 const { parseDiagnoseTime, resolveDiagnoseTarget } = require('../diagnoseTargetResolver');
 const { materializeDiagnoseDecision, materializeHubFailure } = require('../diagnoseActionState');
 
@@ -303,7 +300,7 @@ function mapContextFailure(failure, nextState, io) {
   ]);
   if (failure.code === 'NO_SESSION') {
     const released = deriveResumeState(nextState, {
-      releaseSessionForCapture: MISSING_SESSION_AUTH,
+      releaseSessionForCapture: true,
     });
     if (!released.ok) {
       return finalizeDiagnoseResult(invalidResponse(released.message, attempted));
@@ -314,12 +311,10 @@ function mapContextFailure(failure, nextState, io) {
     }, released.state));
   }
   if (failure.code === 'PROTOCOL_MISMATCH') {
-    return finalizeDiagnoseResult({
-      schemaVersion: 1,
-      state: 'unavailable',
+    return materializeAndFinalize(materializeHubFailure({
       code: 'PROTOCOL_MISMATCH',
-      error: { message: 'Hub protocol mismatch', attempted },
-    });
+      attempted,
+    }, nextState));
   }
   if (failure.code === 'HUB_NOT_READY') {
     return materializeAndFinalize(materializeHubFailure({
@@ -423,7 +418,6 @@ async function readSelectedEvidence(decision, nextState, readContextFn, io) {
 
   const bound = deriveResumeState(nextState, {
     bindEvidenceWindow: {
-      auth: EVIDENCE_PROJECTION_AUTH,
       sinceMs: decision.window.sinceMs,
       untilMs: decision.window.untilMs,
     },

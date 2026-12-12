@@ -1,3 +1,4 @@
+import { createVehicleLogChannel } from '../../presets/vehicle';
 import { createLogChannelFeature } from '../../features/logChannels';
 import { createLogRuntime } from '../../utils/logRuntime';
 import { MemoryStorageAdapter } from '../../utils/StorageAdapter';
@@ -16,6 +17,19 @@ const ctx = () => ({
   setStatus: jest.fn(),
 });
 afterEach(() => jest.useRealTimers());
+test('vehicle redaction cannot fall back to raw input when JS passes a transform override', async () => {
+  const r = runtime();
+  const pushHub = jest.fn();
+  const overrides = { title: 'Vehicle', transform: () => { throw new Error('custom transform failed'); } };
+  const f = createLogChannelFeature(createVehicleLogChannel(overrides), r, pushHub);
+  try {
+    await f.start(ctx());
+    expect(f.record({ message: 'set_power_on_pin=1234' })).toBe('recorded');
+    const redacted = expect.objectContaining({ message: 'set_power_on_pin=[redacted len=4]' });
+    expect(pushHub).toHaveBeenCalledWith(redacted);
+    expect(f.getSnapshot()).toEqual([redacted]);
+  } finally { f.dispose(); r.dispose(); }
+});
 test('capture preserves original data and timestamp while summary remains separate', async () => {
   const r = runtime(),
     f = createLogChannelFeature(options, r);
@@ -132,6 +146,14 @@ test('oversize data marks truncation and does not erase identity, category or so
   expect(
     new TextEncoder().encode(JSON.stringify(row)).length,
   ).toBeLessThanOrEqual(16384);
+  expect(
+    f.record({
+      message: 'y'.repeat(20000),
+      category: 'tx',
+    }),
+  ).toBe('recorded');
+  expect(f.getSnapshot()[1]!.truncated).toBe(true);
+  expect(f.getSnapshot()[1]!.data).toBeUndefined();
   f.dispose();
   r.dispose();
 });
@@ -225,5 +247,59 @@ test('entry budget reserves UTF-8 title and source envelope space, including res
   ).toBeLessThanOrEqual(16384);
   restored.dispose();
   fresh.dispose();
+  r.dispose();
+});
+
+test('5-step pipeline advances source watermark before transform, drops null, isolates transform errors, and exposes channelDescriptor', async () => {
+  const r = runtime();
+  let calls = 0;
+  const appended: Array<{ message: string; status?: string | number; durationMs?: number }> = [];
+  const f = createLogChannelFeature(
+    {
+      ...options,
+      categories: [' tx ', 'RX'],
+      transform(input) {
+        calls++;
+        if (input.message === 'noise') return null;
+        if (input.message === 'throw') throw new Error('boom');
+        if (input.message === 'malformed') return { message: 123 as unknown as string };
+        return { ...input, summary: 'normalized', status: 502, durationMs: 88 };
+      },
+    },
+    r,
+    entry => appended.push(entry),
+  );
+  expect(f.channelDescriptor).toEqual({
+    id: 'channel.ble',
+    title: '蓝牙',
+    categories: ['TX', 'RX'],
+  });
+  await f.start(ctx());
+
+  // 1. Noise dropped via transform returning null STILL advances source.sequence watermark
+  expect(f.record({ message: 'noise', source: { id: 'sdk', sequence: 1 } })).toBe('recorded');
+  expect(f.getSnapshot()).toHaveLength(0);
+  expect(appended).toHaveLength(0);
+  expect(calls).toBe(1);
+  // Replaying sequence 1 is immediately caught as duplicate WITHOUT re-running transform!
+  expect(f.record({ message: 'noise', source: { id: 'sdk', sequence: 1 } })).toBe('duplicate');
+  expect(calls).toBe(1);
+
+  // 2. Thrown exception or malformed transform output safely falls back to sanitized input
+  expect(f.record({ message: 'throw', source: { id: 'sdk', sequence: 2 } })).toBe('recorded');
+  expect(f.record({ message: 'malformed', source: { id: 'sdk', sequence: 3 } })).toBe('recorded');
+  expect(f.getSnapshot().map(e => e.message)).toEqual(['throw', 'malformed']);
+
+  // 3. Normal transform enriches status/durationMs/summary and forwards to Hub onAppend
+  expect(f.record({ message: 'ok', source: { id: 'sdk', sequence: 4 } })).toBe('recorded');
+  expect(f.getSnapshot().at(-1)).toMatchObject({
+    message: 'ok',
+    summary: 'normalized',
+    status: 502,
+    durationMs: 88,
+  });
+  expect(appended.at(-1)).toMatchObject({ message: 'ok', status: 502, durationMs: 88 });
+
+  f.dispose();
   r.dispose();
 });

@@ -17,11 +17,14 @@ function fn(name, end, context = {}) {
     context,
   );
 }
-test('metadata admits channel labels for empty tabs but rejects malformed or unbounded descriptors', () => {
+test('metadata admits channel labels and optional categories but rejects malformed or unbounded descriptors', () => {
   expect(
     validateDeviceMetadata({
       platform: 'ios',
-      logChannels: [{ id: 'channel.ble', title: '蓝牙' }],
+      logChannels: [
+        { id: 'channel.ble', title: '蓝牙' },
+        { id: 'channel.telemetry', title: 'Telemetry', categories: ['4G', 'BLE', 'ECU'] },
+      ],
     }),
   ).toBeNull();
   expect(
@@ -34,6 +37,12 @@ test('metadata admits channel labels for empty tabs but rejects malformed or unb
     validateDeviceMetadata({
       platform: 'ios',
       logChannels: [{ id: 'channel.ble', title: 'x'.repeat(1000) }],
+    }),
+  ).not.toBeNull();
+  expect(
+    validateDeviceMetadata({
+      platform: 'ios',
+      logChannels: [{ id: 'channel.telemetry', title: 'Telemetry', categories: ['BLE', 'ble'] }],
     }),
   ).not.toBeNull();
 });
@@ -61,6 +70,7 @@ const filterEvents = (context) => vm.runInNewContext(
   {
     isFailed: () => false,
     isChannelType: (type) => type.startsWith('channel.'),
+    channelDescriptors: () => context.state.session?.device?.logChannels || [],
     summary: (event) => event.data?.summary || event.data?.message || '',
     stringify: JSON.stringify,
     ...context,
@@ -154,9 +164,16 @@ function channelEvent(sequence, category) {
 }
 
 function liveChannel(events, selectedType = 'channel.ble') {
+  const channelIds = [...new Set([...buckets(events).keys(), selectedType])].filter(Boolean);
   const state = {
     eventBuckets: buckets(events),
-    session: { device: { logChannels: [...buckets(events).keys()].filter(Boolean).map(id => ({ id })) } },
+    session: {
+      device: {
+        logChannels: channelIds.map(id => (
+          id === 'channel.telemetry' ? { id, categories: ['4G', 'BLE', 'ECU'] } : { id }
+        )),
+      },
+    },
     selectedType,
     selectedCategory: '',
     search: '',
@@ -209,7 +226,6 @@ function liveChannel(events, selectedType = 'channel.ble') {
     {
       state,
       EVENT_WINDOW: 1000,
-      VEHICLE_MODULES: { '4G': 'AppLog', BLE: 'AppBleLog', ECU: 'TFTLog' },
       PAGE_SIZE: 200,
       LOCALE: 'en',
       DICTIONARIES: { en: {} },
@@ -293,14 +309,14 @@ test('SSE eviction is local to the bucket receiving the entry', () => {
 });
 
 test('collapsed channel rows defer raw markup and Copy until opened', () => {
-  const start = html.indexOf('function channelLevel(');
+  const start = html.indexOf('function declaredChannelCategories(');
   const end = html.indexOf('function renderLogEntry(', start);
   const render = vm.runInNewContext(html.slice(start, end) + 'renderChannelEntry', {
     esc: value => String(value).replace(/</g, '&lt;'), t: key => key,
     highlightSearch: value => String(value).replace(/</g, '&lt;'), eventIdentifiers: () => ({}),
   });
   const output = render({
-    type: 'channel.vehicle', sequence: 7, timestamp: new Date(2026, 11, 9, 12, 1, 2, 3).getTime(),
+    type: 'channel.telemetry', sequence: 7, timestamp: new Date(2026, 11, 9, 12, 1, 2, 3).getTime(),
     data: { message: '<raw>\nBody {}', category: 'BLE', level: 'error', attachments: [{ value: '00 01 ff' }], data: { requestId: 2 } },
   }, ['4G', 'BLE', 'ECU'], 90);
   expect(output).toContain('12:01:02.003<small>+90ms</small>');
@@ -511,9 +527,9 @@ test('raw channel errors participate in Failed only even when their severity is 
   ).toBe(false);
   for (const data of [{ status: '403' }, { status: 500 }, { outcome: 'failed' },
     { outcome: 'rejected' }, { outcome: 'timeout' }]) {
-    expect(failed({ type: 'channel.vehicle', severity: 'warn', data: { data } })).toBe(true);
+    expect(failed({ type: 'channel.telemetry', severity: 'warn', data: { data } })).toBe(true);
   }
-  expect(failed({ type: 'channel.vehicle', severity: 'warn', data: { data: { status: 399, outcome: 'unavailable' } } })).toBe(false);
+  expect(failed({ type: 'channel.telemetry', severity: 'warn', data: { data: { status: 399, outcome: 'unavailable' } } })).toBe(false);
 });
 
 test('SSE reconnect uses the applied cursor and pauses during backoff', async () => {
@@ -645,15 +661,16 @@ test('copying the channel message preserves its exact contents when structured d
   expect(copy({ data: { message: 'first\nlast', data: { error: 1 } } }, 'channel-message')).toBe('first\nlast');
 });
 
-test('vehicle module levels and enable flags are independent, including an empty reserved ECU column', () => {
+test('multi-module channel levels and enable flags are independent, including an empty reserved ECU column', () => {
   const state = {
-    selectedType: 'channel.vehicle', selectedCategory: '', search: '', channelMinLevel: 'info',
+    session: { device: { logChannels: [{ id: 'channel.telemetry', categories: ['4G', 'BLE', 'ECU'] }] } },
+    selectedType: 'channel.telemetry', selectedCategory: '', search: '', channelMinLevel: 'info',
     moduleLevels: { BLE: 'error' }, disabledModules: ['ECU'],
     events: [
-      { sequence: 1, type: 'channel.vehicle', data: { category: '4G', level: 'info', message: '12-09 12:00:00.000 [Info] AppLog: App->Cloud POST /lock' } },
-      { sequence: 2, type: 'channel.vehicle', data: { category: 'BLE', level: 'error', message: 'session.failed' } },
-      { sequence: 3, type: 'channel.vehicle', data: { category: 'ECU', level: 'info', message: '12-09 12:00:00.000 [Info] TFTLog: BT->VCU <0x542>' } },
-      { sequence: 4, type: 'channel.vehicle', data: { category: '4G', level: 'info', message: 'push.subscribed' } },
+      { sequence: 1, type: 'channel.telemetry', data: { category: '4G', level: 'info', message: '12-09 12:00:00.000 [Info] NetLog: Client->Server POST /lock' } },
+      { sequence: 2, type: 'channel.telemetry', data: { category: 'BLE', level: 'error', message: 'session.failed' } },
+      { sequence: 3, type: 'channel.telemetry', data: { category: 'ECU', level: 'info', message: '12-09 12:00:00.000 [Info] BusLog: BT->NODE <0x542>' } },
+      { sequence: 4, type: 'channel.telemetry', data: { category: '4G', level: 'debug', message: 'push.subscribed' } },
     ].map(event => ({ ...event, timestamp: event.sequence })),
   };
   const filter = filterEvents({ state });
@@ -665,41 +682,41 @@ test('vehicle module levels and enable flags are independent, including an empty
   expect(filter().map(event => event.sequence)).toEqual([2]);
 });
 
-function vehicleEvent(sequence, text, level = 'debug', category = '4G', timestamp = sequence) {
-  return { sequence, timestamp, type: 'channel.vehicle', data: { category, level, message: text } };
+function telemetryEvent(sequence, text, level = 'debug', category = '4G', timestamp = sequence) {
+  return { sequence, timestamp, type: 'channel.telemetry', data: { category, level, message: text } };
 }
 
-test('first-page vehicle Info ignores background Debug notifications and refreshes matching rows in place', () => {
-  const info = '12-09 12:00:00.000 [Info] AppLog: App->Cloud POST /lock';
-  const view = liveChannel([vehicleEvent(1, info, 'info')], 'channel.vehicle');
+test('first-page multi-module Info ignores background Debug notifications and refreshes matching rows in place', () => {
+  const info = '12-09 12:00:00.000 [Info] NetLog: Client->Server POST /lock';
+  const view = liveChannel([telemetryEvent(1, info, 'info')], 'channel.telemetry');
   const originalRow = view.rows[0];
-  view.appendLiveEvent(vehicleEvent(2, 'App->Cloud push.renew vin=VIN'));
+  view.appendLiveEvent(telemetryEvent(2, 'Client->Server push.renew id=DEV1'));
   expect(view.rows[0]).toBe(originalRow);
   view.appendLiveEvent({ sequence: 3, timestamp: 3, type: 'network' });
-  view.appendLiveEvent(vehicleEvent(4, info, 'info'));
+  view.appendLiveEvent(telemetryEvent(4, info, 'info'));
   expect(view.state.pendingLiveUpdates).toBe(0);
   expect(view.rows.map(row => row.id)).toEqual(['entry-1', 'entry-4']);
-  expect(view.state.eventBuckets.get('channel.vehicle')).toHaveLength(3);
+  expect(view.state.eventBuckets.get('channel.telemetry')).toHaveLength(3);
 });
 
-test('vehicle notifications count matching arrivals only when off the newest page or paused', () => {
-  const info = '12-09 12:00:00.000 [Info] AppLog: App->Cloud POST /lock';
-  const view = liveChannel(Array.from({ length: 201 }, (_, index) => vehicleEvent(index + 1, info, 'info')), 'channel.vehicle');
+test('multi-module notifications count matching arrivals only when off the newest page or paused', () => {
+  const info = '12-09 12:00:00.000 [Info] NetLog: Client->Server POST /lock';
+  const view = liveChannel(Array.from({ length: 201 }, (_, index) => telemetryEvent(index + 1, info, 'info')), 'channel.telemetry');
   // In continuous ascending order, page 1 holds older rows 1..200 and page 2 holds newest row 201.
   view.state.page = 1;
-  view.appendLiveEvent(vehicleEvent(202, 'App->Cloud push.renew vin=VIN'));
-  view.appendLiveEvent(vehicleEvent(203, info, 'info'));
+  view.appendLiveEvent(telemetryEvent(202, 'Client->Server push.renew id=DEV1'));
+  view.appendLiveEvent(telemetryEvent(203, info, 'info'));
   expect(view.state.pendingLiveUpdates).toBe(1);
   view.state.page = 2;
   view.state.streamStatus = 'paused';
-  view.appendLiveEvent(vehicleEvent(204, 'App->Cloud push.renew vin=VIN'));
-  view.appendLiveEvent(vehicleEvent(205, info, 'info'));
+  view.appendLiveEvent(telemetryEvent(204, 'Client->Server push.renew id=DEV1'));
+  view.appendLiveEvent(telemetryEvent(205, info, 'info'));
   expect(view.state.pendingLiveUpdates).toBe(2);
 });
 
 test('unclassified aligned records span content columns even with all modules disabled', () => {
-  const gap = vehicleEvent(1, 'Hub delivery gap', 'debug', 'SYS');
-  const view = liveChannel([gap], 'channel.vehicle');
+  const gap = telemetryEvent(1, 'Hub delivery gap', 'debug', 'SYS');
+  const view = liveChannel([gap], 'channel.telemetry');
   view.state.channelMinLevel = 'debug';
   view.refreshLogList();
   expect(view.markup).toContain('grid-column:2 / -1');
@@ -711,25 +728,26 @@ test('unclassified aligned records span content columns even with all modules di
   expect(view.markup).toContain('Hub delivery gap');
 });
 
-test('global All ignores hidden vehicle module and level filters', () => {
+test('global All ignores hidden multi-module channel and level filters', () => {
   const state = {
+    session: { device: { logChannels: [{ id: 'channel.telemetry', categories: ['4G', 'BLE', 'ECU'] }] } },
     selectedType: '', selectedCategory: '', search: '', channelMinLevel: 'error',
     moduleLevels: { '4G': 'info' }, disabledModules: ['4G'],
-    events: [vehicleEvent(1, 'App->Cloud push.renew vin=VIN'), vehicleEvent(2, 'Gateway failed', 'error')],
+    events: [telemetryEvent(1, 'Client->Server push.renew id=DEV1'), telemetryEvent(2, 'Gateway failed', 'error')],
   };
   expect(filterEvents({ state })().map(event => event.sequence)).toEqual([2, 1]);
 });
 
-test('aligned fold starts at the earlier timestamp and keeps different channels and VINs separate', () => {
+test('aligned fold starts at the earlier timestamp and keeps distinct consecutive messages separate', () => {
   const logs = [
-    vehicleEvent(1, 'App->Cloud push.renew vin=ONE', 'debug', '4G', 20),
-    vehicleEvent(2, 'App->Cloud push.renew vin=TWO', 'debug', '4G', 40),
-    vehicleEvent(3, 'App->Cloud push.renew vin=TWO', 'debug', '4G', 60),
-    vehicleEvent(4, 'App->Cloud push.subscribed channel=/vehicles/VIN/state', 'debug', '4G', 90),
-    vehicleEvent(5, 'App->Cloud push.subscribed channel=/locations/VIN', 'debug', '4G', 110),
-    vehicleEvent(6, 'App->Cloud push.subscribed channel=/locations/VIN', 'debug', '4G', 120),
+    telemetryEvent(1, 'Client->Server push.renew id=ONE', 'debug', '4G', 20),
+    telemetryEvent(2, 'Client->Server push.renew id=TWO', 'debug', '4G', 40),
+    telemetryEvent(3, 'Client->Server push.renew id=TWO', 'debug', '4G', 60),
+    telemetryEvent(4, 'Client->Server push.subscribed topic=/devices/D1/state', 'debug', '4G', 90),
+    telemetryEvent(5, 'Client->Server push.subscribed topic=/locations/D1', 'debug', '4G', 110),
+    telemetryEvent(6, 'Client->Server push.subscribed topic=/locations/D1', 'debug', '4G', 120),
   ];
-  const view = liveChannel(logs, 'channel.vehicle');
+  const view = liveChannel(logs, 'channel.telemetry');
   view.state.channelMinLevel = 'debug';
   view.refreshLogList();
   expect(view.rows.map(row => row.id)).toEqual(['entry-1', 'entry-2', 'entry-4', 'entry-5']);
@@ -748,7 +766,7 @@ function historyFunctions(context) {
   { AbortController, URLSearchParams, TextEncoder, HISTORY_LIMIT: 5000, TXT_MAX_BYTES: 8 * 1024 * 1024, ...context });
 }
 
-test.each([['4G', 'AppLog'], ['BLE', 'AppBleLog'], ['ECU', 'TFTLog'], ['', 'All']])('exports %s as the selected daily PPT text', async (module, name) => {
+test.each([['4G', '4G'], ['BLE', 'BLE'], ['ECU', 'ECU'], ['', 'All']])('exports %s as the selected daily module text', async (module, name) => {
   const day = '2026-12-09';
   const timestamp = new Date(2026, 11, 9, 12).getTime();
   const events = [
@@ -759,23 +777,22 @@ test.each([['4G', 'AppLog'], ['BLE', 'AppBleLog'], ['ECU', 'TFTLog'], ['', 'All'
   const downloadChannelLogs = jest.fn();
   const api = jest.fn(async () => ({ ackThrough: 3, hasMore: false, events }));
   const { exportChannelText } = historyFunctions({
-    state: { appId: 'app', selectedType: 'channel.vehicle', sessionId: 'session', search: '' },
+    state: { appId: 'app', selectedType: 'channel.telemetry', sessionId: 'session', search: '' },
     $: selector => ({ value: selector === '#channelExportDay' ? day : module }),
     api, downloadChannelLogs, eventTime: row => row.timestamp,
     channelCategory: data => data.category, channelLevel: () => 'info', matchesChannelLevel: () => true,
-    VEHICLE_MODULES: { '4G': 'AppLog', BLE: 'AppBleLog', ECU: 'TFTLog' },
   });
   await exportChannelText();
-  expect(api.mock.calls[0][0]).toContain('type=channel.vehicle');
-  expect(downloadChannelLogs).toHaveBeenCalledWith('first\nline two\nlast', 'txt', 'channel.vehicle', 'session', name + '_20261209.txt');
+  expect(api.mock.calls[0][0]).toContain('type=channel.telemetry');
+  expect(downloadChannelLogs).toHaveBeenCalledWith('first\nline two\nlast', 'txt', 'channel.telemetry', 'session', name + '_20261209.txt');
 });
 
-test('vehicle TXT export rejects future dates beyond today', async () => {
+test('daily TXT export rejects future dates beyond today', async () => {
   const downloadChannelLogs = jest.fn();
   const showToast = jest.fn();
   const api = jest.fn();
   const { exportChannelText } = historyFunctions({
-    state: { appId: 'app', selectedType: 'channel.vehicle', sessionId: 'session', search: '' },
+    state: { appId: 'app', selectedType: 'channel.telemetry', sessionId: 'session', search: '' },
     $: selector => (selector === '#channelExportDay' ? { value: '2099-01-01', max: '2026-12-11' } : { value: '' }),
     api,
     downloadChannelLogs,
@@ -785,7 +802,6 @@ test('vehicle TXT export rejects future dates beyond today', async () => {
     channelCategory: data => data.category,
     channelLevel: () => 'info',
     matchesChannelLevel: () => true,
-    VEHICLE_MODULES: { '4G': 'AppLog', BLE: 'AppBleLog', ECU: 'TFTLog' },
   });
   await exportChannelText();
   expect(api).not.toHaveBeenCalled();
@@ -798,7 +814,7 @@ test('history shortcuts set an exact duration and the next request reuses even a
     .mockResolvedValueOnce({ ackThrough: 200, events: [], hasMore: false });
   const { presetWindow, queryEventPages } = historyFunctions({ api });
   expect(['5m', '15m', '1h', '24h'].map(key => presetWindow(key, 86400000).since)).toEqual([86100000, 85500000, 82800000, 0]);
-  const query = new URLSearchParams({ type: 'channel.vehicle' });
+  const query = new URLSearchParams({ type: 'channel.telemetry' });
   for await (const page of queryEventPages('/test', query, new AbortController().signal)) {expect(page.events).toEqual([]);}
   expect(new URL('http://test' + api.mock.calls[0][0]).searchParams.has('through')).toBe(false);
   expect(new URL('http://test' + api.mock.calls[1][0]).searchParams.get('through')).toBe('0');
@@ -827,7 +843,7 @@ test('history reads one channel, retains its snapshot and leaves incoming SSE in
 test('cancelling a history request ignores a late response', async () => {
   let send;
   const api = jest.fn(() => new Promise(resolve => { send = resolve; }));
-  const state = { appId: 'app', sessionId: 'a', selectedType: 'channel.vehicle' };
+  const state = { appId: 'app', sessionId: 'a', selectedType: 'channel.telemetry' };
   const renderDetail = jest.fn();
   const { loadHistory, cancelLogRequest } = historyFunctions({ state, api, renderDetail, $: () => ({}), t: String });
   const reading = loadHistory(10, 100);
@@ -840,8 +856,8 @@ test('cancelling a history request ignores a late response', async () => {
   expect(renderDetail).not.toHaveBeenCalled();
 });
 
-test.each(['abort', 'disjoint', 'oversize'])('vehicle TXT never downloads a partial file for %s', async reason => {
-  const state = { appId: 'app', sessionId: 'session', selectedType: 'channel.vehicle', search: '' };
+test.each(['abort', 'disjoint', 'oversize'])('daily TXT never downloads a partial file for %s', async reason => {
+  const state = { appId: 'app', sessionId: 'session', selectedType: 'channel.telemetry', search: '' };
   if (reason === 'disjoint') {state.history = { since: 1, until: 2, through: 0 };}
   const api = jest.fn(async () => {
     if (reason === 'abort') {state.logRequest.abort();}
@@ -860,9 +876,9 @@ test.each(['abort', 'disjoint', 'oversize'])('vehicle TXT never downloads a part
   if (reason === 'abort') {expect(showToast).not.toHaveBeenCalled();}
 });
 
-test('exact ID uses the same field as Copy across vehicle and network, and failed count uses the same rows', () => {
+test('exact ID uses the same field as Copy across channel and network, and failed count uses the same rows', () => {
   const events = [
-    { sequence: 1, timestamp: 1, type: 'channel.vehicle', severity: 'error', data: { data: { correlationId: 'ABC' } } },
+    { sequence: 1, timestamp: 1, type: 'channel.telemetry', severity: 'error', data: { data: { correlationId: 'ABC' } } },
     { sequence: 2, timestamp: 2, type: 'network', data: { request: { headers: { 'X-Correlation-Id': 'ABC' } }, response: { status: 400 } } },
     { sequence: 3, timestamp: 3, type: 'network', data: { request: { headers: { 'X-Correlation-Id': 'ABC-2' } }, response: { status: 200 } } },
   ];
@@ -957,10 +973,10 @@ test('search pre-renders details only for rows with detail matches and never hig
 });
 
 test('sortOrder toggles chronological order, delta sign, newestPage, and preserves oldest-first TXT export', async () => {
-  const info = (n, ts) => vehicleEvent(n, `12-09 12:00:00.00${n} [Info] AppLog: App->Cloud POST /step/${n}`, 'info', '4G', ts);
-  const view = liveChannel([info(1, 100), info(2, 140), info(3, 190)], 'channel.vehicle');
+  const info = (n, ts) => telemetryEvent(n, `12-09 12:00:00.00${n} [Info] NetLog: Client->Server POST /step/${n}`, 'info', '4G', ts);
+  const view = liveChannel([info(1, 100), info(2, 140), info(3, 190)], 'channel.telemetry');
 
-  // Default aligned vehicle timeline is ascending (oldest -> newest)
+  // Default aligned multi-module timeline is ascending (oldest -> newest)
   expect(view.rows.map(row => row.id)).toEqual(['entry-1', 'entry-2', 'entry-3']);
   expect(view.markup).toContain('<small>+40ms</small>');
 
@@ -981,9 +997,9 @@ test('sortOrder toggles chronological order, delta sign, newestPage, and preserv
   bleView.appendLiveEvent(channelEvent(202, 'TX'));
   expect(bleView.state.pendingLiveUpdates).toBe(1);
 
-  // Default aligned vehicle timeline is continuously ascending across pages (no backwards jump on page 2)
+  // Default aligned multi-module timeline is continuously ascending across pages (no backwards jump on page 2)
   const pagedEvents = Array.from({ length: 205 }, (_, i) => info(i + 1, 1000 + i));
-  const pagedView = liveChannel(pagedEvents, 'channel.vehicle');
+  const pagedView = liveChannel(pagedEvents, 'channel.telemetry');
   pagedView.state.page = 1;
   pagedView.refreshLogList();
   expect(pagedView.rows[0].id).toBe('entry-1');
@@ -992,7 +1008,7 @@ test('sortOrder toggles chronological order, delta sign, newestPage, and preserv
   pagedView.refreshLogList();
   expect(pagedView.rows.map(row => row.id)).toEqual(['entry-201', 'entry-202', 'entry-203', 'entry-204', 'entry-205']);
 
-  // Non-vehicle TXT export stays oldest-first even when sortOrder is asc
+  // Single-stream TXT export stays oldest-first even when sortOrder is asc
   const downloadChannelLogs = jest.fn();
   const exportState = {
     events: [
@@ -1127,14 +1143,14 @@ test('compact toolbar markup retains step=1 precision, export popover, sort togg
   expect(html).toContain('data-module-level=');
 });
 
-test('scheme 2 unifies vehicle module toggles, keeps column dividers and tight per-column level selects with dynamic labels', () => {
+test('scheme 2 unifies multi-module toggles, keeps column dividers and tight per-column level selects with dynamic labels', () => {
   const logs = [
-    vehicleEvent(1, '12-09 12:00:00.001 [Info] AppLog: App->Cloud POST /lock', 'info', '4G', 100),
-    vehicleEvent(2, '12-09 12:00:00.002 [Debug] AppBleLog: raw frame', 'debug', 'BLE', 200),
-    vehicleEvent(3, '12-09 12:00:00.003 [Error] AppBleLog: ble error', 'error', 'BLE', 300),
-    vehicleEvent(4, '12-09 12:00:00.004 [Error] AppLog: cloud error', 'error', '4G', 400),
+    telemetryEvent(1, '12-09 12:00:00.001 [Info] NetLog: Client->Server POST /lock', 'info', '4G', 100),
+    telemetryEvent(2, '12-09 12:00:00.002 [Debug] BleLog: raw frame', 'debug', 'BLE', 200),
+    telemetryEvent(3, '12-09 12:00:00.003 [Error] BleLog: ble error', 'error', 'BLE', 300),
+    telemetryEvent(4, '12-09 12:00:00.004 [Error] NetLog: cloud error', 'error', '4G', 400),
   ];
-  const view = liveChannel(logs, 'channel.vehicle');
+  const view = liveChannel(logs, 'channel.telemetry');
   // Default: 3 modules enabled -> aligned timeline with tight per-column level selects next to each title
   expect(view.markup).toContain('channel-aligned');
   expect(view.markup).toContain('data-module-level="4G"');
@@ -1186,7 +1202,7 @@ test('findNewerDeviceSession detects only newer active sessions for the same dev
   expect(findNewer({ ...current, deviceId: '' }, sessions)).toBeNull();
 });
 
-test('tab ordering puts vehicle channel first, remembers saved tab per app, and counts ordinary failures', () => {
+test('tab ordering puts multi-module channel first, remembers saved tab per app, and counts ordinary failures', () => {
   const storage = new Map();
   const localStorage = {
     getItem: key => (storage.has(key) ? storage.get(key) : null),
@@ -1197,32 +1213,36 @@ test('tab ordering puts vehicle channel first, remembers saved tab per app, and 
   const events = [
     { type: 'network', severity: 'error', data: { response: { status: 500 } } },
     { type: 'console', severity: 'error', data: { message: 'boom' } },
-    { type: 'channel.vehicle', severity: 'error', data: { level: 'error' } },
+    { type: 'channel.telemetry', severity: 'error', data: { level: 'error' } },
   ];
   const tabs = vm.runInNewContext(
     html.slice(start, end) + '({ failedCountsByType, orderedTypes, saveTab, resolveInitialTab })',
     {
+      state: {},
       windowEvents: () => events,
       isChannelType: type => type.startsWith('channel.'),
       isFailed: event => event.severity === 'error',
-      channelDescriptors: () => [{ id: 'channel.ble' }, { id: 'channel.vehicle' }],
+      channelDescriptors: () => [
+        { id: 'channel.ble' },
+        { id: 'channel.telemetry', categories: ['4G', 'BLE', 'ECU'] },
+      ],
       localStorage,
     },
   );
-  expect(tabs.orderedTypes({ track: 1, zustand: 1, console: 1, network: 1, 'channel.ble': 1, 'channel.vehicle': 1 })).toEqual([
-    'channel.vehicle', 'channel.ble', 'network', 'console', 'zustand', 'track',
+  expect(tabs.orderedTypes({ track: 1, state: 1, console: 1, network: 1, 'channel.ble': 1, 'channel.telemetry': 1 })).toEqual([
+    'channel.telemetry', 'channel.ble', 'network', 'console', 'state', 'track',
   ]);
   expect(tabs.failedCountsByType()).toEqual({ '': 2, network: 1, console: 1 });
-  expect(tabs.resolveInitialTab('app1', { network: 1, 'channel.vehicle': 1 })).toBe('channel.vehicle');
+  expect(tabs.resolveInitialTab('app1', { network: 1, 'channel.telemetry': 1 })).toBe('channel.telemetry');
   tabs.saveTab('app1', 'network');
-  expect(tabs.resolveInitialTab('app1', { network: 1, 'channel.vehicle': 1 })).toBe('network');
+  expect(tabs.resolveInitialTab('app1', { network: 1, 'channel.telemetry': 1 })).toBe('network');
   tabs.saveTab('app1', '');
-  expect(tabs.resolveInitialTab('app1', { network: 1, 'channel.vehicle': 1 })).toBe('');
+  expect(tabs.resolveInitialTab('app1', { network: 1, 'channel.telemetry': 1 })).toBe('');
 });
 
 test('filterByIdentifier stays on current tab, unlocks hidden channel levels and modules, and preserves exact idFilter', () => {
   const state = {
-    selectedType: 'channel.vehicle',
+    selectedType: 'channel.telemetry',
     selectedCategory: '4G',
     channelMinLevel: 'info',
     channelLevels: ['info', 'error'],
@@ -1247,7 +1267,7 @@ test('filterByIdentifier stays on current tab, unlocks hidden channel levels and
   expect(state).toMatchObject({
     idFilter: { kind: 'commandId', value: 'cmd-12345' },
     search: '',
-    selectedType: 'channel.vehicle',
+    selectedType: 'channel.telemetry',
     selectedCategory: '',
     failedOnly: false,
     channelMinLevel: 'debug',
@@ -1277,7 +1297,7 @@ test('filterSessions supports short ID, notedOnly filter, and sorts active sessi
   expect(filter(sessions, '#bbbb', false, false).map(s => s.sessionId)).toEqual(['22222222-bbbb']);
 });
 
-test('highlightJson escapes HTML safely without breaking tokens and Zustand diff renders changed fields', () => {
+test('highlightJson escapes HTML safely without breaking tokens and state diff renders changed fields', () => {
   const esc = fn('esc', 'stringify');
   const highlightJson = fn('highlightJson', 'api', { esc });
   const highlighted = highlightJson('{"msg": "<img src=x onerror=1>", "ok": true, "n": 42}');
@@ -1289,8 +1309,8 @@ test('highlightJson escapes HTML safely without breaking tokens and Zustand diff
 
   const start = html.indexOf('function findStateChanges(');
   const end = html.indexOf('function renderEventData(', start);
-  const zustand = vm.runInNewContext(
-    html.slice(start, end) + '({ findStateChanges, renderZustandData })',
+  const stateRenderer = vm.runInNewContext(
+    html.slice(start, end) + '({ findStateChanges, renderStateData })',
     {
       isRecord: v => v !== null && typeof v === 'object' && !Array.isArray(v),
       esc,
@@ -1301,28 +1321,28 @@ test('highlightJson escapes HTML safely without breaking tokens and Zustand diff
       renderValue: () => '<val/>',
     },
   );
-  const markup = zustand.renderZustandData({
-    storeName: 'vehicle',
-    action: 'lock',
-    prevState: { locked: false, battery: 80 },
-    nextState: { locked: true, battery: 80 },
+  const markup = stateRenderer.renderStateData({
+    storeId: 'auth',
+    action: 'login',
+    before: { authed: false, quota: 80 },
+    after: { authed: true, quota: 80 },
   });
   expect(markup).toContain('data-title="web.changedFields(1)"');
-  expect(markup).toContain('class="state-diff-key">locked</td>');
+  expect(markup).toContain('class="state-diff-key">authed</td>');
   expect(markup).toContain('class="state-diff-before">false</td>');
   expect(markup).toContain('class="state-diff-after">true</td>');
-  expect(markup).not.toContain('>battery<');
+  expect(markup).not.toContain('>quota<');
 
-  const unchanged = zustand.renderZustandData({ storeName: 'vehicle', prevState: { a: 1 }, nextState: { a: 1 } });
+  const unchanged = stateRenderer.renderStateData({ storeId: 'auth', before: { a: 1 }, after: { a: 1 } });
   expect(unchanged).not.toContain('state-diff-table');
 });
 
-test('multiline vehicle logs format HTTP and BLE JSON payloads with formatted/raw toggle and search awareness', () => {
+test('multiline channel logs format HTTP and JSON frame payloads with formatted/raw toggle and search awareness', () => {
   const esc = fn('esc', 'stringify');
   const highlightJson = fn('highlightJson', 'api', { esc });
-  const start = html.indexOf('function channelLevel(');
+  const start = html.indexOf('function declaredChannelCategories(');
   const end = html.indexOf('function renderLogEntry(', start);
-  const state = { search: '', idFilter: null, selectedType: 'channel.vehicle', channelLevels: ['info', 'error'] };
+  const state = { search: '', idFilter: null, selectedType: 'channel.telemetry', channelLevels: ['info', 'error'] };
   const highlightSearch = value => {
     const term = state.search.trim();
     if (!term || state.idFilter) { return esc(value); }
@@ -1338,20 +1358,19 @@ test('multiline vehicle logs format HTTP and BLE JSON payloads with formatted/ra
       t: key => key,
       isChannelType: type => type.startsWith('channel.'),
       eventIdentifiers: () => ({}),
-      VEHICLE_MODULES: { '4G': 'AppLog', BLE: 'AppBleLog', ECU: 'TFTLog' },
     },
   );
 
-  // 4G HTTP multiline message -> structured sections + formatted/raw switcher
+  // HTTP multiline message -> structured sections + formatted/raw switcher
   const httpMsg = [
-    '12-10 19:10:01.120 [Error] AppLog: App->Cloud POST https://api.example.com/commands/lock',
-    '12-10 19:10:01.120 [Error] AppLog:  Headers',
-    '12-10 19:10:01.120 [Error] AppLog:   x-trace-id: trace-99',
-    '12-10 19:10:01.120 [Error] AppLog:  Body {"action":"lock"}',
-    '12-10 19:10:02.420 [Error] AppLog: Cloud->App 504 Gateway Timeout (1300ms)',
-    '12-10 19:10:02.420 [Error] AppLog:  Response Body {"error":"timeout"}',
+    '12-10 19:10:01.120 [Error] NetLog: Client->Server POST https://api.example.com/commands/lock',
+    '12-10 19:10:01.120 [Error] NetLog:  Headers',
+    '12-10 19:10:01.120 [Error] NetLog:   x-trace-id: trace-99',
+    '12-10 19:10:01.120 [Error] NetLog:  Body {"action":"lock"}',
+    '12-10 19:10:02.420 [Error] NetLog: Server->Client 504 Gateway Timeout (1300ms)',
+    '12-10 19:10:02.420 [Error] NetLog:  Response Body {"error":"timeout"}',
   ].join('\n');
-  const httpRaw = ctx.renderChannelRaw({ sequence: 10, type: 'channel.vehicle', data: { message: httpMsg } });
+  const httpRaw = ctx.renderChannelRaw({ sequence: 10, type: 'channel.telemetry', data: { message: httpMsg } });
   expect(httpRaw).toContain('data-raw-view="formatted"');
   expect(httpRaw).toContain('data-raw-view="raw"');
   expect(httpRaw).toContain('class="channel-fmt-status is-err">504</span>');
@@ -1362,27 +1381,27 @@ test('multiline vehicle logs format HTTP and BLE JSON payloads with formatted/ra
 
   // Searching inside collapsed Headers auto-opens Headers and highlights
   state.search = 'trace-99';
-  const searchedHeaders = ctx.renderChannelRaw({ sequence: 10, type: 'channel.vehicle', data: { message: httpMsg } });
+  const searchedHeaders = ctx.renderChannelRaw({ sequence: 10, type: 'channel.telemetry', data: { message: httpMsg } });
   expect(searchedHeaders).toContain('<details class="channel-fmt-collapse" open><summary>Headers</summary>');
   expect(searchedHeaders).toContain('<mark class="search-hit">trace-99</mark>');
 
   // Searching a prefix-only timestamp falls back to raw view so search navigation still finds it
   state.search = '19:10:02.420';
-  const searchedPrefix = ctx.renderChannelRaw({ sequence: 10, type: 'channel.vehicle', data: { message: httpMsg } });
+  const searchedPrefix = ctx.renderChannelRaw({ sequence: 10, type: 'channel.telemetry', data: { message: httpMsg } });
   expect(searchedPrefix).toContain('<div class="channel-fmt-wrap" hidden>');
   expect(searchedPrefix).toContain('<pre class="channel-body">');
   expect(searchedPrefix).toContain('<mark class="search-hit">19:10:02.420</mark>');
 
   // BLE multiline JSON frame -> formatted Payload card
   state.search = '';
-  const bleMsg = '12-10 19:10:01.520 [Info] AppBleLog: App->BT Command opcode=0x10\n{"set_lock_state":1}';
-  const bleRaw = ctx.renderChannelRaw({ sequence: 11, type: 'channel.vehicle', data: { message: bleMsg } });
+  const bleMsg = '12-10 19:10:01.520 [Info] BleLog: App->BT Command opcode=0x10\n{"set_state":1}';
+  const bleRaw = ctx.renderChannelRaw({ sequence: 11, type: 'channel.telemetry', data: { message: bleMsg } });
   expect(bleRaw).toContain('App→BT');
   expect(bleRaw).toContain('Payload');
-  expect(bleRaw).toContain('<span class="json-key">&quot;set_lock_state&quot;:</span>');
+  expect(bleRaw).toContain('<span class="json-key">&quot;set_state&quot;:</span>');
 
   // Unstructured multiline text stays plain pre without view toggle
-  const plainRaw = ctx.renderChannelRaw({ sequence: 12, type: 'channel.vehicle', data: { message: 'line A\nline B' } });
+  const plainRaw = ctx.renderChannelRaw({ sequence: 12, type: 'channel.telemetry', data: { message: 'line A\nline B' } });
   expect(plainRaw).not.toContain('data-raw-view=');
   expect(plainRaw).toContain('<pre class="channel-body">line A\nline B</pre>');
 });
@@ -1391,11 +1410,11 @@ test('locateEventContext minimally widens filters, preserves module/Debug prefer
   const events = Array.from({ length: 205 }, (_, i) => ({
     sequence: i + 1,
     timestamp: i + 1,
-    type: 'channel.vehicle',
+    type: 'channel.telemetry',
     data: { category: '4G', level: i === 202 ? 'error' : 'info', message: 'msg ' + (i + 1) },
   }));
   const state = {
-    selectedType: 'channel.vehicle',
+    selectedType: 'channel.telemetry',
     selectedCategory: '4G',
     channelMinLevel: 'error',
     channelLevels: ['error'],
@@ -1510,14 +1529,13 @@ test('locateEventContext unlocks target row level/module when hidden after clear
   };
   const renderDetail = jest.fn();
   const showToast = jest.fn();
-  const filterFns = html.slice(html.indexOf('function channelLevel('), html.indexOf('function renderLogEntry('));
+  const filterFns = html.slice(html.indexOf('function declaredChannelCategories('), html.indexOf('function renderLogEntry('));
   const locateFns = html.slice(html.indexOf('function locateEventContext('), html.indexOf('function applyLayoutWidth('));
   const ctx = vm.runInNewContext(
     filterFns + locateFns + '({ locateEventContext, restoreContextFilter, filteredEvents })',
     {
       state,
       PAGE_SIZE: 200,
-      VEHICLE_MODULES: { '4G': 'AppLog', BLE: 'AppBleLog', ECU: 'TFTLog' },
       isChannelType: type => type.startsWith('channel.'),
       isFailed: () => false,
       eventIdentifiers: event => ({ correlationId: event.data?.data?.correlationId }),
@@ -1575,7 +1593,7 @@ test('URL hash serializes and restores active view filters, exact ID, column ove
   const state = {
     appId: 'com.demo.app',
     sessionId: 'sess-1234',
-    selectedType: 'channel.vehicle',
+    selectedType: 'channel.telemetry',
     selectedCategory: '',
     search: '',
     idFilter: { kind: 'correlationId', value: 'corr-99' },
@@ -1594,7 +1612,7 @@ test('URL hash serializes and restores active view filters, exact ID, column ove
       location,
       history,
       URLSearchParams,
-      VEHICLE_MODULES: { '4G': 'AppLog', BLE: 'AppBleLog', ECU: 'TFTLog' },
+      alignedChannelModules: type => (type === 'channel.telemetry' ? ['4G', 'BLE', 'ECU'] : []),
       isChannelType: type => type.startsWith('channel.'),
       activeChannelLevels: () => state.channelLevels,
       orderedTypes: counts => Object.keys(counts),
@@ -1603,7 +1621,7 @@ test('URL hash serializes and restores active view filters, exact ID, column ove
 
   ctx.syncViewHash();
   expect(location.hash).toContain('#/com.demo.app/sess-1234?');
-  expect(location.hash).toContain('tab=channel.vehicle');
+  expect(location.hash).toContain('tab=channel.telemetry');
   expect(location.hash).toContain('idKind=correlationId');
   expect(location.hash).toContain('id=corr-99');
   expect(location.hash).toContain('disabled=ECU');
@@ -1625,9 +1643,9 @@ test('URL hash serializes and restores active view filters, exact ID, column ove
     sortOrder: null,
     history: null,
   });
-  const pendingHistory = ctx.applyHashParams(parsed.params, { 'channel.vehicle': 1, network: 1 });
+  const pendingHistory = ctx.applyHashParams(parsed.params, { 'channel.telemetry': 1, network: 1 });
   expect(state).toMatchObject({
-    selectedType: 'channel.vehicle',
+    selectedType: 'channel.telemetry',
     idFilter: { kind: 'correlationId', value: 'corr-99' },
     channelLevels: ['info', 'error', 'debug'],
     disabledModules: ['ECU'],
@@ -1674,38 +1692,38 @@ test('URL hash preserves explicit All tab, restores historical tabs absent from 
       location,
       history,
       URLSearchParams,
-      VEHICLE_MODULES: { '4G': 'AppLog', BLE: 'AppBleLog', ECU: 'TFTLog' },
-      ORDINARY_TAB_ORDER: ['network', 'console', 'native', 'zustand', 'navigation', 'track'],
+      alignedChannelModules: type => (type === 'channel.telemetry' ? ['4G', 'BLE', 'ECU'] : []),
+      ORDINARY_TAB_ORDER: ['network', 'console', 'native', 'state', 'navigation', 'track'],
       isChannelType: type => type.startsWith('channel.'),
       activeChannelLevels: () => state.channelLevels,
       orderedTypes: counts => Object.keys(counts),
-      countsByType: () => ({ 'channel.vehicle': 1 }),
-      resolveInitialTab: () => 'channel.vehicle',
+      countsByType: () => ({ 'channel.telemetry': 1 }),
+      resolveInitialTab: () => 'channel.telemetry',
       renderDetail,
       loadHistory,
       cancelLogRequest,
     },
   );
 
-  // Issue 4: All tab with no other filters still serializes tab=__all__ so recipients do not fall back to Vehicle tab
+  // Issue 4: All tab with no other filters still serializes tab=__all__ so recipients do not fall back to default multi-module tab
   expect(ctx.serializeViewParams()).toBe('tab=__all__');
   ctx.syncViewHash();
   expect(location.hash).toBe('#/com.demo.app/sess-1234?tab=__all__');
-  state.selectedType = 'channel.vehicle';
-  ctx.applyHashParams(ctx.readHash().params, { 'channel.vehicle': 1 });
+  state.selectedType = 'channel.telemetry';
+  ctx.applyHashParams(ctx.readHash().params, { 'channel.telemetry': 1 });
   expect(state.selectedType).toBe('');
 
-  // Issue 5: Historical link for network tab stays on network even when live window only has channel.vehicle
+  // Issue 5: Historical link for network tab stays on network even when live window only has channel.telemetry
   const histRange = ctx.applyHashParams(
     new URLSearchParams('tab=network&since=1700000000000&until=1700000600000'),
-    { 'channel.vehicle': 1 },
+    { 'channel.telemetry': 1 },
   );
   expect(state.selectedType).toBe('network');
   expect(histRange).toEqual({ since: 1700000000000, until: 1700000600000 });
 
   // Issue 6: Same-session hashchange resets old filters and applies the incoming share link
   state.search = 'old-query';
-  state.selectedType = 'channel.vehicle';
+  state.selectedType = 'channel.telemetry';
   state.failedOnly = false;
   ctx.applySameSessionHash(new URLSearchParams('tab=network&q=timeout&failed=1&since=1700000000000&until=1700000600000'));
   expect(cancelLogRequest).toHaveBeenCalledTimes(1);
@@ -1770,7 +1788,7 @@ test('copyText falls back to document.execCommand when Clipboard API is unavaila
   expect(showToast).toHaveBeenCalledWith('web.snippetCopied');
 });
 
-test('buildDiagnosticSnippet formats structured diagnostic summary with metadata, IDs, and payload', () => {
+test('buildDiagnosticSnippet formats structured diagnostic summary with metadata, IDs, payload, and state diff', () => {
   const start = html.indexOf('function buildDiagnosticSnippet(');
   const end = html.indexOf('  loadApps(false);', start);
   const state = {
@@ -1783,23 +1801,22 @@ test('buildDiagnosticSnippet formats structured diagnostic summary with metadata
         model: 'iPhone 15',
         osVersion: '18.2',
         appVersion: '2.4.0',
-        logChannels: [{ id: 'channel.vehicle', title: 'Vehicle' }],
+        logChannels: [{ id: 'channel.telemetry', title: 'Telemetry', categories: ['4G', 'BLE', 'ECU'] }],
       },
     },
   };
   const renderers = html.slice(html.indexOf('function stringify('), html.indexOf('function showToast('));
-  const detailFns = html.slice(html.indexOf('function channelLevel('), html.indexOf('function renderLogEntry('));
+  const detailFns = html.slice(html.indexOf('function declaredChannelCategories('), html.indexOf('function renderLogEntry('));
   const snippetCtx = vm.runInNewContext(
     renderers + detailFns + html.slice(start, end) + '({ buildDiagnosticSnippet })',
     {
       state,
       LOCALE: 'en',
       DICTIONARIES: { en: {} },
-      VEHICLE_MODULES: { '4G': 'AppLog', BLE: 'AppBleLog', ECU: 'TFTLog' },
       esc: String,
       t: key => key,
       isChannelType: type => type.startsWith('channel.'),
-      channelDescriptors: () => [{ id: 'channel.vehicle', title: 'Vehicle' }],
+      channelDescriptors: () => [{ id: 'channel.telemetry', title: 'Telemetry', categories: ['4G', 'BLE', 'ECU'] }],
       windowEvents: () => [],
     },
   );
@@ -1807,31 +1824,47 @@ test('buildDiagnosticSnippet formats structured diagnostic summary with metadata
   const event = {
     sequence: 42,
     timestamp: Date.UTC(2026, 11, 10, 11, 10, 1, 120),
-    type: 'channel.vehicle',
+    type: 'channel.telemetry',
     severity: 'error',
     data: {
       category: '4G',
       level: 'error',
       message: [
-        '12-10 19:10:01.120 [Error] AppLog: App->Cloud POST https://api.example.com/commands/lock',
-        '12-10 19:10:01.120 [Error] AppLog:  Headers',
-        '12-10 19:10:01.120 [Error] AppLog:   x-correlation-id: corr-keep-123',
-        '12-10 19:10:01.120 [Error] AppLog:  Body {"action":"lock","vin":"VIN001"}',
-        '12-10 19:10:02.420 [Error] AppLog: Cloud->App 504 Gateway Timeout (1300ms)',
-        '12-10 19:10:02.420 [Error] AppLog:  Response Body {"error":"timeout","commandId":"cmd-keep-456"}',
+        '12-10 19:10:01.120 [Error] NetLog: Client->Server POST https://api.example.com/commands/lock',
+        '12-10 19:10:01.120 [Error] NetLog:  Headers',
+        '12-10 19:10:01.120 [Error] NetLog:   x-correlation-id: corr-keep-123',
+        '12-10 19:10:01.120 [Error] NetLog:  Body {"action":"lock","deviceId":"DEV001"}',
+        '12-10 19:10:02.420 [Error] NetLog: Server->Client 504 Gateway Timeout (1300ms)',
+        '12-10 19:10:02.420 [Error] NetLog:  Response Body {"error":"timeout","commandId":"cmd-keep-456"}',
       ].join('\n'),
       data: { correlationId: 'corr-keep-123', commandId: 'cmd-keep-456' },
     },
   };
   const snippet = snippetCtx.buildDiagnosticSnippet(event);
-  expect(snippet).toContain('Vehicle · 4G · ERROR');
+  expect(snippet).toContain('Telemetry · 4G · ERROR');
   expect(snippet).toContain('#11111111-2222-4333-8444-55555555a1b2');
   expect(snippet).toContain('corrId=corr-keep-123, cmdId=cmd-keep-456');
   expect(snippet).toContain('Garage BLE test');
   expect(snippet).toContain('POST https://api.example.com/commands/lock');
   expect(snippet).toContain('Response: 504 Gateway Timeout (1300ms)');
-  expect(snippet).toContain('"vin": "VIN001"');
+  expect(snippet).toContain('"deviceId": "DEV001"');
   expect(snippet).toContain('"commandId": "cmd-keep-456"');
+
+  const stateSnippet = snippetCtx.buildDiagnosticSnippet({
+    sequence: 43,
+    timestamp: Date.UTC(2026, 11, 10, 11, 10, 5, 0),
+    type: 'state',
+    severity: 'info',
+    data: {
+      storeId: 'auth',
+      action: 'switchAccount',
+      before: { user: 'u1' },
+      after: { user: 'u2' },
+    },
+  });
+  expect(stateSnippet).toContain('State · INFO');
+  expect(stateSnippet).toContain('auth · switchAccount');
+  expect(stateSnippet).toContain('user: "u1" -> "u2"');
 });
 
 const accountDisplayLabel = fn('accountDisplayLabel', 'formatUrlParts');

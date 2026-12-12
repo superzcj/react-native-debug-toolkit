@@ -6,6 +6,14 @@ import { createTrackFeature } from '../../features/track';
 import { createNavigationLogFeature } from '../../features/navigation';
 import { createStateFeature } from '../../features/state';
 import type { DebugFeature } from '../../types';
+import type { FeatureContext } from '../../types/feature';
+
+const testCtx = (): FeatureContext => ({
+  owner: Symbol('lifecycle-test'),
+  signal: new AbortController().signal,
+  isCurrent: () => true,
+  setStatus() {},
+});
 
 function resetAllFeatureState() {
   _resetConsoleForTesting();
@@ -14,7 +22,7 @@ function resetAllFeatureState() {
 
 /**
  * Generic feature lifecycle test.
- * Validates: setup → data capture → subscribe → clear → cleanup
+ * Validates: start → data capture → subscribe → clear → dispose
  */
 function testFeatureLifecycle<TFeature extends DebugFeature<any>>(
   name: string,
@@ -31,26 +39,26 @@ function testFeatureLifecycle<TFeature extends DebugFeature<any>>(
     });
 
     afterEach(() => {
-      feature.cleanup();
+      feature.dispose();
     });
 
     it('starts with empty data', () => {
       expect(feature.getSnapshot()).toEqual([]);
     });
 
-    it('captures data after setup + emit', () => {
-      feature.setup();
+    it('captures data after start + emit', () => {
+      feature.start(testCtx());
       emitEvent(feature);
       expect(feature.getSnapshot().length).toBe(1);
     });
 
-    it('does not capture before setup', () => {
+    it('does not capture before start', () => {
       emitEvent(feature);
       expect(feature.getSnapshot()).toEqual([]);
     });
 
     it('notifies subscribers on data change', () => {
-      feature.setup();
+      feature.start(testCtx());
       const listener = jest.fn();
       feature.subscribe?.(listener);
       emitEvent(feature);
@@ -58,47 +66,44 @@ function testFeatureLifecycle<TFeature extends DebugFeature<any>>(
     });
 
     it('clears data', () => {
-      feature.setup();
+      feature.start(testCtx());
       emitEvent(feature);
       feature.clear?.();
       expect(feature.getSnapshot()).toEqual([]);
     });
 
-    it('stops capture after cleanup', () => {
-      feature.setup();
+    it('stops capture after dispose', () => {
+      feature.start(testCtx());
       emitEvent(feature);
-      feature.cleanup();
+      feature.dispose();
       emitEvent(feature);
-      // Data from before cleanup is gone, and no new data captured
       expect(feature.getSnapshot()).toEqual([]);
     });
 
-    it('can setup again after cleanup', () => {
-      feature.setup();
+    it('can start again after dispose', () => {
+      feature.start(testCtx());
       emitEvent(feature);
-      feature.cleanup();
-      feature.setup();
-      emitEvent(feature);
-      expect(feature.getSnapshot().length).toBe(1);
-    });
-
-    it('idempotent setup — calling setup twice is safe', () => {
-      feature.setup();
-      feature.setup();
+      feature.dispose();
+      feature.start(testCtx());
       emitEvent(feature);
       expect(feature.getSnapshot().length).toBe(1);
     });
 
-    it('idempotent cleanup — calling cleanup twice is safe', () => {
-      feature.setup();
-      feature.cleanup();
-      feature.cleanup();
+    it('idempotent start — calling start twice is safe', () => {
+      feature.start(testCtx());
+      feature.start(testCtx());
+      emitEvent(feature);
+      expect(feature.getSnapshot().length).toBe(1);
+    });
+
+    it('idempotent dispose — calling dispose twice is safe', () => {
+      feature.start(testCtx());
+      feature.dispose();
+      feature.dispose();
       expect(feature.getSnapshot()).toEqual([]);
     });
   });
 }
-
-// ─── Track Feature ────────────────────────────────────
 
 testFeatureLifecycle(
   'Track',
@@ -106,59 +111,48 @@ testFeatureLifecycle(
   feature => feature.record({ eventName: 'test_event', payload: 'data' }),
 );
 
-// ─── Navigation Feature ───────────────────────────────
-
 testFeatureLifecycle(
   'Navigation',
   () => createNavigationLogFeature(),
   feature => feature.record({ action: 'navigate', from: 'Home', to: 'Detail' }),
 );
 
-// ─── State Feature ──────────────────────────────────
-
 testFeatureLifecycle(
   'State',
-  () => {
-    const feature = createStateFeature();
-    return { ...feature, setup: () => feature.start({ owner: Symbol(), signal: new AbortController().signal, isCurrent: () => true, setStatus() {} }) };
-  },
+  () => createStateFeature(),
   feature => feature.record('counter', { action: 'increment', before: { count: 0 }, after: { count: 1 } }),
 );
-
-// ─── Reset functions ──────────────────────────────────
 
 describe('feature isolation via reset', () => {
   afterEach(resetAllFeatureState);
 
   it('track reset isolates feature instances', () => {
     const f1 = createTrackFeature(undefined, testRuntime());
-    f1.setup();
+    f1.start(testCtx());
     f1.record({ eventName: 'e1' });
-    f1.cleanup();
+    f1.dispose();
 
     const f2 = createTrackFeature(undefined, testRuntime());
-    f2.setup();
+    f2.start(testCtx());
     f2.record({ eventName: 'e2' });
-    // f2 only sees its own event
     expect(f2.getSnapshot().length).toBe(1);
     expect((f2.getSnapshot()[0] as { eventName: string }).eventName).toBe('e2');
-    f2.cleanup();
+    f2.dispose();
   });
 
   it('navigation reset isolates feature instances', () => {
     const f1 = createNavigationLogFeature();
-    f1.setup();
+    f1.start(testCtx());
     f1.record({ action: 'navigate', from: 'A', to: 'B' });
-    f1.cleanup();
+    f1.dispose();
 
     const f2 = createNavigationLogFeature();
-    f2.setup();
+    f2.start(testCtx());
     f2.record({ action: 'navigate', from: 'C', to: 'D' });
     expect(f2.getSnapshot().length).toBe(1);
-    f2.cleanup();
+    f2.dispose();
   });
 });
-
 
 describe('console ownership and snapshots', () => {
   afterEach(_resetConsoleForTesting);
@@ -166,7 +160,7 @@ describe('console ownership and snapshots', () => {
     const original = console.log;
     const first = createConsoleLogFeature(undefined, testRuntime());
     const second = createConsoleLogFeature(undefined, testRuntime());
-    first.setup(); second.setup(); first.setup();
+    first.start(testCtx()); second.start(testCtx()); first.start(testCtx());
     const data = { count: 1, callback: jest.fn() };
     console.log(data);
     data.count = 2;
@@ -174,16 +168,21 @@ describe('console ownership and snapshots', () => {
     expect(second.getSnapshot()).toHaveLength(1);
     expect(first.getSnapshot()[0]!.data).toEqual([expect.objectContaining({ count: 1 })]);
     expect(data.callback).not.toHaveBeenCalled();
-    first.cleanup();
+    first.dispose();
     console.log('second only');
     expect(second.getSnapshot()).toHaveLength(2);
-    second.cleanup();
+    second.dispose();
     expect(console.log).toBe(original);
   });
 });
 
-function testRuntime() { return createLogRuntime({ history: { enabled: false, maxSessions: 5 }, logDisk: new MemoryStorageAdapter(), preferenceDisk: new MemoryStorageAdapter() }); }
-
+function testRuntime() {
+  return createLogRuntime({
+    history: { enabled: false, maxSessions: 5 },
+    logDisk: new MemoryStorageAdapter(),
+    preferenceDisk: new MemoryStorageAdapter(),
+  });
+}
 
 describe('collection isolates hostile business values', () => {
   afterEach(_resetConsoleForTesting);
@@ -198,7 +197,7 @@ describe('collection isolates hostile business values', () => {
     const original = jest.spyOn(console, 'log').mockImplementation(() => {});
     const consoleFeature = createConsoleLogFeature(undefined, testRuntime());
     const trackFeature = createTrackFeature(undefined, testRuntime());
-    consoleFeature.setup(); trackFeature.setup();
+    consoleFeature.start(testCtx()); trackFeature.start(testCtx());
     try {
       expect(() => console.log(data)).not.toThrow();
       expect(() => trackFeature.record({ eventName: 'accessors', data })).not.toThrow();
@@ -206,19 +205,19 @@ describe('collection isolates hostile business values', () => {
       expect(throwingGetter).not.toHaveBeenCalled();
       expect(consoleFeature.getSnapshot()[0]!.data).toEqual([{ value: '[Accessor]', failure: '[Accessor]' }]);
       expect(trackFeature.getSnapshot()[0]).toMatchObject({ data: { value: '[Accessor]', failure: '[Accessor]' } });
-    } finally { consoleFeature.cleanup(); trackFeature.cleanup(); original.mockRestore(); }
+    } finally { consoleFeature.dispose(); trackFeature.dispose(); original.mockRestore(); }
   });
 
   it('snapshots top-level track accessors before constructing a channel payload', () => {
     const getter = jest.fn(() => { throw new Error('top-level getter'); });
     const event = Object.defineProperty({ eventName: 'safe' }, 'payload', { enumerable: true, get: getter });
     const feature = createTrackFeature(undefined, testRuntime());
-    feature.setup();
+    feature.start(testCtx());
     try {
       expect(() => feature.record(event)).not.toThrow();
       expect(getter).not.toHaveBeenCalled();
       expect(feature.getSnapshot()[0]).toMatchObject({ eventName: 'safe', payload: '[Accessor]' });
-    } finally { feature.cleanup(); }
+    } finally { feature.dispose(); }
   });
 
   it('keeps collecting when object inspection throws and does not invoke coercion hooks', () => {
@@ -228,13 +227,13 @@ describe('collection isolates hostile business values', () => {
     const date = Object.assign(new Date(0), { toISOString: jest.fn(() => { throw new Error('override'); }) });
     const original = jest.spyOn(console, 'log').mockImplementation(() => {});
     const feature = createConsoleLogFeature(undefined, testRuntime());
-    feature.setup();
+    feature.start(testCtx());
     try {
       expect(() => console.log(hostile, revoked.proxy, fn, date)).not.toThrow();
       expect(feature.getSnapshot()).toHaveLength(1);
       expect(feature.getSnapshot()[0]!.data).toEqual(['[Unserializable]', '[Unserializable]', '[Function]', '1970-01-01T00:00:00.000Z']);
       expect(fn.toString).not.toHaveBeenCalled();
       expect(date.toISOString).not.toHaveBeenCalled();
-    } finally { feature.cleanup(); original.mockRestore(); }
+    } finally { feature.dispose(); original.mockRestore(); }
   });
 });

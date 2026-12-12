@@ -22,13 +22,10 @@ export const debug: DebugActions = {
     ?? copyToComputer(text, { ...options, enabled: false, channels: {} }),
   setSessionMeta: meta => active()?.actions.setSessionMeta(meta),
   environment: {
-    switchTo: id => active()?.actions.environment.switchTo(id) ?? Promise.resolve(),
+    switchTo: id => active()?.actions.environment.switchTo(id) ?? Promise.resolve({ status: 'disabled' }),
   },
   getReport: () => active()?.actions.getReport() ?? { status: 'not_started', features: {}, logs: {} },
   accounts: {
     switchTo: id => active()?.actions.accounts.switchTo(id) ?? Promise.resolve({ status: 'disabled' }),
-    suspend: () => active()?.actions.accounts.suspend(),
-    resume: () => active()?.actions.accounts.resume(),
-    waitForIdle: () => active()?.actions.accounts.waitForIdle() ?? Promise.resolve(),
   },
 };

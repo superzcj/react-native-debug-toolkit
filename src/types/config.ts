@@ -31,7 +31,6 @@ export type AccountsData<A extends DebugAccount> =
 
 export type AccountsOptions<A extends DebugAccount> = AccountsData<A> & {
   onSwitch?(account: A, context: { signal: AbortSignal }): void | Promise<void>;
-  onRollback?(account: A, context: { reason: 'error' | 'superseded'; error?: unknown }): void | Promise<void>;
   onSuccess?(account: A): void | Promise<void>;
   onError?(error: unknown, account: A): void | Promise<void>;
   closeOnSuccess?: boolean;

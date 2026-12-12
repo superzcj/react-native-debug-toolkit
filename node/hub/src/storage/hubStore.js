@@ -5,7 +5,7 @@ const path = require('path');
 const { SessionStore } = require('./sessionStore');
 const {
   RETENTION_MS, MAX_STORAGE_BYTES,
-  PROTOCOL_VERSION, CANONICAL_VERSION,
+  PROTOCOL_VERSION,
 } = require('../protocol/constants');
 
 function safeAppDir(appId) {
@@ -96,7 +96,6 @@ class HubStore {
   getHubInfo() {
     return {
       protocolVersion: PROTOCOL_VERSION,
-      canonicalVersion: CANONICAL_VERSION,
       advertiseUrl: this._advertiseUrl,
     };
   }

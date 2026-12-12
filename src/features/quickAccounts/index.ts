@@ -10,8 +10,6 @@ export type {
   QuickAccountDetail,
   QuickAccountItem,
   QuickAccountViewItem,
-  QuickAccountRollbackContext,
-  QuickAccountRollbackReason,
   QuickAccountsCopy,
   QuickAccountsFeature,
   QuickAccountsLastResult,

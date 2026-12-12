@@ -1,7 +1,7 @@
 'use strict';
 
 const {
-  PROTOCOL_VERSION, CANONICAL_VERSION, API_PREFIX,
+  PROTOCOL_VERSION, API_PREFIX,
   HUB_NAME, HUB_VERSION, MAX_BATCH_EVENTS, MAX_BATCH_BYTES,
   MAX_STORAGE_BYTES, CONTEXT_DEFAULT_WINDOW_MS,
 } = require('../protocol/constants');
@@ -45,7 +45,6 @@ function handleReady(req, res, hub) {
     name: HUB_NAME,
     version: HUB_VERSION,
     protocolVersion: PROTOCOL_VERSION,
-    canonicalVersion: CANONICAL_VERSION,
     advertiseUrl: info.advertiseUrl,
     uptime: process.uptime(),
     serverTime: new Date().toISOString(),
@@ -68,10 +67,6 @@ async function handleSessionOpen(req, res, hub, appId) {
     return sendError(res, 'PROTOCOL_MISMATCH',
       `Expected protocol version ${PROTOCOL_VERSION}, got ${body.protocolVersion}`,
       {}, 'Upgrade the App or Hub to a matching version.');
-  }
-  if (body.canonicalVersion !== CANONICAL_VERSION) {
-    return sendError(res, 'PROTOCOL_MISMATCH',
-      `Expected canonical version ${CANONICAL_VERSION}, got ${body.canonicalVersion}`);
   }
 
   if (!isValidSessionId(body.sessionId)) {
@@ -103,7 +98,6 @@ async function handleSessionOpen(req, res, hub, appId) {
   sendJson(res, httpStatus, {
     ok: true,
     protocolVersion: PROTOCOL_VERSION,
-    canonicalVersion: CANONICAL_VERSION,
     sessionId: result.sessionId,
     deviceId: result.deviceId,
     ackThrough: result.ackThrough,

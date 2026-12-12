@@ -6,9 +6,9 @@ function feature(name: string): AnyDebugFeature {
     name,
     label: name,
     status: { phase: 'ready', issues: [] },
-    setup: jest.fn(),
+    start: jest.fn(),
     getSnapshot: () => null,
-    cleanup: jest.fn(),
+    dispose: jest.fn(),
   };
 }
 

@@ -6,6 +6,7 @@ import {
 } from 'react-native';
 import type { AnyDebugFeature } from '../../types';
 import type { DebugQuickAction } from '../../types/config';
+import type { ToolkitHubStatus } from '../../core/DebugToolkit';
 import { Colors } from '../theme/colors';
 import { FontSize, Spacing } from '../theme/layout';
 import { getPreference, persistPreference, KEYS } from '../../utils/debugPreferences';
@@ -77,70 +78,37 @@ interface PanelConnectionStatus {
   color: string;
 }
 
-interface DevConnectSnapshot {
-  canonicalEndpoint?: string;
-  client?: {
-    isActive(): boolean;
-    isSyncPaused(): boolean;
-    getStatus(): { state: string };
+const DEFAULT_HUB_STATUS: ToolkitHubStatus = Object.freeze({ state: 'disabled', streaming: false });
+
+function buildPanelConnectionStatus(hubStatus: ToolkitHubStatus): PanelConnectionStatus {
+  const { state, streaming, endpoint } = hubStatus;
+  if (state === 'disabled') {
+    return { label: t('panel.sharedHubUnavailable'), color: Colors.textMuted };
+  }
+  if (streaming && state === 'connected') {
+    return { label: t('connect.liveUploading'), color: Colors.success };
+  }
+  if (state === 'connecting') return { label: t('connect.connecting'), color: Colors.warning };
+  if (state === 'retrying') return { label: t('connect.retrying'), color: Colors.warning };
+  if (state === 'hub_not_ready') return { label: t('connect.hubStarting'), color: Colors.warning };
+  if (state === 'hub_unreachable') return { label: t('connect.hubUnreachable'), color: Colors.error };
+  if (state === 'storage_full') return { label: t('connect.storageFull'), color: Colors.error };
+  if (state === 'protocol_mismatch') return { label: t('connect.versionMismatch'), color: Colors.error };
+  if (state === 'session_error') return { label: t('connect.error'), color: Colors.error };
+  if (state === 'paused' && endpoint?.trim()) {
+    return { label: t('connect.paused'), color: Colors.textMuted };
+  }
+  return {
+    label: endpoint?.trim() ? t('panel.sharedHubConfigured') : t('panel.sharedHubNotConfigured'),
+    color: Colors.textMuted,
   };
-}
-
-function getConnectSnapshot(features: AnyDebugFeature[]): DevConnectSnapshot | null {
-  const devConnect = features.find((f) => f.name === 'connect');
-  if (!devConnect) return null;
-  try {
-    return (devConnect.getSnapshot() ?? {}) as DevConnectSnapshot;
-  } catch {
-    return null;
-  }
-}
-
-function isHubLiveStreaming(features: AnyDebugFeature[]): boolean {
-  const client = getConnectSnapshot(features)?.client;
-  if (!client) return false;
-  return client.isActive() && !client.isSyncPaused() && client.getStatus().state === 'connected';
-}
-
-function buildPanelConnectionStatus(features: AnyDebugFeature[]): PanelConnectionStatus {
-  const devConnect = features.find((f) => f.name === 'connect');
-  if (!devConnect) {
-    return { label: t('panel.sharedHubUnavailable'), color: Colors.textMuted };
-  }
-
-  try {
-    const snap = (devConnect.getSnapshot() ?? {}) as DevConnectSnapshot;
-    const client = snap.client;
-    if (client) {
-      const state = client.getStatus().state;
-      if (client.isActive() && !client.isSyncPaused() && state === 'connected') {
-        return { label: t('connect.liveUploading'), color: Colors.success };
-      }
-      if (state === 'connecting') return { label: t('connect.connecting'), color: Colors.warning };
-      if (state === 'retrying') return { label: t('connect.retrying'), color: Colors.warning };
-      if (state === 'hub_not_ready') return { label: t('connect.hubStarting'), color: Colors.warning };
-      if (state === 'hub_unreachable') return { label: t('connect.hubUnreachable'), color: Colors.error };
-      if (state === 'storage_full') return { label: t('connect.storageFull'), color: Colors.error };
-      if (state === 'protocol_mismatch') return { label: t('connect.versionMismatch'), color: Colors.error };
-      if (state === 'session_error') return { label: t('connect.error'), color: Colors.error };
-      if (state === 'paused' && snap.canonicalEndpoint?.trim()) {
-        return { label: t('connect.paused'), color: Colors.textMuted };
-      }
-    }
-    const endpoint = snap.canonicalEndpoint?.trim();
-    return {
-      label: endpoint ? t('panel.sharedHubConfigured') : t('panel.sharedHubNotConfigured'),
-      color: Colors.textMuted,
-    };
-  } catch {
-    return { label: t('panel.sharedHubUnavailable'), color: Colors.textMuted };
-  }
 }
 
 // ─── Main Component ────────────────────────────────────
 
 interface FloatPanelViewProps {
   features: AnyDebugFeature[];
+  hubStatus?: ToolkitHubStatus;
   panelOpen: boolean;
   panelTarget?: string;
   panelRequest?: number;
@@ -151,7 +119,18 @@ interface FloatPanelViewProps {
   onClearAll: () => void;
 }
 
-export function FloatPanelView({ features, panelOpen, panelTarget, panelRequest, onClearPanelTarget, quickActions = [], onOpenPanel, onClosePanel, onClearAll }: FloatPanelViewProps) {
+export function FloatPanelView({
+  features,
+  hubStatus = DEFAULT_HUB_STATUS,
+  panelOpen,
+  panelTarget,
+  panelRequest,
+  onClearPanelTarget,
+  quickActions = [],
+  onOpenPanel,
+  onClosePanel,
+  onClearAll,
+}: FloatPanelViewProps) {
   const tabs = useMemo(() => features.filter((feature) => !feature.action
     || feature.status.phase === 'error' || feature.status.phase === 'unavailable'), [features]);
   const [activeTabName, setActiveTabName] = useState(() => tabs[0]?.name);
@@ -242,7 +221,7 @@ export function FloatPanelView({ features, panelOpen, panelTarget, panelRequest,
       }, panelOpen ? 250 : 0);
     };
     const unsubs = features
-      .filter(feature => panelOpen || feature.badge || feature.name === 'connect')
+      .filter(feature => panelOpen || feature.badge)
       .map((f) => f.subscribe?.(scheduleRefresh))
       .filter((u): u is () => void => typeof u === 'function');
     return () => {
@@ -263,7 +242,7 @@ export function FloatPanelView({ features, panelOpen, panelTarget, panelRequest,
       : feature.label;
   };
 
-  const streaming = isHubLiveStreaming(features);
+  const { streaming } = hubStatus;
 
   const railItems: RailItem[] = panelOpen ? features.map((f) => {
     const b = f.badge?.();
@@ -276,7 +255,7 @@ export function FloatPanelView({ features, panelOpen, panelTarget, panelRequest,
     };
   }) : [];
 
-  const panelConnectionStatus = panelOpen ? buildPanelConnectionStatus(features) : undefined;
+  const panelConnectionStatus = panelOpen ? buildPanelConnectionStatus(hubStatus) : undefined;
 
   const handleClearAll = useCallback(() => {
     clearAllWithFilterReset(dispatchFilters, onClearAll);

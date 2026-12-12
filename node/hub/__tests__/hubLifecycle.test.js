@@ -196,7 +196,7 @@ test('only one concurrent Hub can recover an abandoned project lock', async () =
 });
 
 test('a Hub that cannot bind does not activate the project', async () => {
-  const server = net.createServer();
+  const server = net.createServer(socket => socket.resume());
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   try {
     launch(server.address().port);

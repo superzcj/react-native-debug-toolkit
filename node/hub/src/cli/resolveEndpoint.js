@@ -17,6 +17,15 @@ function isCompatibleHubReadyPayload(payload) {
   );
 }
 
+function isIncompatibleHubReadyPayload(payload) {
+  return Boolean(
+    payload
+    && payload.ok === true
+    && payload.name === HUB_READY_NAME
+    && payload.protocolVersion !== HUB_PROTOCOL_VERSION,
+  );
+}
+
 function pushUnique(list, endpoint) {
   if (!endpoint) return;
   if (!list.includes(endpoint)) list.push(endpoint);
@@ -95,10 +104,7 @@ async function probeHubReady(endpoint, fetchImpl = defaultFetch) {
 
 async function defaultProbeReady(endpoint, fetchImpl = defaultFetch) {
   const result = await probeHubReady(endpoint, fetchImpl);
-  if (result.kind === 'compatible') {
-    return result.payload;
-  }
-  return null;
+  return result.httpStatus === 200 ? result.payload : null;
 }
 
 function buildCandidateList(options = {}) {
@@ -130,6 +136,7 @@ async function resolveCliHubCandidates(options = {}) {
 async function resolveCliHubEndpoint(options = {}) {
   const probeReady = options.probeReady || defaultProbeReady;
   const attempted = [];
+  const incompatible = [];
   const { candidates } = buildCandidateList(options);
 
   for (const candidate of candidates) {
@@ -139,12 +146,15 @@ async function resolveCliHubEndpoint(options = {}) {
       if (isCompatibleHubReadyPayload(payload)) {
         return { endpoint: candidate, attempted };
       }
+      if (isIncompatibleHubReadyPayload(payload)) {
+        incompatible.push(candidate);
+      }
     } catch {
       // Continue with remaining candidates.
     }
   }
 
-  return { endpoint: null, attempted };
+  return { endpoint: null, attempted, ...(incompatible.length ? { incompatible } : {}) };
 }
 
 module.exports = {
@@ -152,6 +162,7 @@ module.exports = {
   resolveCliHubCandidates,
   probeHubReady,
   isCompatibleHubReadyPayload,
+  isIncompatibleHubReadyPayload,
   LOCAL_HUB_ENDPOINT,
   defaultProbeReady,
 };

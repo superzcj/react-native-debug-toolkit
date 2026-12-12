@@ -27,7 +27,8 @@ test('initial snapshot is not a change; later changes preserve serializable befo
 });
 
 test('manual channel works without adapters and discards calls before start or after cancellation', () => {
-  const feature = createStateFeature({ maxLogs: 1 });
+  const appended: Array<Record<string, unknown>> = [];
+  const feature = createStateFeature({ maxLogs: 1 }, entry => appended.push(entry as unknown as Record<string, unknown>));
   const { ctx, controller } = context();
   feature.record('cart', { action: 'early', before: 0, after: 1 });
   feature.start(ctx);
@@ -36,6 +37,10 @@ test('manual channel works without adapters and discards calls before start or a
   feature.record('cart', { action: 'add', before: 1, after: 2 });
   feature.record('cart', { action: 'remove', before: 2, after: 1 });
   expect(feature.getSnapshot()).toEqual([expect.objectContaining({ action: 'remove' })]);
+  expect(appended[0]).toMatchObject({ storeId: 'cart', action: 'add', before: 1, after: 2 });
+  expect(appended[0]).not.toHaveProperty('storeName');
+  expect(appended[0]).not.toHaveProperty('prevState');
+  expect(appended[0]).not.toHaveProperty('nextState');
   controller.abort(); feature.record('cart', { action: 'late', before: 1, after: 9 });
   expect(feature.getSnapshot()).toEqual([]);
 });

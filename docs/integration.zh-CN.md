@@ -91,10 +91,9 @@ Hub 选择当前 App、Session，在 Console 与 Network 搜索标记，核对 U
 
 ```sh
 npx --no-install debug-toolkit diagnose --json
-npx --no-install debug-toolkit status
 ```
 
-已有 context/inspect/tail 可查询证据，目标参数见 debug-toolkit <command> --help。Hub /ready 只证明服务器就绪，旧会话或旧日志不证明当前 App 接入成功。分别报告依赖/静态检查、原生构建、当前面板、当前会话收到事件这四层证据。
+已有 `inspect`、`tail` 可查询证据，目标参数见 `debug-toolkit <command> --help`。编程调用 `await debug.environment.switchTo(id)` 返回 `EnvironmentSwitchResult`（`{ status: 'success' | 'not_found' | 'busy' | 'disabled' | 'error', error? }`）。Hub /ready 只证明服务器就绪，旧会话或旧日志不证明当前 App 接入成功。分别报告依赖/静态检查、原生构建、当前面板、当前会话收到事件这四层证据。
 
 ## 5. 初始化、Release 与排障
 

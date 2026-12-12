@@ -27,9 +27,9 @@ function feature(name: string, phase: AnyDebugFeature['status']['phase'] = 'read
     label: name,
     action: name === 'viewInspector',
     status: { phase, issues: [] },
-    setup: jest.fn(),
+    start: jest.fn(),
     getSnapshot: () => null,
-    cleanup: jest.fn(),
+    dispose: jest.fn(),
   };
 }
 
@@ -83,7 +83,7 @@ function findByType(node: ReactNode, type: string): Record<string, unknown> | un
   return undefined;
 }
 
-test('wires live Hub upload status to FloatIcon streaming dot, DebugPanel header, and closed-panel subscription', () => {
+test('wires host hubStatus to FloatIcon streaming dot, DebugPanel header, and skips connect snapshot peeking when closed', () => {
   jest.mocked(useEffect).mockClear();
   const state: unknown[] = [];
   let nextState = 0;
@@ -97,28 +97,20 @@ test('wires live Hub upload status to FloatIcon streaming dot, DebugPanel header
   jest.mocked(getPreference).mockResolvedValue(null);
 
   const subscribe = jest.fn(() => jest.fn());
-  let paused = false;
-  let hubState = 'connected';
   const connect: AnyDebugFeature = {
     name: 'connect',
     label: 'Connect',
     status: { phase: 'ready', issues: [] },
-    setup: jest.fn(),
-    cleanup: jest.fn(),
+    start: jest.fn(),
+    dispose: jest.fn(),
     subscribe,
-    getSnapshot: () => ({
-      canonicalEndpoint: 'http://192.0.2.55:3800',
-      client: {
-        isActive: () => true,
-        isSyncPaused: () => paused,
-        getStatus: () => ({ state: hubState }),
-      },
-    }),
+    getSnapshot: () => null,
   };
 
   nextState = 0;
   const closed = FloatPanelView({
     features: [connect],
+    hubStatus: { state: 'connected', streaming: true, endpoint: 'http://192.0.2.55:3800' },
     panelOpen: false,
     onOpenPanel: jest.fn(),
     onClosePanel: jest.fn(),
@@ -128,11 +120,12 @@ test('wires live Hub upload status to FloatIcon streaming dot, DebugPanel header
   for (const [effect] of jest.mocked(useEffect).mock.calls) {
     effect();
   }
-  expect(subscribe).toHaveBeenCalledTimes(1);
+  expect(subscribe).not.toHaveBeenCalled();
 
   nextState = 0;
   const openedLive = FloatPanelView({
     features: [connect],
+    hubStatus: { state: 'connected', streaming: true, endpoint: 'http://192.0.2.55:3800' },
     panelOpen: true,
     onOpenPanel: jest.fn(),
     onClosePanel: jest.fn(),
@@ -140,11 +133,10 @@ test('wires live Hub upload status to FloatIcon streaming dot, DebugPanel header
   });
   expect(findByType(openedLive, 'DebugPanel')).toMatchObject({ syncLabel: 'Live uploading' });
 
-  paused = true;
-  hubState = 'paused';
   nextState = 0;
   const openedPaused = FloatPanelView({
     features: [connect],
+    hubStatus: { state: 'paused', streaming: false, endpoint: 'http://192.0.2.55:3800' },
     panelOpen: true,
     onOpenPanel: jest.fn(),
     onClosePanel: jest.fn(),

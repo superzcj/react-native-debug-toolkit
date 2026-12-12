@@ -1,12 +1,28 @@
 import type { ComponentType } from 'react';
-import { getTabItemPath, normalizeConfig } from '../../core/config';
 import type { ConfigIssue } from '../../core/config';
+import { FEATURE_KEYS } from '../../core/featureCatalog';
 import type { FeatureContext, FeatureDriver } from '../../core/runtimeTypes';
 import type { DebugTab } from '../../types/config';
 import type { FeatureStatus } from '../../types/debug';
 import type { DebugFeature, FeatureConfig } from '../../types/feature';
 import { observeSource } from '../../utils/observeSource';
 import { TabsTab } from './TabsTab';
+import { t } from '../../i18n';
+
+const TAB_ITEM_PATH = Symbol.for('react-native-debug-toolkit.tabItemPath');
+const NON_COMPONENT_SYMBOLS = new Set([
+  Symbol.for('react.element'),
+  Symbol.for('react.transitional.element'),
+  Symbol.for('react.portal'),
+  Symbol.for('react.fragment'),
+]);
+const ALLOWED_TAB_KEYS = ['id', 'title', 'enabled', 'component', 'source', 'onActivate', 'onDeactivate', 'onClear', 'badge'];
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const isComponent = (v: unknown): boolean =>
+  typeof v === 'function' || (isRecord(v) && typeof v.$$typeof === 'symbol' && !NON_COMPONENT_SYMBOLS.has(v.$$typeof));
+const isSource = (v: unknown): boolean =>
+  isRecord(v) && typeof v.getSnapshot === 'function' && typeof v.subscribe === 'function';
 
 export interface TabsItemState {
   id: string;
@@ -23,15 +39,77 @@ export interface TabsFeature extends DebugFeature<TabsSnapshot>, FeatureDriver {
   actions: { clear(id: string): void };
 }
 
+function parseTabsConfig(config: unknown): {
+  enabled: boolean;
+  entries: Array<{ item: DebugTab<unknown>; path: string }>;
+  issues: ConfigIssue[];
+} {
+  const issues: ConfigIssue[] = [];
+  if (config === undefined) return { enabled: true, entries: [], issues };
+  if (!isRecord(config)) {
+    issues.push({ path: 'tabs', message: 'Expected a feature configuration object.' });
+    return { enabled: true, entries: [], issues };
+  }
+  let enabled = true;
+  if (config.enabled !== undefined) {
+    if (typeof config.enabled === 'boolean') enabled = config.enabled;
+    else issues.push({ path: 'tabs.enabled', message: 'Invalid configuration value.' });
+  }
+  for (const key of Object.keys(config)) {
+    if (key !== 'enabled' && key !== 'items') issues.push({ path: `tabs.${key}`, message: 'Unknown configuration field.' });
+  }
+  if (config.items === undefined) return { enabled, entries: [], issues };
+  if (!Array.isArray(config.items)) {
+    issues.push({ path: 'tabs.items', message: 'Invalid configuration value.' });
+    return { enabled, entries: [], issues };
+  }
+  const ids = new Set<string>(FEATURE_KEYS);
+  const entries: Array<{ item: DebugTab<unknown>; path: string }> = [];
+  for (let i = 0; i < config.items.length; i++) {
+    const raw = config.items[i];
+    const path = (isRecord(raw) && (raw as Record<symbol, string>)[TAB_ITEM_PATH]) || `tabs.items[${i}]`;
+    if (isRecord(raw) && raw.enabled === false) continue;
+    if (!isRecord(raw)) {
+      issues.push({ path, message: 'Expected a custom page configuration object.' });
+      continue;
+    }
+    let valid = true;
+    for (const k of Object.keys(raw)) {
+      if (!ALLOWED_TAB_KEYS.includes(k)) { issues.push({ path: `${path}.${k}`, message: 'Unknown custom page field.' }); valid = false; }
+    }
+    for (const k of ['id', 'title'] as const) {
+      if (typeof raw[k] !== 'string' || !(raw[k] as string).trim()) {
+        issues.push({ path: `${path}.${k}`, message: 'Expected a non-empty string.' });
+        valid = false;
+      }
+    }
+    if (typeof raw.id === 'string') {
+      if (ids.has(raw.id)) { issues.push({ path: `${path}.id`, message: 'Custom page IDs must be unique and cannot use built-in IDs.' }); valid = false; }
+      else ids.add(raw.id);
+    }
+    if (!isComponent(raw.component)) { issues.push({ path: `${path}.component`, message: 'Expected a React component.' }); valid = false; }
+    for (const k of ['onActivate', 'onDeactivate', 'onClear', 'badge'] as const) {
+      if (raw[k] !== undefined && typeof raw[k] !== 'function') { issues.push({ path: `${path}.${k}`, message: 'Expected a function.' }); valid = false; }
+    }
+    if (raw.source !== undefined && !isSource(raw.source)) { issues.push({ path: `${path}.source`, message: 'Expected a source.' }); valid = false; }
+    if (raw.enabled !== undefined && typeof raw.enabled !== 'boolean') { issues.push({ path: `${path}.enabled`, message: 'Expected a boolean.' }); valid = false; }
+    if (valid) entries.push({ item: raw as unknown as DebugTab<unknown>, path });
+  }
+  return { enabled, entries, issues };
+}
+
 export function createTabsFeature<S extends readonly unknown[] = readonly never[]>(
   config: FeatureConfig<{ items?: { readonly [K in keyof S]: DebugTab<S[K]> } }> = {},
 ): TabsFeature {
-  const parsed = normalizeConfig({ tabs: config }).features.tabs;
-  // Heterogeneous page snapshots remain paired with their own source/component.
-  const items = parsed.options.items as readonly DebugTab<unknown>[];
+  const parsed = parseTabsConfig(config);
+  const entries = parsed.entries;
+  const items = entries.map(entry => entry.item);
   const listeners = new Set<() => void>();
   let status: FeatureStatus = { phase: 'initializing', issues: [] };
-  let snapshot: TabsSnapshot = { items: [], ...(parsed.issues.length ? { error: parsed.issues.map(issue => `${issue.path}: ${issue.message}`).join('\n') } : {}) };
+  let snapshot: TabsSnapshot = {
+    items: [],
+    ...(parsed.issues.length ? { error: parsed.issues.map(issue => `${issue.path}: ${issue.message}`).join('\n') } : {}),
+  };
   let active: { context: FeatureContext; controller: AbortController; cleanups: (() => void)[] } | undefined;
   const emit = () => { listeners.forEach(listener => { try { listener(); } catch { /* Subscriber isolation. */ } }); };
   const update = (id: string, patch: Partial<TabsItemState>) => {
@@ -51,7 +129,8 @@ export function createTabsFeature<S extends readonly unknown[] = readonly never[
   };
   const feature: TabsFeature = {
     name: 'tabs', label: 'Custom', get status() { return status; }, renderContent: TabsTab,
-    setup() {}, cleanup: dispose, dispose,
+    getSummary: () => ({ capabilityText: t('summary.tabs'), supportsBadFilter: false }),
+    dispose,
     getSnapshot: () => snapshot,
     subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
     actions: {
@@ -64,11 +143,11 @@ export function createTabsFeature<S extends readonly unknown[] = readonly never[
       },
     },
     start(context) {
-      if (active || context.signal.aborted || !context.isCurrent()) { return; }
-      if (!parsed.enabled) { return; }
+      if (active || context.signal.aborted || !context.isCurrent() || !parsed.enabled) { return; }
       if (parsed.issues.length) {
         status = { phase: 'error', issues: parsed.issues };
-        context.setStatus(status); return;
+        context.setStatus(status);
+        return;
       }
       const run = { context, controller: new AbortController(), cleanups: [] as (() => void)[] };
       const sourceIssues: ConfigIssue[] = [];
@@ -88,7 +167,7 @@ export function createTabsFeature<S extends readonly unknown[] = readonly never[
         try { return item.badge ? item.badge(value) : null; }
         catch (error) { if (current()) { update(item.id, { error: message(error) }); } return null; }
       };
-      for (const [index, item] of items.entries()) {
+      for (const { item, path } of entries) {
         if (!current()) { break; }
         if (item.onDeactivate) { run.cleanups.push(item.onDeactivate); }
         try { item.onActivate?.(); }
@@ -104,7 +183,7 @@ export function createTabsFeature<S extends readonly unknown[] = readonly never[
             onError(error) {
               if (!current()) { return; }
               const reason = message(error);
-              sourceIssues.push({ path: `${getTabItemPath(item, index)}.source`, message: reason });
+              sourceIssues.push({ path: `${path}.source`, message: reason });
               update(item.id, { error: reason });
               publishStatus();
             },

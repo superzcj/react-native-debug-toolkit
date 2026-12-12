@@ -2,10 +2,9 @@
 
 const HUB_NAME = 'react-native-debug-toolkit-hub';
 const HUB_VERSION = require('../../../../package.json').version;
-const PROTOCOL_VERSION = 2;
-const CANONICAL_VERSION = 1;
+const PROTOCOL_VERSION = 3;
 const DEFAULT_PORT = 3800;
-const DEFAULT_DATA_DIR = ['.debug-toolkit', 'hub-v2'];
+const DEFAULT_DATA_DIR = ['.debug-toolkit', 'hub-v3'];
 const API_PREFIX = '/api/v1';
 
 const STALE_TIMEOUT_MS = 45 * 1000;
@@ -46,7 +45,7 @@ const SESSION_META_TAG_KEY_MAX_CHARS = 48;
 const SEVERITIES = ['debug', 'info', 'warn', 'error', 'fatal'];
 
 module.exports = {
-  HUB_NAME, HUB_VERSION, PROTOCOL_VERSION, CANONICAL_VERSION,
+  HUB_NAME, HUB_VERSION, PROTOCOL_VERSION,
   DEFAULT_PORT, DEFAULT_DATA_DIR, API_PREFIX,
   STALE_TIMEOUT_MS, HEARTBEAT_INTERVAL_MS,
   MAX_EVENT_WIRE_BYTES, MAX_ENVELOPE_BYTES, MAX_BATCH_EVENTS, MAX_BATCH_BYTES,

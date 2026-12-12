@@ -2,7 +2,6 @@
 
 const http = require('http');
 const { URL } = require('url');
-const { normalizeEndpoint } = require('../protocol/validation');
 const { API_PREFIX } = require('../protocol/constants');
 
 function request(method, urlStr, body, timeoutMs) {
@@ -37,18 +36,15 @@ function request(method, urlStr, body, timeoutMs) {
 }
 
 async function hubGet(endpoint, path, timeoutMs) {
-  const url = `${endpoint}${path}`;
-  return request('GET', url, null, timeoutMs);
+  return request('GET', `${endpoint}${path}`, null, timeoutMs);
 }
 
 async function hubPost(endpoint, path, body, timeoutMs) {
-  const url = `${endpoint}${path}`;
-  return request('POST', url, body, timeoutMs);
+  return request('POST', `${endpoint}${path}`, body, timeoutMs);
 }
 
 function apiPath(appId, ...rest) {
-  const parts = [API_PREFIX, 'apps', encodeURIComponent(appId), ...rest];
-  return parts.join('/');
+  return [API_PREFIX, 'apps', encodeURIComponent(appId), ...rest].join('/');
 }
 
 class HubReadError extends Error {
@@ -80,10 +76,9 @@ function toHubReadError(endpoint, requestPath, response) {
   const httpStatus = response && typeof response.status === 'number' ? response.status : null;
   const body = response && response.body;
   const codeFromBody = body && typeof body === 'object' ? body.error?.code : null;
-  let code = 'INVALID_RESPONSE';
-  if (codeFromBody && PRESERVED_READ_CODES[codeFromBody] === httpStatus) {
-    code = codeFromBody;
-  }
+  const code = codeFromBody && PRESERVED_READ_CODES[codeFromBody] === httpStatus
+    ? codeFromBody
+    : 'INVALID_RESPONSE';
   return new HubReadError({
     code,
     message: FIXED_READ_MESSAGES[code] || FIXED_READ_MESSAGES.INVALID_RESPONSE,
@@ -100,14 +95,12 @@ async function listAllSessions(endpoint, appId, query = {}) {
   let pages = 0;
   do {
     const params = new URLSearchParams({ limit: '50', order: 'sessionId', ...query });
-    if (cursor) {
-      params.set('cursor', cursor);
-    }
+    if (cursor) params.set('cursor', cursor);
     const requestPath = `${apiPath(appId, 'sessions')}?${params}`;
     let response;
     try {
       response = await hubGet(endpoint, requestPath, 10000);
-    } catch (cause) {
+    } catch {
       throw new HubReadError({
         code: 'HUB_UNREACHABLE',
         message: FIXED_READ_MESSAGES.HUB_UNREACHABLE,
@@ -115,38 +108,49 @@ async function listAllSessions(endpoint, appId, query = {}) {
         path: requestPath,
       });
     }
-    if (!response.body || response.body.ok !== true || !Array.isArray(response.body.sessions)) {
-      throw toHubReadError(endpoint, requestPath, response);
-    }
-    if (response.status < 200 || response.status >= 300) {
+    if (!response.body || response.body.ok !== true || !Array.isArray(response.body.sessions) || response.status < 200 || response.status >= 300) {
       throw toHubReadError(endpoint, requestPath, response);
     }
     sessions.push(...response.body.sessions);
     pages += 1;
     cursor = response.body.nextCursor ?? null;
     if (cursor != null && typeof cursor !== 'string') {
-      throw new HubReadError({
-        code: 'INVALID_RESPONSE',
-        message: FIXED_READ_MESSAGES.INVALID_RESPONSE,
-        endpoint,
-        path: requestPath,
-        httpStatus: response.status,
-      });
+      throw new HubReadError({ code: 'INVALID_RESPONSE', message: FIXED_READ_MESSAGES.INVALID_RESPONSE, endpoint, path: requestPath, httpStatus: response.status });
     }
     if (cursor && seen.has(cursor)) {
-      throw new HubReadError({
-        code: 'INVALID_RESPONSE',
-        message: 'Hub repeated a Session cursor',
-        endpoint,
-        path: requestPath,
-        httpStatus: response.status,
-      });
+      throw new HubReadError({ code: 'INVALID_RESPONSE', message: 'Hub repeated a Session cursor', endpoint, path: requestPath, httpStatus: response.status });
     }
-    if (cursor) {
-      seen.add(cursor);
-    }
+    if (cursor) seen.add(cursor);
   } while (cursor);
   return { sessions, pages };
+}
+
+async function readContext(options) {
+  const { endpoint, appId, session: sessionId, through, since, until, timeBasis, allowStale } = options;
+  let queryPath = apiPath(appId, 'sessions', sessionId, 'context');
+  const params = new URLSearchParams();
+  if (through) params.set('through', through);
+  if (since) params.set('since', since);
+  if (until) params.set('until', until);
+  if (timeBasis) params.set('timeBasis', timeBasis);
+  if (allowStale) params.set('allowStale', '1');
+  const qs = params.toString();
+  if (qs) queryPath += `?${qs}`;
+
+  let result;
+  try {
+    result = await hubGet(endpoint, queryPath, 30000);
+  } catch (err) {
+    if (err instanceof HubReadError) {
+      return { ok: false, code: err.code, message: err.message, endpoint: err.endpoint, path: err.path, httpStatus: err.httpStatus };
+    }
+    return { ok: false, code: 'HUB_UNREACHABLE', message: err.message, endpoint, path: queryPath, httpStatus: null };
+  }
+  if (!result.body || result.body.ok !== true) {
+    const mapped = toHubReadError(endpoint, queryPath, result);
+    return { ok: false, code: mapped.code, message: mapped.message, endpoint, path: queryPath, httpStatus: mapped.httpStatus };
+  }
+  return { ok: true, ...result.body };
 }
 
 module.exports = {
@@ -157,5 +161,5 @@ module.exports = {
   HubReadError,
   toHubReadError,
   listAllSessions,
+  readContext,
 };
-

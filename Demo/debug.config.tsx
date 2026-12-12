@@ -1,6 +1,7 @@
 import React from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { debug, type AccountsSnapshot, type DebugSource, type DebugToolkitConfig } from 'react-native-debug-toolkit';
+import { createVehicleLogChannel } from 'react-native-debug-toolkit/presets/vehicle';
 import {
   createDemoSource, DEMO_ACCOUNTS, DEMO_HOST, demoSession,
   setDemoEnvironment, switchDemoAccount, type DemoAccount,
@@ -131,6 +132,10 @@ export const demoDebugConfig = {
   // This sample uses its own route state; App records explicit debug.navigation events.
   navigation: {},
   track: {},
+  logChannels: [
+    { id: 'gateway', title: '网关', categories: ['HTTP', 'WS', 'PUSH'] },
+    createVehicleLogChannel(),
+  ],
   tabs: {
     items: [
       { id: 'my-cart', title: 'My Cart', source: shopSource, component: CartDebugTab,

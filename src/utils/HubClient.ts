@@ -1,38 +1,51 @@
 import { AppState, type AppStateStatus, Platform } from 'react-native';
+import { t } from '../i18n';
 import type { FeatureDataProvider } from '../types';
 import type { SessionMeta } from '../types/debug';
+import type { LogChannelDescriptor } from '../types/logChannel';
 import type { ConsoleLogEntry } from '../types/logs';
-import { addToBlacklist } from '../features/network';
 import { utf8ByteLength } from './deviceReport';
-import { getNativeAppInfo } from '../features/devConnect/nativeDevConnect';
-import { t } from '../i18n';
+import {
+  encodeHubEvent,
+  HubEventBuffer,
+  MAX_BATCH_BYTES,
+  MAX_BATCH_EVENTS,
+  MAX_EVENT_WIRE_BYTES,
+  type FrozenUploadWindow,
+} from './HubEventBuffer';
+import {
+  acquireIgnoredEndpoints,
+  matchesIgnoredEndpoint,
+  normalizeIgnoredEndpoint,
+} from './httpInterceptor';
+import { HUB_DEFAULT_PORT, HUB_PROTOCOL_VERSION } from './HubEndpointResolver';
+import { getNativeAppInfo } from './nativeBridge';
 
-// ---- Protocol Constants ----
-
-const PROTOCOL_VERSION = 2;
-const CANONICAL_VERSION = 1;
+const PROTOCOL_VERSION = HUB_PROTOCOL_VERSION;
 const API_PREFIX = '/api/v1';
-const DEFAULT_PORT = 3800;
+const DEFAULT_PORT = HUB_DEFAULT_PORT;
 const HEARTBEAT_INTERVAL_MS = 15 * 1000;
-const MAX_BATCH_EVENTS = 200;
-const MAX_BATCH_BYTES = 256 * 1024;
-const MAX_BUFFER_EVENTS = 4096;
-const MAX_BUFFER_BYTES = 4 * 1024 * 1024;
-const MAX_EVENT_WIRE_BYTES = 60 * 1024;
 const MAX_META_ITEMS = 32;
 const MAX_META_BYTES = 4096;
 const FLUSH_INTERVAL_MS = 50;
 const REQUEST_TIMEOUT_MS = 10_000;
 const RETRY_BASE_MS = 1000;
 const MAX_RETRY_DELAY_MS = 30000;
-
 const APP_ID_RE = /^[A-Za-z0-9._-]{1,128}$/;
+
+export const HUB_PROTOCOL_CONSTANTS = Object.freeze({
+  PROTOCOL_VERSION,
+  API_PREFIX,
+  DEFAULT_PORT,
+  HEARTBEAT_INTERVAL_MS,
+  MAX_BATCH_EVENTS,
+  MAX_BATCH_BYTES,
+  MAX_EVENT_WIRE_BYTES,
+});
 
 function isDevRuntime(): boolean {
   return typeof __DEV__ !== 'undefined' ? __DEV__ : false;
 }
-
-// ---- Types ----
 
 export type HubConnectionState =
   | 'connecting'
@@ -74,25 +87,6 @@ type FetchLike = (url: string, init: {
 
 type AbortControllerCtor = new () => { signal: unknown; abort: () => void };
 
-// ---- Severity Helpers ----
-
-const SEVERITIES = ['debug', 'info', 'warn', 'error', 'fatal'] as const;
-
-function normalizeSeverity(value: string): string {
-  const lower = value?.toLowerCase?.() || 'info';
-  return (SEVERITIES as readonly string[]).includes(lower) ? lower : 'info';
-}
-
-function normalizeEventTimestamp(value: unknown): number {
-  if (typeof value !== 'number' || !Number.isFinite(value)) {
-    return Date.now();
-  }
-  const timestamp = Math.trunc(value);
-  return Number.isSafeInteger(timestamp) && timestamp > 0 ? timestamp : Date.now();
-}
-
-// ---- Endpoint Validation ----
-
 export function normalizeHubEndpoint(value: string): string | null {
   if (!value || typeof value !== 'string') return null;
   let trimmed = value.trim().replace(/\/+$/, '');
@@ -110,13 +104,9 @@ export function normalizeHubEndpoint(value: string): string | null {
 
   try {
     const url = new URL(trimmed);
-    if (url.protocol !== 'http:') return null;
-    if (!url.hostname) return null;
-    if (url.username || url.password) return null;
-    if (url.pathname !== '/' && url.pathname !== '') return null;
-    if (url.search || url.hash) return null;
-    const port = url.port || String(DEFAULT_PORT);
-    return `http://${url.hostname}:${port}`;
+    if (url.protocol !== 'http:' || !url.hostname || url.username || url.password) return null;
+    if ((url.pathname !== '/' && url.pathname !== '') || url.search || url.hash) return null;
+    return `http://${url.hostname}:${url.port || String(DEFAULT_PORT)}`;
   } catch {
     return null;
   }
@@ -125,8 +115,6 @@ export function normalizeHubEndpoint(value: string): string | null {
 export function isValidAppId(value: string): boolean {
   return typeof value === 'string' && value !== '.' && value !== '..' && APP_ID_RE.test(value);
 }
-
-// ---- UUID Generation ----
 
 function generateUUIDv4(): string {
   try {
@@ -143,35 +131,14 @@ function fallbackUUID(): string {
   });
 }
 
-// ---- HubClient ----
-
-
 export interface HubClientOptions {
   fetch?: FetchLike;
   AbortController?: AbortControllerCtor;
   featureProvider: FeatureDataProvider;
 }
 
-interface PendingEvent {
-  json: string;
-  bytes: number;
-  copy?: { finish(error?: string): void };
-  nextMetaJson?: string;
-  gapDropped?: number;
-}
-
-interface Batch {
-  first: number;
-  count: number;
-  body: string;
-  bytes: number;
-  copy?: PendingEvent['copy'];
-}
-
-interface UploadOnce {
+interface UploadOnce extends FrozenUploadWindow {
   promise: Promise<void>;
-  remaining: number;
-  gap: Map<string, number>;
 }
 
 export function isHubForeground(): boolean {
@@ -179,6 +146,7 @@ export function isHubForeground(): boolean {
 }
 
 export class HubClient {
+  private readonly _buffer = new HubEventBuffer();
   private _debugBuild: boolean | undefined;
   private _generation = 0;
   private _requests = new Set<() => void>();
@@ -197,16 +165,6 @@ export class HubClient {
   private _hasConnected = false;
   private _foreground = false;
   private _active = false;
-
-  private _pending: Array<PendingEvent | undefined> = [];
-  private _head = 0;
-  private _pendingBytes = 0;
-  private _boundaryCount = 0;
-  private _queuedGapCount = 0;
-  private _queuedGapDropped = 0;
-  private _gap = new Map<string, number>();
-  private _inFlight: Batch | null = null;
-  private _ackThrough = 0;
   private _once: UploadOnce | null = null;
 
   private _statusTimer: ReturnType<typeof setTimeout> | undefined;
@@ -226,12 +184,45 @@ export class HubClient {
   private _appStateSubscription: (() => void) | undefined;
   private _onStatusChange?: (status: HubStatus) => void;
   private _published?: HubStatus;
+  private readonly _ignoreOwner = Symbol('hub-client');
+  private readonly _ignoredEndpoints = new Set<string>();
+  private _releaseIgnored: (() => void) | undefined;
 
   constructor(private readonly options: HubClientOptions) {}
+
+  private _syncIgnoredEndpoints(): void {
+    this._ignoredEndpoints.clear();
+    for (const candidate of [this._config?.endpoint, this._runtimeEndpoint, this._discoveredEndpoint]) {
+      if (candidate) {
+        const normalized = normalizeIgnoredEndpoint(candidate);
+        if (normalized) this._ignoredEndpoints.add(normalized);
+      }
+    }
+    if (this._ignoredEndpoints.size === 0) {
+      this._releaseIgnored?.();
+      this._releaseIgnored = undefined;
+      return;
+    }
+    if (!this._releaseIgnored) {
+      this._releaseIgnored = acquireIgnoredEndpoints(this._ignoreOwner, (url) => {
+        for (const ep of this._ignoredEndpoints) {
+          if (matchesIgnoredEndpoint(url, ep)) return true;
+        }
+        return false;
+      });
+    }
+  }
+
+  private _notifyEndpoint(): void {
+    for (const listener of this._endpointListeners) {
+      try { listener(); } catch { /* Isolated observer. */ }
+    }
+  }
 
   setDebugBuild(value: boolean): void { this._debugBuild = value; }
 
   configure(config: HubConfig): void {
+    const oldEndpoint = this.getEffectiveEndpoint();
     const previousAppId = this._config?.appId;
     if (this._config || this._hasConnected) this.disconnect();
     if (previousAppId !== undefined && previousAppId !== config.appId) this._resetSessionMeta();
@@ -243,10 +234,11 @@ export class HubClient {
     this._metaError = undefined;
     this._accepting = !!this._config;
     if (!this._accepting) this._clearPending();
-    if (endpoint) addToBlacklist(endpoint);
+    this._syncIgnoredEndpoints();
     this._syncPaused = !(this._debugBuild ?? isDevRuntime());
     this._state = !this._config ? 'invalid_config' : this._syncPaused ? 'paused' : 'connecting';
     this._emitStatus();
+    if (oldEndpoint !== this.getEffectiveEndpoint()) this._notifyEndpoint();
   }
 
   setRuntimeEndpoint(value: string): void {
@@ -254,37 +246,42 @@ export class HubClient {
     if (!endpoint) return;
     const old = this.getEffectiveEndpoint();
     this._runtimeEndpoint = endpoint;
-    addToBlacklist(endpoint);
+    this._syncIgnoredEndpoints();
     this._endpointChanged(old);
-    this._endpointListeners.forEach(listener => listener());
+    this._notifyEndpoint();
   }
 
   clearRuntimeEndpoint(): void {
     const old = this.getEffectiveEndpoint();
     this._runtimeEndpoint = null;
+    this._syncIgnoredEndpoints();
     this._endpointChanged(old);
-    this._endpointListeners.forEach(listener => listener());
+    this._notifyEndpoint();
   }
 
   setDiscoveredEndpoint(value: string | null): void {
     const old = this.getEffectiveEndpoint();
     this._discoveredEndpoint = value ? normalizeHubEndpoint(value) : null;
-    if (this._discoveredEndpoint) addToBlacklist(this._discoveredEndpoint);
+    this._syncIgnoredEndpoints();
     this._endpointChanged(old);
+    if (old !== this.getEffectiveEndpoint()) this._notifyEndpoint();
   }
 
   private _endpointChanged(old: string | null): void {
     const endpoint = this.getEffectiveEndpoint();
-    if (old === endpoint) return;
+    if (old === endpoint && this._state !== 'protocol_mismatch') return;
     this._lastError = undefined;
-    if (this._hasConnected) this._clearPending();
+    this._metaError = undefined;
+    if (this._hasConnected && old !== endpoint) this._clearPending();
     if (this._active && endpoint) {
       this._newSession();
       return;
     }
     this._invalidateRequests();
-    this._inFlight = this._session = this._sessionId = null;
-    this._ackThrough = 0;
+    this._session = this._sessionId = null;
+    this._syncedMetaJson = undefined;
+    this._rejectedMetaJson = undefined;
+    this._buffer.resetSession();
     this._state = !this._config ? 'invalid_config' : this._syncPaused ? 'paused' : 'hub_unreachable';
     this._emitStatus();
   }
@@ -305,8 +302,14 @@ export class HubClient {
     return () => { this._endpointListeners.delete(listener); };
   }
 
-  markDiscoveryFailed(attempted: string[]): void {
+  markDiscoveryFailed(attempted: string[], incompatible?: string[]): void {
     if (this._state === 'session_error' || this._session) return;
+    if (incompatible?.length) {
+      this._state = 'protocol_mismatch';
+      this._lastError = `Hub protocol mismatch at ${incompatible.join(', ')} (expected protocol v${PROTOCOL_VERSION}). Restart 'debug-toolkit hub dev'.`;
+      this._emitStatus();
+      return;
+    }
     this._state = 'hub_unreachable';
     this._lastError = attempted.length
       ? 'No compatible Hub found. Tried: ' + attempted.join(', ')
@@ -315,8 +318,15 @@ export class HubClient {
   }
 
   markDiscoverySucceeded(): void {
-    if (!this._session && this._state === 'hub_unreachable') {
+    if (!this._session && (this._state === 'hub_unreachable' || this._state === 'protocol_mismatch')) {
       this._lastError = undefined;
+      if (this._state === 'protocol_mismatch') {
+        this._state = !this._config ? 'invalid_config' : this._syncPaused ? 'paused' : 'connecting';
+        if (this._active && !this._syncPaused) {
+          void this._openSession();
+          return;
+        }
+      }
       this._emitStatus();
     }
   }
@@ -325,6 +335,7 @@ export class HubClient {
 
   connect(options?: { live?: boolean }): void {
     if (this._active || !this._config || !this.getEffectiveEndpoint()) return;
+    this._syncIgnoredEndpoints();
     this._syncPaused = !(options?.live ?? this._debugBuild ?? isDevRuntime());
     this._accepting = this._active = this._hasConnected = true;
     this._foreground = isHubForeground();
@@ -339,8 +350,9 @@ export class HubClient {
     this._clearPending();
     this._appStateSubscription?.();
     this._appStateSubscription = undefined;
+    this._syncIgnoredEndpoints();
     this._session = this._sessionId = null;
-    this._inFlight = null;
+    this._buffer.inFlight = null;
     this._syncedMetaJson = undefined;
     this._metaSyncing = null;
     this._state = 'invalid_config';
@@ -348,16 +360,28 @@ export class HubClient {
     this._emitStatus();
   }
 
+  dispose(): void {
+    this._config = null;
+    this._runtimeEndpoint = this._discoveredEndpoint = null;
+    this.disconnect();
+    this._resetSessionMeta();
+    this._ignoredEndpoints.clear();
+    this._releaseIgnored?.();
+    this._releaseIgnored = undefined;
+  }
+
   isActive(): boolean { return this._active; }
 
   getStatus(): HubStatus {
-    return { state: this._state, session: this._session, error: this._lastError ?? this._metaError,
-      queued: this._count - this._boundaryCount - this._queuedGapCount + (this._inFlight?.count ?? 0),
-      dropped: this._queuedGapDropped + [...this._gap.values(), ...this._once?.gap.values() ?? []].reduce((sum, n) => sum + n, 0),
-      numbered: this._inFlight?.count ?? 0 };
+    return {
+      state: this._state,
+      session: this._session,
+      error: this._lastError ?? this._metaError,
+      queued: this._buffer.queued,
+      dropped: this._buffer.dropped(this._once?.gap),
+      numbered: this._buffer.numbered,
+    };
   }
-
-  private get _count(): number { return this._pending.length - this._head; }
 
   pauseSync(): void {
     this._syncPaused = true;
@@ -377,7 +401,7 @@ export class HubClient {
   }
 
   private _retryManually(): void {
-    if (this._terminal()) return;
+    if (this._state === 'session_error') return;
     clearTimeout(this._retryTimer);
     this._retryTimer = undefined;
     this._lastError = undefined;
@@ -391,7 +415,7 @@ export class HubClient {
 
   restartSession(): void {
     if (!this._active) return;
-    this._inFlight?.copy?.finish('Copy delivery is unknown because its session was restarted.');
+    this._buffer.inFlight?.copy?.finish('Copy delivery is unknown because its session was restarted.');
     this._newSession();
   }
 
@@ -408,11 +432,12 @@ export class HubClient {
         items.sort((a, b) => Number(!!b.active) - Number(!!a.active));
         const total = items.length;
         items.splice(MAX_META_ITEMS);
-        bounded = { ...meta, items, omittedItems: (meta.omittedItems ?? 0) + total - items.length };
-        while (items.length && utf8ByteLength(JSON.stringify(bounded)) > MAX_META_BYTES) {
+        const nextBounded = { ...meta, items, omittedItems: (meta.omittedItems ?? 0) + total - items.length };
+        while (items.length && utf8ByteLength(JSON.stringify(nextBounded)) > MAX_META_BYTES) {
           items.pop();
-          bounded.omittedItems = (meta.omittedItems ?? 0) + total - items.length;
+          nextBounded.omittedItems = (meta.omittedItems ?? 0) + total - items.length;
         }
+        bounded = nextBounded;
       }
     }
     const json = JSON.stringify({ meta: bounded ?? null });
@@ -421,23 +446,14 @@ export class HubClient {
     const accountChanged = this._latestAccountKey !== undefined && key !== this._latestAccountKey;
     this._latestAccountKey = key;
     this._latestMetaJson = json;
-    if (accountChanged && (this._active || this._count || this._inFlight)) {
-      this._queueGap();
-      const last = this._pending.at(-1);
-      if (last?.nextMetaJson !== undefined) last.nextMetaJson = json;
-      else {
-        this._pending.push({ json: '', bytes: 0, nextMetaJson: json });
-        this._boundaryCount++;
-      }
+    if (accountChanged && (this._active || this._buffer.count || this._buffer.inFlight)) {
+      this._buffer.pushOrUpdateBoundary(json);
       if (!this._syncPaused) this._scheduleFlush(0);
       this._emitStatus();
       return;
     }
-    if (this._boundaryCount) {
-      for (let i = this._pending.length - 1; i >= this._head; i--) {
-        const pending = this._pending[i];
-        if (pending?.nextMetaJson !== undefined) { pending.nextMetaJson = json; break; }
-      }
+    if (this._buffer.hasBoundary) {
+      this._buffer.updateLastBoundary(json);
       return;
     }
     this._sessionMetaJson = json;
@@ -450,14 +466,13 @@ export class HubClient {
 
   private _newSession(preserveUpload = false): void {
     this._invalidateRequests(preserveUpload);
-    this._inFlight = null;
+    this._buffer.resetSession();
     this._session = null;
     this._syncedMetaJson = undefined;
     this._metaSyncing = null;
     this._rejectedMetaJson = undefined;
     this._sessionId = this._active ? generateUUIDv4() : null;
     this._device = null;
-    this._ackThrough = 0;
     this._retryAttempt = 0;
     this._lastError = undefined;
     this._state = 'connecting';
@@ -465,53 +480,37 @@ export class HubClient {
     void this._openSession();
   }
 
-  private _encode(type: string, entry: unknown, timestamp: number, severity: string): PendingEvent {
-    const json = JSON.stringify({ timestamp, type, severity, data: entry });
-    // Sequence is inserted only when the batch is frozen.
-    return { json: json.slice(1), bytes: utf8ByteLength(json) + 28 };
-  }
-
   capture(type: string, entry: object): void {
     if (!this._accepting) return;
-    const effectiveType = type === 'state' ? 'zustand' : type;
-    const { timestamp, level, severity } = entry as { timestamp?: number; level?: string; severity?: string };
-    const encoded = this._encode(effectiveType, entry, normalizeEventTimestamp(timestamp),
-      normalizeSeverity(level || severity || 'info'));
-    if (!this._fits(encoded)) {
-      this._gap.set(effectiveType, (this._gap.get(effectiveType) ?? 0) + 1);
-    } else {
-      this._pending.push(encoded);
-      this._pendingBytes += encoded.bytes;
-    }
+    this._buffer.capture(type, entry);
     if (!this._syncPaused) this._scheduleFlush();
     else if (this._foreground && this._statusListeners.size && this._statusTimer === undefined) {
       this._statusTimer = setTimeout(() => { this._statusTimer = undefined; this._emitStatus(); }, 250);
     }
   }
 
-  private _fits(entry: PendingEvent): boolean {
-    return entry.bytes <= MAX_EVENT_WIRE_BYTES &&
-      this._count - this._boundaryCount - this._queuedGapCount + (this._inFlight?.count ?? 0) < MAX_BUFFER_EVENTS &&
-      this._pendingBytes + (this._inFlight?.bytes ?? 0) + entry.bytes <= MAX_BUFFER_BYTES;
-  }
-
   sendCopy(text: string, label?: string, consoleEntry?: ConsoleLogEntry): Promise<'delivered' | 'unavailable'> {
+    this._syncIgnoredEndpoints();
     if (!this._canSend() || !this._session || this._terminal() || this._state === 'storage_full') {
       return Promise.resolve('unavailable');
     }
-    if (this._boundaryCount) return Promise.reject(new Error('Wait for earlier account logs to upload before copying.'));
+    if (this._buffer.hasBoundary) {
+      return Promise.reject(new Error('Wait for earlier account logs to upload before copying.'));
+    }
     if (this._once) return Promise.reject(new Error('Wait for Upload Once to finish before copying.'));
-    if (this._inFlight && this._syncPaused && !this._inFlight.copy) {
+    if (this._buffer.inFlight && this._syncPaused && !this._buffer.inFlight.copy) {
       return Promise.reject(new Error('Copy is blocked by paused unacknowledged logs. Resume or use Upload Once.'));
     }
-    if (this._pending[this._head]?.copy || this._inFlight?.copy) {
+    if (this._buffer.headCopy || this._buffer.inFlight?.copy) {
       return Promise.reject(new Error('A copy is still awaiting a Hub acknowledgement.'));
     }
     const entry = consoleEntry ?? {
       id: generateUUIDv4(), timestamp: Date.now(), level: 'log', data: label ? [label, text] : [text],
     };
-    const event = this._encode('console', entry, entry.timestamp, 'info');
-    if (!this._fits(event)) return Promise.reject(new Error('Hub copy exceeds the event limit or the upload queue is full.'));
+    const event = encodeHubEvent('console', entry, entry.timestamp, 'info');
+    if (!this._buffer.fits(event)) {
+      return Promise.reject(new Error('Hub copy exceeds the event limit or the upload queue is full.'));
+    }
 
     return new Promise((resolve, reject) => {
       const copy = {
@@ -522,14 +521,13 @@ export class HubClient {
         },
       };
       const timer = setTimeout(() => {
-        const queued = this._pending[this._head] === event;
-        if (queued) { this._take(); if (this._once) this._once.remaining--; }
+        const queued = this._buffer.headEvent === event;
+        if (queued) { this._buffer.takeHead(); if (this._once) this._once.remaining--; }
         copy.finish(queued ? 'Copy timed out before sending.' : 'Copy timed out. Hub delivery is unknown.');
         if (!this._syncPaused) this._scheduleFlush(0);
       }, REQUEST_TIMEOUT_MS);
       event.copy = copy;
-      this._pending.splice(this._head, 0, event);
-      this._pendingBytes += event.bytes;
+      this._buffer.prependCopy(event);
       if (!this._sending && !this._retryTimer) {
         clearTimeout(this._flushTimer);
         this._flushTimer = undefined;
@@ -539,101 +537,51 @@ export class HubClient {
   }
 
   syncNow(): Promise<void> {
+    this._syncIgnoredEndpoints();
     if (this._once) return this._once.promise;
     if (!this._active) this.connect({ live: !this._syncPaused });
-    this._queueGap();
-    const gap = this._gap;
-    this._gap = new Map();
+    this._buffer.queueGap();
+    const gap = this._buffer.takeGap();
     clearTimeout(this._flushTimer);
     clearTimeout(this._retryTimer);
     this._flushTimer = this._retryTimer = undefined;
-    const once: UploadOnce = { remaining: this._count, gap, promise: Promise.resolve().then(async () => {
-      if (this._once !== once) throw new Error('Hub connection changed during Upload Once.');
-      this._retryManually();
-      await this._openSession();
-      if (!await this._syncSessionMeta()) throw new Error(this._lastError || 'Hub session metadata could not be uploaded.');
-      while (this._once === once && this._canSend() && this._session && !this._terminal()) {
-        if (!this._sending && !this._inFlight && !once.remaining && !once.gap.size) return;
-        if (!await this._send()) break;
-        await new Promise<void>(resolve => setTimeout(resolve, 0));
-      }
-      throw new Error(this._lastError || 'Upload Once stopped before the frozen queue was acknowledged.');
-    }).finally(() => {
-      if (this._once !== once) return;
-      this._once = null;
-      for (const [key, count] of once.gap) this._gap.set(key, (this._gap.get(key) ?? 0) + count);
-      if (this._syncPaused) {
-        if (this._state === 'retrying' || this._state === 'hub_not_ready') this._state = 'paused';
-      } else {
-        this._scheduleFlush(0);
-      }
-      this._emitStatus();
-    }) };
+    const once: UploadOnce = {
+      remaining: this._buffer.count,
+      gap,
+      promise: Promise.resolve().then(async () => {
+        if (this._once !== once) throw new Error('Hub connection changed during Upload Once.');
+        this._retryManually();
+        await this._openSession();
+        if (!await this._syncSessionMeta()) {
+          throw new Error(this._lastError || 'Hub session metadata could not be uploaded.');
+        }
+        while (this._once === once && this._canSend() && this._session && !this._terminal()) {
+          if (!this._sending && !this._buffer.inFlight && !once.remaining && !once.gap.size) return;
+          if (!await this._send()) break;
+          await new Promise<void>(resolve => setTimeout(resolve, 0));
+        }
+        throw new Error(this._lastError || 'Upload Once stopped before the frozen queue was acknowledged.');
+      }).finally(() => {
+        if (this._once !== once) return;
+        this._once = null;
+        this._buffer.mergeGap(once.gap);
+        if (this._syncPaused) {
+          if (this._state === 'retrying' || this._state === 'hub_not_ready') this._state = 'paused';
+        } else {
+          this._scheduleFlush(0);
+        }
+        this._emitStatus();
+      }),
+    };
     this._once = once;
     return once.promise;
-  }
-
-  private _take(): void {
-    const event = this._pending[this._head]!;
-    this._pendingBytes -= event.bytes;
-    if (event.gapDropped) { this._queuedGapCount--; this._queuedGapDropped -= event.gapDropped; }
-    this._pending[this._head++] = undefined;
-    if (this._head >= 256 && this._head * 2 >= this._pending.length) {
-      this._pending = this._pending.slice(this._head);
-      this._head = 0;
-    }
-  }
-
-  private _queueGap(): void {
-    if (!this._gap.size) return;
-    const dropped = [...this._gap.values()].reduce((sum, count) => sum + count, 0);
-    const event = this._encode('gap', { dropped, byType: Object.fromEntries(this._gap), stage: 'hub-buffer' }, Date.now(), 'warn');
-    event.gapDropped = dropped;
-    this._pending.push(event);
-    this._pendingBytes += event.bytes;
-    this._queuedGapCount++;
-    this._queuedGapDropped += dropped;
-    this._gap.clear();
-  }
-
-  private _batch(): Batch | null {
-    const first = this._ackThrough + 1;
-    const prefix = '{"firstSequence":' + first + ',"events":[';
-    const pieces: string[] = [];
-    let bytes = prefix.length + 2;
-    const once = this._once;
-    const gap = once?.gap ?? this._gap;
-    const copy = this._pending[this._head]?.copy;
-    const canSendLogs = !!once || !this._syncPaused;
-    const count = copy ? 1 : canSendLogs ? Math.min(once?.remaining ?? this._count, this._count, MAX_BATCH_EVENTS) : 0;
-
-    const add = (event: PendingEvent) => {
-      const sequence = String(first + pieces.length);
-      const eventBytes = event.bytes - 16 + sequence.length;
-      if (bytes + eventBytes + (pieces.length ? 1 : 0) > MAX_BATCH_BYTES) return false;
-      bytes += eventBytes + (pieces.length ? 1 : 0);
-      pieces.push('{"sequence":' + sequence + ',' + event.json);
-      return true;
-    };
-
-    for (let i = 0; i < count; i++) {
-      if (this._pending[this._head]?.nextMetaJson !== undefined) break;
-      if (!add(this._pending[this._head]!)) break;
-      this._take();
-      if (once) once.remaining--;
-    }
-    if (!copy && canSendLogs && !this._boundaryCount && gap.size && pieces.length < MAX_BATCH_EVENTS) {
-      const dropped = [...gap.values()].reduce((sum, count) => sum + count, 0);
-      if (add(this._encode('gap', { dropped, byType: Object.fromEntries(gap), stage: 'hub-buffer' }, Date.now(), 'warn'))) gap.clear();
-    }
-    return pieces.length ? { first, count: pieces.length, body: prefix + pieces.join(',') + ']}', bytes, copy } : null;
   }
 
   private _scheduleFlush(delay = FLUSH_INTERVAL_MS): void {
     if (!this._canSend() || !this._session || this._terminal() || this._state === 'storage_full'
       || this._retryTimer || this._once) return;
-    if (this._syncPaused && !(this._inFlight ? this._inFlight.copy : this._pending[this._head]?.copy)) return;
-    if (!this._count && !this._gap.size && !this._inFlight) return;
+    if (this._syncPaused && !(this._buffer.inFlight ? this._buffer.inFlight.copy : this._buffer.headCopy)) return;
+    if (!this._buffer.count && !this._buffer.hasGap && !this._buffer.inFlight) return;
     if (this._flushTimer !== undefined) {
       if (delay) return;
       clearTimeout(this._flushTimer);
@@ -651,7 +599,7 @@ export class HubClient {
     const sending = Promise.resolve().then(() => this._sendBatch(generation)).finally(() => {
       if (!this._current(generation)) return;
       this._sending = null;
-      if (this._count || this._gap.size || this._inFlight) this._scheduleFlush(0);
+      if (this._buffer.count || this._buffer.hasGap || this._buffer.inFlight) this._scheduleFlush(0);
       this._emitStatus();
     });
     this._sending = sending;
@@ -661,20 +609,23 @@ export class HubClient {
   private async _sendBatch(generation: number): Promise<boolean> {
     const url = this._sessionUrl();
     if (!url || !this._canSend() || !this._session || this._terminal()) return false;
-    const boundary = this._pending[this._head];
-    if (boundary?.nextMetaJson !== undefined && (!this._syncPaused || this._once)) {
-      if (!await this._syncSessionMeta() || !this._current(generation)) return false;
-      this._take();
-      this._boundaryCount--;
-      if (this._once) this._once.remaining--;
-      this._sessionMetaJson = boundary.nextMetaJson;
-      this._newSession(true);
-      await this._openSession();
-      return !!this._session && await this._syncSessionMeta();
+    if (!this._buffer.inFlight) {
+      if (this._buffer.headBoundary !== undefined && (!this._syncPaused || this._once)) {
+        if (!await this._syncSessionMeta() || !this._current(generation)) return false;
+        // A later account switch can update the boundary while PATCH is pending.
+        const nextMetaJson = this._buffer.headBoundary;
+        if (nextMetaJson === undefined) return true; // A priority copy is now at the head.
+        this._buffer.takeHead();
+        if (this._once) this._once.remaining--;
+        this._sessionMetaJson = nextMetaJson;
+        this._newSession(true);
+        await this._openSession();
+        return !!this._session && await this._syncSessionMeta();
+      }
     }
-    const batch = this._inFlight ?? this._batch();
-    if (!batch || this._syncPaused && !this._once && !batch.copy) return false;
-    this._inFlight = batch;
+    const batch = this._buffer.inFlight ?? this._buffer.nextBatch(!!this._once || !this._syncPaused, this._once);
+    if (!batch || (this._syncPaused && !this._once && !batch.copy)) return false;
+    this._buffer.inFlight = batch;
     const response = await this._post(url + '/events', batch.body);
     if (!this._current(generation)) return false;
     const last = batch.first + batch.count - 1;
@@ -683,12 +634,10 @@ export class HubClient {
     if (response?.ok && response.data?.ok === true && ack === last &&
         Array.isArray(rejected) && rejected.every(item => item && Number.isSafeInteger(item.sequence)
           && item.sequence >= batch.first && item.sequence <= last && typeof item.reason === 'string')) {
-      this._ackThrough = last;
-      this._inFlight = null;
+      this._buffer.acknowledge(last, batch, rejected.length ? 'Hub rejected the copy: ' + rejected[0].reason : undefined);
       this._retryAttempt = 0;
       this._lastError = undefined;
       this._state = this._syncPaused ? 'paused' : 'connected';
-      batch.copy?.finish(rejected.length ? 'Hub rejected the copy: ' + rejected[0].reason : undefined);
       return true;
     }
     const message = 'Hub batch ' + (response?.status && !response.ok ? 'failed (HTTP ' + response.status + ').' : 'was not acknowledged.');
@@ -716,13 +665,14 @@ export class HubClient {
     const device = this._device ?? {
       ...await this._getDeviceInfo(),
       logChannels: this.options.featureProvider.features.filter(feature => feature.name.startsWith('channel.'))
-        .map(feature => ({ id: feature.name, title: feature.label })),
+        .map(feature => (feature as { channelDescriptor?: LogChannelDescriptor }).channelDescriptor
+          ?? { id: feature.name, title: feature.label }),
     };
     if (!this._current(generation) || !this._canSend()) return;
     this._device = device;
     const response = await this._post(url.slice(0, url.lastIndexOf('/')), JSON.stringify({
-      protocolVersion: PROTOCOL_VERSION, canonicalVersion: CANONICAL_VERSION,
-      sessionId: this._sessionId, startedAt: Date.now(), clientAckThrough: this._ackThrough, device,
+      protocolVersion: PROTOCOL_VERSION,
+      sessionId: this._sessionId, startedAt: Date.now(), clientAckThrough: this._buffer.ackThrough, device,
     }));
     if (!this._current(generation)) return;
     const data = response?.data;
@@ -730,13 +680,14 @@ export class HubClient {
       this._handleFailure(response?.status, 'Hub session could not be opened.');
       return;
     }
-    const upper = this._inFlight ? this._inFlight.first + this._inFlight.count - 1 : this._ackThrough;
+    const upper = this._buffer.inFlight
+      ? this._buffer.inFlight.first + this._buffer.inFlight.count - 1
+      : this._buffer.ackThrough;
     if (typeof data.ackThrough !== 'number' || !Number.isSafeInteger(data.ackThrough)
-      || data.ackThrough < this._ackThrough || data.ackThrough > upper) {
+      || data.ackThrough < this._buffer.ackThrough || data.ackThrough > upper) {
       this._handleFailure(409, 'Hub session acknowledgement does not match the phone. Start a new session.');
       return;
     }
-    // The open response cannot confirm whether an in-flight copy was rejected.
     this._session = { sessionId: data.sessionId, deviceId: data.deviceId };
     this._syncedMetaJson = undefined;
     this._retryAttempt = 0;
@@ -760,7 +711,7 @@ export class HubClient {
     const url = this._sessionUrl();
     if (!url || !this._session || !this._canSend() || this._terminal()) return;
     const response = await this._post(url + '/heartbeat', JSON.stringify({
-      syncState: this._syncPaused ? 'paused' : 'live', clientAckThrough: this._ackThrough,
+      syncState: this._syncPaused ? 'paused' : 'live', clientAckThrough: this._buffer.ackThrough,
     }));
     if (this._current(generation) && (response?.status === 404 || response?.status === 410)) {
       this._handleFailure(response.status, 'Hub session no longer exists. Start a new session.');
@@ -785,13 +736,22 @@ export class HubClient {
         if (!this._current(generation)) return false;
         if (response?.ok) {
           this._syncedMetaJson = body;
+          this._retryAttempt = 0;
           this._metaError = undefined;
           this._lastError = undefined;
+          if (this._state === 'retrying' || this._state === 'hub_not_ready') {
+            this._state = this._syncPaused ? 'paused' : 'connected';
+          }
           this._emitStatus();
         } else if (response && response.status >= 400 && response.status < 500
           && response.status !== 408 && response.status !== 429) {
           this._rejectedMetaJson = body;
+          this._retryAttempt = 0;
+          this._lastError = undefined;
           this._metaError = t('connect.metaRejected', { status: response.status });
+          if (this._state === 'retrying' || this._state === 'hub_not_ready') {
+            this._state = this._syncPaused ? 'paused' : 'connected';
+          }
           this._emitStatus();
           if (body === this._sessionMetaJson) return true;
         } else {
@@ -820,7 +780,14 @@ export class HubClient {
         this._retryTimer = setTimeout(() => {
           this._retryTimer = undefined;
           if (!this._session) void this._openSession();
-          else this._scheduleFlush(0);
+          else {
+            if (!this._syncPaused && this._sessionMetaJson !== undefined
+              && this._syncedMetaJson !== this._sessionMetaJson
+              && this._rejectedMetaJson !== this._sessionMetaJson) {
+              void this._syncSessionMeta();
+            }
+            this._scheduleFlush(0);
+          }
         }, Math.min(RETRY_BASE_MS * 2 ** this._retryAttempt++, MAX_RETRY_DELAY_MS));
       }
     }
@@ -913,7 +880,7 @@ export class HubClient {
   private _invalidateRequests(preserveUpload = false): void {
     this._generation++;
     if (this._once && !preserveUpload) {
-      for (const [key, count] of this._once.gap) this._gap.set(key, (this._gap.get(key) ?? 0) + count);
+      this._buffer.mergeGap(this._once.gap);
       this._once = null;
     }
     clearTimeout(this._statusTimer);
@@ -929,25 +896,15 @@ export class HubClient {
   }
 
   private _clearPending(): void {
-    this._pending[this._head]?.copy?.finish('Copy was cancelled before sending.');
-    this._inFlight?.copy?.finish('Copy delivery is unknown because the connection changed.');
-    this._pending = [];
-    this._head = this._pendingBytes = 0;
-    this._boundaryCount = 0;
-    this._queuedGapCount = this._queuedGapDropped = 0;
+    this._buffer.clearPending(this._once?.gap);
     this._sessionMetaJson = this._latestMetaJson;
-    this._once?.gap.clear();
-    this._gap = new Map();
   }
 
   _resetForTesting(): void {
-    this.disconnect();
-    this._config = null;
-    this._runtimeEndpoint = this._discoveredEndpoint = null;
+    this.dispose();
     this._debugBuild = undefined;
     this._accepting = true;
     this._hasConnected = false;
-    this._resetSessionMeta();
   }
 
   private _resetSessionMeta(): void {

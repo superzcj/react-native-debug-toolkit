@@ -6,15 +6,15 @@ function createFeature(name: string, snapshot: unknown): DebugFeature<unknown> {
     name,
     label: name,
     status: { phase: 'ready', issues: [] },
-    setup: jest.fn(),
+    start: jest.fn(),
     getSnapshot: () => snapshot,
-    cleanup: jest.fn(),
+    dispose: jest.fn(),
   };
 }
 
 describe('createDebugDeviceReport', () => {
   let features: DebugFeature<unknown>[] = [];
-  const featureProvider = { get features() { return features; }, subscribe: () => () => {} };
+  const featureProvider = { get features() { return features; } };
   afterEach(() => {
     features = [];
   });

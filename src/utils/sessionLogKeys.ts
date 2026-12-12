@@ -7,9 +7,9 @@ export const SESSION_LOG_FEATURE_KEYS = [
   'track_logs',
 ] as const;
 
-export type LogFeatureKey = typeof SESSION_LOG_FEATURE_KEYS[number] | ChannelFeatureKey;
+export type SessionLogStorageKey = typeof SESSION_LOG_FEATURE_KEYS[number] | ChannelFeatureKey;
 
-export type LogCounts = Record<LogFeatureKey, number>;
+export type LogCounts = Record<SessionLogStorageKey, number>;
 
 export function createEmptyLogCounts(): LogCounts {
   return SESSION_LOG_FEATURE_KEYS.reduce<LogCounts>((acc, key) => {
@@ -18,6 +18,6 @@ export function createEmptyLogCounts(): LogCounts {
   }, {} as LogCounts);
 }
 
-export function countSessionLogs(counts: Partial<Record<LogFeatureKey, number>>): number {
+export function countSessionLogs(counts: Partial<Record<SessionLogStorageKey, number>>): number {
   return Object.values(counts).reduce<number>((sum, count) => sum + (count ?? 0), 0);
 }

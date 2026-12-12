@@ -111,7 +111,7 @@ describe('Local Hub HTTP flow', () => {
     const port = started.address.port;
     const device = { platform: 'ios', osVersion: '18', nativeApplicationId: 'com.example.audit' };
     const opened = await request(port, 'POST', `/api/v1/apps/${appId}/sessions`, {
-      protocolVersion: 2, canonicalVersion: 1, sessionId, startedAt: Date.now(), clientAckThrough: 0, device,
+      protocolVersion: 3, sessionId, startedAt: Date.now(), clientAckThrough: 0, device,
     });
     expect(opened.status).toBe(201);
     expect(opened.body).not.toHaveProperty('generation');
@@ -151,7 +151,7 @@ describe('Local Hub HTTP flow', () => {
     try {
       const timestamp = Date.now();
       expect((await request(port, 'POST', pathPrefix, {
-        protocolVersion: 2, canonicalVersion: 1, sessionId, startedAt: timestamp, device: { platform: 'ios', logChannels: [{ id: 'channel.ble', title: 'BLE' }] },
+        protocolVersion: 3, sessionId, startedAt: timestamp, device: { platform: 'ios', logChannels: [{ id: 'channel.ble', title: 'BLE' }] },
       })).status).toBe(201);
       const events = Array.from({ length: 1050 }, (_, index) => ({
         sequence: index + 1, timestamp, type: index % 50 === 0 ? 'console' : 'channel.ble',
@@ -193,7 +193,7 @@ describe('Local Hub HTTP flow', () => {
     const started = await server.start();
     const device = { platform: 'ios', osVersion: '18', nativeApplicationId: appId };
     await request(started.address.port, 'POST', `/api/v1/apps/${appId}/sessions`, {
-      protocolVersion: 2, canonicalVersion: 1, sessionId: goodSessionId, startedAt: Date.now(), clientAckThrough: 0, device,
+      protocolVersion: 3, sessionId: goodSessionId, startedAt: Date.now(), clientAckThrough: 0, device,
     });
     await server.stop();
 
@@ -246,7 +246,7 @@ describe('diagnostic Hub HTTP context and pagination', () => {
     const port = started.address.port;
     const device = { platform: 'ios', osVersion: '18', nativeApplicationId: appId };
     await request(port, 'POST', `/api/v1/apps/${appId}/sessions`, {
-      protocolVersion: 2, canonicalVersion: 1, sessionId, startedAt: Date.now(), clientAckThrough: 0, device,
+      protocolVersion: 3, sessionId, startedAt: Date.now(), clientAckThrough: 0, device,
     });
     await request(port, 'POST', `/api/v1/apps/${appId}/sessions/${sessionId}/events`, {
       firstSequence: 1,
@@ -333,7 +333,7 @@ describe('diagnostic Hub HTTP context and pagination', () => {
       for (let i = 1; i <= 55; i += 1) {
         const id = `123e4567-e89b-42d3-a456-42661417${String(4000 + i).padStart(4, '0')}`;
         const opened = await request(port, 'POST', `/api/v1/apps/${appId}/sessions`, {
-          protocolVersion: 2, canonicalVersion: 1, sessionId: id, startedAt: Date.now(), clientAckThrough: 0, device,
+          protocolVersion: 3, sessionId: id, startedAt: Date.now(), clientAckThrough: 0, device,
         });
         expect(opened.status).toBe(201);
       }
@@ -375,7 +375,7 @@ describe('diagnostic Hub HTTP context and pagination', () => {
 describe('Hub transport and storage backpressure', () => {
   const sessionsPath = `/api/v1/apps/${appId}/sessions`;
   const eventsPath = `${sessionsPath}/${sessionId}/events`;
-  const openBody = { protocolVersion: 2, canonicalVersion: 1, sessionId, device: { platform: 'ios' } };
+  const openBody = { protocolVersion: 3, sessionId, device: { platform: 'ios' } };
   const wireEvent = (sequence, data = {}) => ({ sequence, timestamp: Date.now(), type: 'console', severity: 'info', data });
   let dataDir, hubServer, port;
 
@@ -520,7 +520,7 @@ describe('Hub transport and storage backpressure', () => {
     const device = { platform: 'ios', osVersion: '18', nativeApplicationId: appId };
     try {
       const opened = await request(port, 'POST', `/api/v1/apps/${appId}/sessions`, {
-        protocolVersion: 2, canonicalVersion: 1, sessionId, startedAt: Date.now(), clientAckThrough: 0, device,
+        protocolVersion: 3, sessionId, startedAt: Date.now(), clientAckThrough: 0, device,
       });
       expect(opened.status).toBe(201);
 

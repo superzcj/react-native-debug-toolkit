@@ -4,10 +4,17 @@ import {
   resetInterceptors,
   startFetch,
   startXMLHttpRequest,
-} from '../../features/network/networkInterceptor';
+} from '../../utils/httpInterceptor';
 import { _resetNetworkForTesting, createNetworkFeature } from '../../features/network';
-
+import type { FeatureContext } from '../../types/feature';
 import { setUrlRewriter } from '../../utils/urlRewriter';
+
+const testCtx = (): FeatureContext => ({
+  owner: Symbol('network-test'),
+  signal: new AbortController().signal,
+  isCurrent: () => true,
+  setStatus() {},
+});
 
 type FakeXhrHandler = (xhr: FakeXMLHttpRequest) => void;
 
@@ -108,7 +115,7 @@ async function flushNetworkLog() {
   await new Promise<void>((resolve) => setImmediate(resolve));
 }
 
-describe('networkInterceptor XMLHttpRequest setup', () => {
+describe('httpInterceptor XMLHttpRequest capture', () => {
   let originalXMLHttpRequest: typeof globalThis.XMLHttpRequest | undefined;
   let originalFetch: typeof globalThis.fetch | undefined;
 
@@ -171,11 +178,11 @@ describe('networkInterceptor XMLHttpRequest setup', () => {
     });
   });
 
-  it('network cleanup leaves the environment rewriter active', () => {
+  it('network dispose leaves the environment rewriter active', () => {
     setUrlRewriter((url) => url.replace('prod', 'dev'));
     const feature = createNetworkFeature(undefined, testRuntime());
-    feature.setup();
-    feature.cleanup();
+    feature.start(testCtx());
+    feature.dispose();
     const xhr = new FakeXMLHttpRequest();
     xhr.open('GET', 'https://prod.test/items');
     xhr.send();
@@ -188,7 +195,7 @@ describe('networkInterceptor XMLHttpRequest setup', () => {
     const feature = createNetworkFeature({
       excludeUrls: ['/private', pattern],
     }, testRuntime());
-    feature.setup();
+    feature.start(testCtx());
     FakeXMLHttpRequest.handler = (xhr) => xhr.respond({ status: 200, body: 'ok' });
     ['/health', '/health', '/private', '/public'].forEach((path) => {
       const xhr = new XMLHttpRequest();
@@ -199,22 +206,22 @@ describe('networkInterceptor XMLHttpRequest setup', () => {
       'https://api.test/public',
     ]);
     expect(pattern.lastIndex).toBe(2);
-    feature.cleanup();
+    feature.dispose();
   });
 
   it('delivers each request once to each mounted network feature', () => {
     const first = createNetworkFeature(undefined, testRuntime());
     const second = createNetworkFeature(undefined, testRuntime());
-    first.setup();
-    second.setup();
+    first.start(testCtx());
+    second.start(testCtx());
     FakeXMLHttpRequest.handler = (xhr) => xhr.respond({ status: 200, body: 'ok' });
     const xhr = new XMLHttpRequest();
     xhr.open('GET', 'https://api.test/items');
     xhr.send();
     expect(first.getSnapshot()).toHaveLength(1);
     expect(second.getSnapshot()).toHaveLength(1);
-    first.cleanup();
-    second.cleanup();
+    first.dispose();
+    second.dispose();
   });
 
   it('uses XMLHttpRequest as the default network capture path', async () => {
@@ -222,7 +229,7 @@ describe('networkInterceptor XMLHttpRequest setup', () => {
     const fetchMock = jest.fn();
     globalThis.fetch = fetchMock;
 
-    feature.setup();
+    feature.start(testCtx());
 
     FakeXMLHttpRequest.handler = (xhr) => {
       xhr.respond({
@@ -241,11 +248,11 @@ describe('networkInterceptor XMLHttpRequest setup', () => {
     expect(feature.getSnapshot()).toHaveLength(1);
     expect(fetchMock).not.toHaveBeenCalled();
 
-    feature.cleanup();
+    feature.dispose();
   });
 });
 
-describe('networkInterceptor global fetch', () => {
+describe('httpInterceptor global fetch capture', () => {
   let originalFetch: typeof globalThis.fetch | undefined;
 
   beforeEach(() => {
@@ -254,6 +261,7 @@ describe('networkInterceptor global fetch', () => {
 
   afterEach(() => {
     resetInterceptors();
+    setUrlRewriter(null);
     if (originalFetch) {
       globalThis.fetch = originalFetch;
     }
@@ -340,7 +348,7 @@ describe('networkInterceptor global fetch', () => {
       return new Response('ok', { status: 200, headers: { 'content-type': 'text/plain' } });
     }) as typeof fetch;
     FakeXMLHttpRequest.handler = (xhr) => xhr.respond({ status: 200, body: 'ok' });
-    feature.setup();
+    feature.start(testCtx());
 
     const response = await fetch('https://api.example.com/via-xhr');
     expect(await response.text()).toBe('ok');
@@ -348,7 +356,7 @@ describe('networkInterceptor global fetch', () => {
 
     expect(feature.getSnapshot()).toHaveLength(1);
     expect(feature.getSnapshot()[0]?.request.url).toBe('https://api.example.com/via-xhr');
-    feature.cleanup();
+    feature.dispose();
     globalThis.XMLHttpRequest = previousXMLHttpRequest;
   });
 
@@ -535,7 +543,7 @@ describe('networkInterceptor global fetch', () => {
     globalThis.XMLHttpRequest = previousXMLHttpRequest;
   });
 
-  it('uses the rewritten XHR URL for an XHR-backed fetch', async () => {
+  it('uses the rewritten URL for an XHR-backed fetch without double-rewriting', async () => {
     const previousXMLHttpRequest = globalThis.XMLHttpRequest;
     globalThis.XMLHttpRequest = FakeXMLHttpRequest as unknown as typeof XMLHttpRequest;
     setUrlRewriter((url) => url.replace('prod.example.com', 'dev.example.com'));
@@ -593,19 +601,25 @@ describe('networkInterceptor global fetch', () => {
   });
 });
 
-describe('NetworkFeature setup and cleanup', () => {
+describe('NetworkFeature start and dispose', () => {
   afterEach(() => {
     _resetNetworkForTesting();
   });
 
   it('captures requests via XHR without axiosInstance', () => {
     const feature = createNetworkFeature(undefined, testRuntime());
-    feature.setup();
+    feature.start(testCtx());
 
     expect(feature.getSnapshot()).toHaveLength(0);
 
-    feature.cleanup();
+    feature.dispose();
   });
 });
 
-function testRuntime() { return createLogRuntime({ history: { enabled: false, maxSessions: 5 }, logDisk: new MemoryStorageAdapter(), preferenceDisk: new MemoryStorageAdapter() }); }
+function testRuntime() {
+  return createLogRuntime({
+    history: { enabled: false, maxSessions: 5 },
+    logDisk: new MemoryStorageAdapter(),
+    preferenceDisk: new MemoryStorageAdapter(),
+  });
+}

@@ -5,15 +5,16 @@ import {
   isNativeDevConnectAvailable,
   nativeIsDebugBuild,
   resolveAppId,
-} from '../../features/devConnect/nativeDevConnect';
+} from '../../utils/nativeBridge';
 
-describe('nativeDevConnect', () => {
+describe('nativeBridge', () => {
   it('prefers explicit app identity and never invents a fallback', () => {
     expect(resolveAppId('product', 'com.native.app')).toBe('product');
     expect(resolveAppId(undefined, 'com.native.app')).toBe('com.native.app');
     expect(resolveAppId(undefined, undefined)).toBeNull();
     expect(resolveAppId(' ', 'com.native.app')).toBeNull();
   });
+
   beforeEach(() => {
     delete NativeModules.DebugToolkitDevConnect;
   });
@@ -57,5 +58,4 @@ describe('nativeDevConnect', () => {
 
     await expect(getDeviceLocalIp()).resolves.toBeNull();
   });
-
 });

@@ -20,6 +20,13 @@
       "require": "./lib/commonjs/adapters/zustand.js",
       "default": "./lib/commonjs/adapters/zustand.js"
     },
+    "./presets/vehicle": {
+      "types": "./lib/typescript/src/presets/vehicle.d.ts",
+      "react-native": "./src/presets/vehicle.ts",
+      "import": "./lib/module/presets/vehicle.js",
+      "require": "./lib/commonjs/presets/vehicle.js",
+      "default": "./lib/commonjs/presets/vehicle.js"
+    },
     "./metro": {
       "types": "./metro.d.ts",
       "default": "./node/metro/index.js"

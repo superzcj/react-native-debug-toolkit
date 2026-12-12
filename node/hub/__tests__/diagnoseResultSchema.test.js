@@ -1,7 +1,7 @@
 'use strict';
 
+const { validateDiagnoseResult } = require('./helpers/diagnoseResultValidator');
 const {
-  validateDiagnoseResult,
   getDiagnoseExitCode,
   finalizeDiagnoseResult,
   formatDiagnoseContractHelp,

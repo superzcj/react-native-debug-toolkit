@@ -25,7 +25,7 @@ test('the unmounted facade never creates channels or storage', async () => {
   debug.clear(); debug.open(); debug.close();
   expect(debug.getReport()).toEqual({ status: 'not_started', features: {}, logs: {} });
   expect((await debug.accounts.switchTo('a')).status).toBe('disabled');
-  await debug.environment.switchTo('staging');
+  expect(await debug.environment.switchTo('staging')).toEqual({ status: 'disabled' });
   expect((await debug.copyToComputer('secret')).status).toBe('disabled');
   expect(NativeModules.DebugToolkitDevConnect.isDebugBuild).not.toHaveBeenCalled();
 });
@@ -44,13 +44,14 @@ test('the public environment action drives selection, business callback, badge, 
   });
   await debug.ready();
 
-  await debug.environment.switchTo('staging');
+  expect(await debug.environment.switchTo('missing')).toEqual({ status: 'not_found' });
+  expect(await debug.environment.switchTo('staging')).toEqual({ status: 'success' });
   const feature = host.features.find(item => item.name === 'environment')!;
   expect(feature.getSnapshot()).toMatchObject({ currentEnvironmentId: 'staging', busy: false, error: null });
   expect(feature.badge?.()).toEqual({ label: 'STA', color: '#FF9500' });
   expect(businessEnvironments).toEqual(['dev', 'staging']);
 
-  await debug.environment.switchTo('dev');
+  expect(await debug.environment.switchTo('dev')).toEqual({ status: 'success' });
   expect(feature.getSnapshot()).toMatchObject({ currentEnvironmentId: 'dev', busy: false, error: null });
   expect(businessEnvironments).toEqual(['dev', 'staging', 'dev']);
 });
@@ -152,4 +153,35 @@ test('explicit per-feature false removes only that page and its actions', async 
   expect(Object.keys(debug.getReport().features)).toHaveLength(10);
   expect(debug.getReport().logs.track).toBeUndefined();
   expect((await debug.accounts.switchTo('a')).status).toBe('disabled');
+});
+
+test('setSessionMeta caches pre-ready metadata and forwards updates to HubClient', async () => {
+  const patchBodies: unknown[] = [];
+  let patchSent!: () => void;
+  const nextPatch = () => new Promise<void>(resolve => { patchSent = resolve; });
+  const first = nextPatch();
+  const fetch = jest.spyOn(global, 'fetch').mockImplementation(async (url, init) => {
+    if (String(url).endsWith('/ready')) {
+      return new Response(JSON.stringify({ ok: true, name: 'react-native-debug-toolkit-hub', protocolVersion: 3 }));
+    }
+    if (init?.method === 'PATCH') {
+      patchBodies.push(JSON.parse(String(init.body)));
+      patchSent();
+      return new Response(JSON.stringify({ ok: true }));
+    }
+    return new Response(JSON.stringify({ ok: true, sessionId: JSON.parse(String(init?.body)).sessionId, deviceId: 'device', ackThrough: 0 }), { status: 201 });
+  });
+  const host = mount({ enabled: true, connect: { appId: 'meta-app', endpoint: 'http://hub.example.test:3800', autoLive: true } });
+  try {
+    debug.setSessionMeta({ account: { id: 'pre-ready-user', label: 'Alice' } });
+    await debug.ready();
+    await first;
+    const second = nextPatch();
+    debug.setSessionMeta(null);
+    await second;
+    expect(patchBodies).toEqual([{ meta: { account: { id: 'pre-ready-user', label: 'Alice' } } }, { meta: null }]);
+  } finally {
+    host.dispose();
+    fetch.mockRestore();
+  }
 });

@@ -2,7 +2,8 @@
 
 const { HubReadError } = require('../src/cli/httpClient');
 const { diagnoseCommand, windowToHttpQuery } = require('../src/cli/commands/diagnose');
-const { validateDiagnoseResult, getDiagnoseExitCode } = require('../src/cli/diagnoseResultSchema');
+const { getDiagnoseExitCode } = require('../src/cli/diagnoseResultSchema');
+const { validateDiagnoseResult } = require('./helpers/diagnoseResultValidator');
 const {
   decodeResumeToken,
   encodeResumeToken,
@@ -47,7 +48,7 @@ function probe(endpoint, kind, extra = {}) {
     payload = {
       ok: true,
       name: 'react-native-debug-toolkit-hub',
-      protocolVersion: 2,
+      protocolVersion: 3,
       apps,
     };
   } else if (kind === 'incompatible') {
@@ -879,8 +880,7 @@ async function startHub() {
 
 async function seedSession(port, { appId = APP_ID, sessionId, timestamp = Date.now(), data = { message: 'hello' } }) {
   const opened = await hubRequest(port, 'POST', `/api/v1/apps/${appId}/sessions`, {
-    protocolVersion: 2,
-    canonicalVersion: 1,
+    protocolVersion: 3,
     sessionId,
     startedAt: timestamp,
     clientAckThrough: 0,

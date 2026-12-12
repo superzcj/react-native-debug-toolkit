@@ -3,12 +3,31 @@ import { createToolkitHost } from '../../core/DebugToolkit';
 import type { AccountsSnapshot } from '../../types/config';
 import { getPreference, bindPreferenceStorage } from '../../utils/debugPreferences';
 import { MemoryStorageAdapter } from '../../utils/StorageAdapter';
+import { configureLocale, getLocale, t } from '../../i18n';
 import * as publicApi from '../../index';
 
 beforeEach(() => { NativeModules.DebugToolkitDevConnect = { isDebugBuild: async () => true }; });
 
 test('the main entry exposes exactly one wrapper and one action facade at runtime', () => {
   expect(Object.keys(publicApi).sort()).toEqual(['debug', 'withDebugToolkit']);
+});
+
+test('panel bindings keep the live feature label and host channel status', async () => {
+  const locale = getLocale();
+  const host = createToolkitHost({ locale: 'en', logChannels: [{ id: 'app', title: 'App log' }] });
+  try {
+    host.start();
+    await host.ready;
+    const accounts = host.features.find(f => f.name === 'accounts')!;
+    const channel = host.features.find(f => f.name === 'channel.app')!;
+    expect(accounts.label).toBe('Accounts');
+    configureLocale('zh-CN');
+    expect(accounts.label).toBe(t('accounts.tab'));
+    expect(channel.label).toBe('App log');
+    expect(channel.status.phase).toBe('empty');
+    host.actions.log('app', { message: 'started' });
+    expect(channel.status.phase).toBe('ready');
+  } finally { host.dispose(); configureLocale(locale); }
 });
 
 test('account source changes use the current raw account and release the subscription with its host', async () => {

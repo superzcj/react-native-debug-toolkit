@@ -7,6 +7,7 @@ import {
 } from '../../utils/deviceReport';
 import type {
   LogChannelConfig,
+  LogChannelDescriptor,
   LogChannelInput,
   LogChannelEntry,
   LogRecordResult,
@@ -14,6 +15,7 @@ import type {
 
 const MAX_ENTRY_BYTES = 16384;
 const MAX_SOURCES = 128;
+const VALID_LEVELS = ['trace', 'debug', 'info', 'warn', 'error', 'fatal', 'unknown'];
 const bytes = (value: unknown) => utf8ByteLength(JSON.stringify(value));
 
 function freezeEntry<T>(value: T): T {
@@ -24,9 +26,50 @@ function freezeEntry<T>(value: T): T {
   return value;
 }
 
+function normalizeCategories(categories?: readonly string[]): readonly string[] | undefined {
+  if (!Array.isArray(categories) || categories.length < 1 || categories.length > 8) return undefined;
+  const out: string[] = [];
+  for (const item of categories) {
+    if (typeof item !== 'string') return undefined;
+    const normalized = item.trim().toUpperCase();
+    if (!normalized || utf8ByteLength(normalized) > 24 || out.includes(normalized)) return undefined;
+    out.push(normalized);
+  }
+  return Object.freeze(out);
+}
+
+function isValidStatus(status: unknown): status is string | number {
+  return (typeof status === 'string' && status.length <= 32)
+    || (typeof status === 'number' && Number.isFinite(status));
+}
+
+function isValidDurationMs(durationMs: unknown): durationMs is number {
+  return typeof durationMs === 'number' && Number.isFinite(durationMs) && durationMs >= 0;
+}
+
+function isValidBaseFields(value: LogChannelInput | null | undefined): value is LogChannelInput {
+  if (!value || typeof value !== 'object') return false;
+  if (typeof value.message !== 'string' || value.message === '[Accessor]') return false;
+  if (value.timestamp !== undefined && !Number.isFinite(value.timestamp)) return false;
+  if (value.detail !== undefined && typeof value.detail !== 'boolean') return false;
+  if (value.summary !== undefined && typeof value.summary !== 'string') return false;
+  if (value.category !== undefined && typeof value.category !== 'string') return false;
+  if (value.level !== undefined && !VALID_LEVELS.includes(value.level)) return false;
+  if (value.status !== undefined && !isValidStatus(value.status)) return false;
+  if (value.durationMs !== undefined && !isValidDurationMs(value.durationMs)) return false;
+  if (
+    value.attachments !== undefined
+    && (!Array.isArray(value.attachments)
+      || value.attachments.some(item => !item || typeof item.label !== 'string' || typeof item.value !== 'string'))
+  ) {
+    return false;
+  }
+  return true;
+}
 
 export interface LogChannelFeature extends DebugFeature<LogChannelEntry[]> {
   readonly limits: { maxLogs: number; maxBytes: number };
+  readonly channelDescriptor: LogChannelDescriptor;
   start(context: FeatureContext): Promise<void>;
   dispose(): void;
   record(input: LogChannelInput): LogRecordResult;
@@ -41,8 +84,14 @@ export function createLogChannelFeature(
   onAppend?: (entry: LogChannelEntry) => void,
 ): LogChannelFeature {
   const key = `channel.${config.id}` as const;
-  const maxLogs = config.maxLogs ?? 1000,
-    maxBytes = config.maxBytes ?? 2 * 1024 * 1024;
+  const maxLogs = Math.max(1, config.maxLogs ?? 1000),
+    maxBytes = Math.max(MAX_ENTRY_BYTES, config.maxBytes ?? 2 * 1024 * 1024);
+  const categories = normalizeCategories(config.categories);
+  const channelDescriptor: LogChannelDescriptor = Object.freeze({
+    id: key,
+    title: config.title,
+    ...(categories ? { categories } : {}),
+  });
   const sources = new Map<string, number>();
   let nextId = 0,
     ready = false,
@@ -140,6 +189,12 @@ export function createLogChannelFeature(
     }
   }
 
+  function scheduleFlush() {
+    clearTimeout(writeTimer);
+    writeTimer = setTimeout(flush, 2000);
+    if (maxWait === undefined) maxWait = setTimeout(flush, 10_000);
+  }
+
   const publish = () => {
     if (!current()) {return;}
     context?.setStatus({
@@ -169,11 +224,9 @@ export function createLogChannelFeature(
     name: key,
     label: config.title,
     limits: { maxLogs, maxBytes },
+    channelDescriptor,
     status: { phase: 'initializing', issues: [] },
-    async setup() {
-      await restore;
-      if (current()) {ready = true;}
-    },
+    filterSnapshot: (items) => items,
     async start(ctx) {
       if (context || disposed || ctx.signal.aborted || !ctx.isCurrent()) {return;}
       context = ctx;
@@ -185,7 +238,6 @@ export function createLogChannelFeature(
       }
     },
     dispose,
-    cleanup: dispose,
     getSnapshot: snapshot,
     subscribe(listener) {
       listeners.add(listener);
@@ -204,45 +256,14 @@ export function createLogChannelFeature(
       if (!current()) {return 'disabled';}
       if (!ready) {return 'not_ready';}
       try {
-        // Snapshot descriptors without calling getters. Limit each record below, not a second text log.
-        const value = sanitizeDebugLogEntry(
+        // Step 1 & 2: Snapshot descriptors without calling getters, validate base fields,
+        // and check + advance source.sequence watermark BEFORE invoking external transform.
+        const sanitized = sanitizeDebugLogEntry(
           input,
           Number.MAX_SAFE_INTEGER,
         ) as LogChannelInput;
-        if (
-          !value ||
-          typeof value.message !== 'string' ||
-          value.message === '[Accessor]' ||
-          (value.timestamp !== undefined &&
-            !Number.isFinite(value.timestamp)) ||
-          (value.detail !== undefined && typeof value.detail !== 'boolean') ||
-          (value.summary !== undefined && typeof value.summary !== 'string') ||
-          (value.category !== undefined &&
-            typeof value.category !== 'string') ||
-          (value.level !== undefined &&
-            ![
-              'trace',
-              'debug',
-              'info',
-              'warn',
-              'error',
-              'fatal',
-              'unknown',
-            ].includes(value.level))
-        )
-          {return 'invalid';}
-        if (
-          value.attachments !== undefined &&
-          (!Array.isArray(value.attachments) ||
-            value.attachments.some(
-              (item) =>
-                !item ||
-                typeof item.label !== 'string' ||
-                typeof item.value !== 'string',
-            ))
-        )
-          {return 'invalid';}
-        const source = value.source;
+        if (!isValidBaseFields(sanitized)) {return 'invalid';}
+        const source = sanitized.source;
         if (
           source &&
           (typeof source.id !== 'string' ||
@@ -250,10 +271,43 @@ export function createLogChannelFeature(
             source.id.length > 160 ||
             !Number.isSafeInteger(source.sequence) ||
             source.sequence < 0)
-        )
-          {return 'invalid';}
-        if (source && source.sequence <= (sources.get(source.id) ?? -1))
-          {return 'duplicate';}
+        ) {
+          return 'invalid';
+        }
+        if (source && source.sequence <= (sources.get(source.id) ?? -1)) {
+          return 'duplicate';
+        }
+        if (source) {
+          setSource(source.id, source.sequence);
+          trim();
+        }
+
+        // Step 3: Isolated transform execution (null drops record after watermark advance; thrown/invalid falls back).
+        let value = sanitized;
+        if (typeof config.transform === 'function') {
+          let transformed: LogChannelInput | null | undefined;
+          let failed = false;
+          try {
+            transformed = config.transform(freezeEntry(sanitized));
+          } catch {
+            failed = true;
+          }
+          if (!failed) {
+            if (transformed === null) {
+              if (source) scheduleFlush();
+              return 'recorded';
+            }
+            const safeTransformed = sanitizeDebugLogEntry(
+              transformed,
+              Number.MAX_SAFE_INTEGER,
+            ) as LogChannelInput;
+            if (isValidBaseFields(safeTransformed)) {
+              value = safeTransformed;
+            }
+          }
+        }
+
+        // Step 4: Entry construction & MAX_ENTRY_BYTES (16KB) budget truncation.
         const receivedAt = Date.now();
         let entry: LogChannelEntry = {
           message: value.message,
@@ -261,11 +315,13 @@ export function createLogChannelFeature(
           ...(value.detail === undefined ? {} : { detail: value.detail }),
           ...(value.category === undefined ? {} : { category: value.category }),
           ...(value.level === undefined ? {} : { level: value.level }),
+          ...(value.status === undefined ? {} : { status: value.status }),
+          ...(value.durationMs === undefined ? {} : { durationMs: value.durationMs }),
           ...(source ? { source } : {}),
           ...(value.data === undefined ? {} : { data: value.data }),
           ...(value.attachments ? { attachments: value.attachments } : {}),
           id: String(nextId + 1),
-          timestamp: value.timestamp ?? receivedAt,
+          timestamp: value.timestamp ?? sanitized.timestamp ?? receivedAt,
           receivedAt,
           channelTitle: config.title,
         };
@@ -275,30 +331,41 @@ export function createLogChannelFeature(
         }));
         let size = originalBytes;
         if (size > entryBudget) {
-          entry = { ...entry, truncated: true, originalBytes,
-            data: { preview: JSON.stringify(value.data ?? null).slice(0, 500) } };
+          entry = {
+            ...entry,
+            truncated: true,
+            originalBytes,
+            ...(value.data === undefined
+              ? {}
+              : { data: { preview: JSON.stringify(value.data).slice(0, 500) } }),
+          };
           delete entry.attachments;
           entry.message = entry.message.slice(0, 1000);
           entry.summary = entry.summary?.slice(0, 500);
           entry.category = entry.category?.slice(0, 80);
+          if (typeof entry.status === 'string') entry.status = entry.status.slice(0, 32);
           size = bytes(entry);
           if (size > entryBudget) {
             delete entry.data;
             delete entry.summary;
             delete entry.category;
+            delete entry.status;
+            delete entry.durationMs;
             entry.message = entry.message.slice(0, 256);
             size = bytes(entry);
           }
-          if (size > entryBudget) return 'invalid';
+          if (size > entryBudget) {
+            if (source) scheduleFlush();
+            return 'invalid';
+          }
         }
+
+        // Step 5: Persist and push to Hub.
         nextId++;
-        if (source) setSource(source.id, source.sequence);
         entries.push({ entry: freezeEntry(entry), size: size + 1 });
         entryBytes += size + 1;
         trim();
-        clearTimeout(writeTimer);
-        writeTimer = setTimeout(flush, 2000);
-        if (maxWait === undefined) maxWait = setTimeout(flush, 10_000);
+        scheduleFlush();
         onAppend?.(entry);
         publish();
         return 'recorded';

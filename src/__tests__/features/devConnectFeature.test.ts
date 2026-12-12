@@ -1,15 +1,32 @@
 // @ts-expect-error __DEV__ is a React Native global
 global.__DEV__ = true;
 
-import { applyHubEndpointPreference, DevConnectTabV4 } from '../../features/devConnect/DevConnectTabV4';
+import { NativeModules } from 'react-native';
+import { applyHubEndpointPreference, DevConnectTab } from '../../features/devConnect/DevConnectTab';
 import { createDevConnectFeature as createFeature } from '../../features/devConnect';
+import type { FeatureContext } from '../../types/feature';
 import { HubClient } from '../../utils/HubClient';
 import { bindPreferenceStorage } from '../../utils/debugPreferences';
 import { createResilientStorage } from '../../utils/StorageAdapter';
-const hubFetch = jest.fn(async () => ({ ok: true, status: 201, json: async () => ({ ok: true, sessionId: 'test-session', deviceId: 'test-device', ackThrough: 0 }) }));
-const hubClient = new HubClient({ fetch: hubFetch, featureProvider: { features: [], subscribe: () => () => {} } });
-const createDevConnectFeature = (config: Parameters<typeof createFeature>[0] = {}) => createFeature(config, { client: hubClient });
-import { NativeModules } from 'react-native';
+
+const hubFetch = jest.fn(async () => ({
+  ok: true,
+  status: 201,
+  json: async () => ({ ok: true, sessionId: 'test-session', deviceId: 'test-device', ackThrough: 0 }),
+}));
+const hubClient = new HubClient({ fetch: hubFetch, featureProvider: { features: [] } });
+const createDevConnectFeature = (config: Parameters<typeof createFeature>[0] = {}) =>
+  createFeature(config, { client: hubClient });
+
+const testCtx = (setStatus = jest.fn()): FeatureContext => {
+  const controller = new AbortController();
+  return {
+    owner: Symbol('connect-test'),
+    signal: controller.signal,
+    isCurrent: () => !controller.signal.aborted,
+    setStatus,
+  };
+};
 
 jest.mock('../../features/devConnect/resolveAndApplyHubEndpoint', () => ({
   resolveAndApplyHubEndpoint: jest.fn(async () => 'http://10.20.4.10:3800'),
@@ -24,8 +41,8 @@ jest.mock('../../utils/debugPreferences', () => ({
   getPreference: jest.fn(),
 }));
 
-jest.mock('../../features/devConnect/nativeDevConnect', () => ({
-  ...jest.requireActual('../../features/devConnect/nativeDevConnect'),
+jest.mock('../../utils/nativeBridge', () => ({
+  ...jest.requireActual('../../utils/nativeBridge'),
   getDeviceLocalIp: jest.fn(),
 }));
 
@@ -35,14 +52,14 @@ async function flushPromises(): Promise<void> {
   }
 }
 
-describe('createDevConnectFeature v4', () => {
+describe('createDevConnectFeature', () => {
   beforeEach(() => {
     delete NativeModules.DebugToolkitDevConnect;
     hubClient._resetForTesting();
     jest.clearAllMocks();
     const { getPreference } = jest.requireMock('../../utils/debugPreferences');
     getPreference.mockResolvedValue(null);
-    const { getDeviceLocalIp } = jest.requireMock('../../features/devConnect/nativeDevConnect');
+    const { getDeviceLocalIp } = jest.requireMock('../../utils/nativeBridge');
     getDeviceLocalIp.mockResolvedValue(null);
     const { getHubActivation } = jest.requireMock('../../utils/hubActivation');
     getHubActivation.mockReturnValue({ enabled: true, port: 3800 });
@@ -60,15 +77,17 @@ describe('createDevConnectFeature v4', () => {
 
   it('resolves native app identity without config and reports missing identity as unavailable', async () => {
     const feature = createDevConnectFeature();
-    const controller = new AbortController();
     const setStatus = jest.fn();
-    await feature.start({ owner: Symbol(), signal: controller.signal, isCurrent: () => true, setStatus });
+    await feature.start(testCtx(setStatus));
     expect(feature.getSnapshot().appId).toBeNull();
-    expect(setStatus).toHaveBeenLastCalledWith(expect.objectContaining({ phase: 'unavailable', issues: [{ path: 'connect.appId', message: expect.stringContaining('connect.appId') }] }));
+    expect(setStatus).toHaveBeenLastCalledWith(expect.objectContaining({
+      phase: 'unavailable',
+      issues: [{ path: 'connect.appId', message: expect.stringContaining('connect.appId') }],
+    }));
     feature.dispose();
     NativeModules.DebugToolkitDevConnect = { getAppInfo: async () => ({ nativeApplicationId: 'com.native.app' }) };
     const native = createDevConnectFeature();
-    await native.start({ owner: Symbol(), signal: controller.signal, isCurrent: () => true, setStatus });
+    await native.start(testCtx(setStatus));
     expect(native.getSnapshot().appId).toBe('com.native.app');
     native.dispose();
   });
@@ -80,8 +99,7 @@ describe('createDevConnectFeature v4', () => {
     resolveAndApplyHubEndpoint.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
     const connect = jest.spyOn(hubClient, 'connect');
     const feature = createDevConnectFeature({ appId: 'app' });
-    const controller = new AbortController();
-    await feature.start({ owner: Symbol(), signal: controller.signal, isCurrent: () => true, setStatus: jest.fn() });
+    await feature.start(testCtx());
     const options = resolveAndApplyHubEndpoint.mock.calls.at(-1)[1];
     feature.dispose();
     expect(options.signal.aborted).toBe(true);
@@ -96,7 +114,7 @@ describe('createDevConnectFeature v4', () => {
     const { resolveAndApplyHubEndpoint } = jest.requireMock('../../features/devConnect/resolveAndApplyHubEndpoint');
     resolveAndApplyHubEndpoint.mockResolvedValue(null);
     const feature = createDevConnectFeature({ appId: 'app' });
-    feature.setup();
+    void feature.start(testCtx());
     await flushPromises();
     expect(jest.getTimerCount()).toBe(1);
     await jest.advanceTimersByTimeAsync(1000);
@@ -111,7 +129,7 @@ describe('createDevConnectFeature v4', () => {
     const connect = jest.spyOn(hubClient, 'connect');
     const { resolveAndApplyHubEndpoint } = jest.requireMock('../../features/devConnect/resolveAndApplyHubEndpoint');
     const feature = createDevConnectFeature({ appId: 'app', endpoint: 'http://configured:3800' });
-    feature.setup();
+    void feature.start(testCtx());
     await flushPromises();
     expect(resolveAndApplyHubEndpoint).not.toHaveBeenCalled();
     expect(connect).not.toHaveBeenCalled();
@@ -120,10 +138,12 @@ describe('createDevConnectFeature v4', () => {
 
   it('reports invalid explicit config as an error before starting requests', async () => {
     const setStatus = jest.fn();
-    const controller = new AbortController();
     const feature = createDevConnectFeature({ appId: 'app', endpoint: 'https://invalid/path' });
-    await feature.start({ owner: Symbol(), signal: controller.signal, isCurrent: () => true, setStatus });
-    expect(setStatus).toHaveBeenLastCalledWith(expect.objectContaining({ phase: 'error', issues: [expect.objectContaining({ path: 'connect.endpoint' })] }));
+    await feature.start(testCtx(setStatus));
+    expect(setStatus).toHaveBeenLastCalledWith(expect.objectContaining({
+      phase: 'error',
+      issues: [expect.objectContaining({ path: 'connect.endpoint' })],
+    }));
     expect(hubClient.isActive()).toBe(false);
     feature.dispose();
   });
@@ -132,7 +152,7 @@ describe('createDevConnectFeature v4', () => {
     let finish!: (value: { nativeApplicationId: string }) => void;
     NativeModules.DebugToolkitDevConnect = { getAppInfo: () => new Promise(resolve => { finish = resolve; }) };
     const old = createDevConnectFeature();
-    old.setup();
+    void old.start(testCtx());
     await flushPromises();
     old.dispose();
     finish({ nativeApplicationId: 'old-app' });
@@ -140,7 +160,7 @@ describe('createDevConnectFeature v4', () => {
     expect(old.getSnapshot().appId).toBeNull();
     delete NativeModules.DebugToolkitDevConnect;
     const replacement = createDevConnectFeature({ appId: 'new-app' });
-    replacement.setup();
+    void replacement.start(testCtx());
     await flushPromises();
     const disconnect = jest.spyOn(hubClient, 'disconnect');
     old.dispose();
@@ -148,7 +168,7 @@ describe('createDevConnectFeature v4', () => {
     replacement.dispose();
   });
 
-  it('uses appId and endpoint to configure and start the shared Hub during feature setup', async () => {
+  it('uses appId and endpoint to configure and start the shared Hub during feature start', async () => {
     const configure = jest.spyOn(hubClient, 'configure').mockImplementation(() => undefined);
     const connect = jest.spyOn(hubClient, 'connect').mockImplementation(() => undefined);
     const { resolveAndApplyHubEndpoint } = jest.requireMock(
@@ -160,13 +180,13 @@ describe('createDevConnectFeature v4', () => {
       endpoint: 'http://10.20.4.10:3800',
     });
 
-    expect(feature.renderContent).toBe(DevConnectTabV4);
+    expect(feature.renderContent).toBe(DevConnectTab);
     expect(feature.getSnapshot()).toMatchObject({
       appId: 'com.example.audit',
       canonicalEndpoint: 'http://10.20.4.10:3800',
     });
 
-    feature.setup();
+    void feature.start(testCtx());
     await flushPromises();
 
     expect(configure).toHaveBeenCalledWith({
@@ -175,9 +195,10 @@ describe('createDevConnectFeature v4', () => {
     });
     expect(resolveAndApplyHubEndpoint).toHaveBeenCalled();
     expect(connect).toHaveBeenCalledTimes(1);
+    feature.dispose();
   });
 
-  it('allows Debug setup without a configured endpoint', async () => {
+  it('allows Debug start without a configured endpoint', async () => {
     const configure = jest.spyOn(hubClient, 'configure').mockImplementation(() => undefined);
     const connect = jest.spyOn(hubClient, 'connect').mockImplementation(() => undefined);
 
@@ -185,7 +206,7 @@ describe('createDevConnectFeature v4', () => {
       appId: 'com.example.audit',
     });
 
-    feature.setup();
+    void feature.start(testCtx());
     await flushPromises();
 
     expect(configure).toHaveBeenCalledWith({
@@ -193,6 +214,7 @@ describe('createDevConnectFeature v4', () => {
       endpoint: null,
     });
     expect(connect).toHaveBeenCalledTimes(1);
+    feature.dispose();
   });
 
   it('keeps endpoint changes and clears live when preference persistence rejects', async () => {
@@ -229,7 +251,7 @@ describe('createDevConnectFeature v4', () => {
     const connect = jest.spyOn(hubClient, 'connect').mockImplementation(() => undefined);
     const { getPreference } = jest.requireMock('../../utils/debugPreferences');
     getPreference.mockResolvedValue('http://192.168.1.123:3800');
-    const { getDeviceLocalIp } = jest.requireMock('../../features/devConnect/nativeDevConnect');
+    const { getDeviceLocalIp } = jest.requireMock('../../utils/nativeBridge');
     getDeviceLocalIp.mockResolvedValue('192.168.1.45');
 
     const feature = createDevConnectFeature({
@@ -237,7 +259,7 @@ describe('createDevConnectFeature v4', () => {
       endpoint: 'http://192.168.1.203:3800',
     });
 
-    feature.setup();
+    void feature.start(testCtx());
     await flushPromises();
 
     expect(configure).toHaveBeenCalledWith({
@@ -251,9 +273,10 @@ describe('createDevConnectFeature v4', () => {
       subnetPrefix: '192.168.1.',
     });
     expect(connect).toHaveBeenCalledTimes(1);
+    feature.dispose();
   });
 
-  it('does not configure or reconnect after cleanup while preferences are loading', async () => {
+  it('does not configure or reconnect after dispose while preferences are loading', async () => {
     const configure = jest.spyOn(hubClient, 'configure').mockImplementation(() => undefined);
     const connect = jest.spyOn(hubClient, 'connect').mockImplementation(() => undefined);
     let resolvePreference!: (value: string | null) => void;
@@ -263,8 +286,8 @@ describe('createDevConnectFeature v4', () => {
     }));
 
     const feature = createDevConnectFeature({ appId: 'com.example.audit' });
-    feature.setup();
-    feature.cleanup();
+    void feature.start(testCtx());
+    feature.dispose();
     resolvePreference('http://192.168.1.123:3800');
     await flushPromises();
 
@@ -288,7 +311,7 @@ describe('createDevConnectFeature v4', () => {
       appId: 'com.example.audit',
       endpoint: 'http://192.168.1.203:3800',
     });
-    feature.setup();
+    void feature.start(testCtx());
     await flushPromises();
 
     expect(configure).toHaveBeenCalledWith({
@@ -298,6 +321,7 @@ describe('createDevConnectFeature v4', () => {
     expect(setRuntimeEndpoint).toHaveBeenCalledWith('http://192.168.1.123:3800');
     expect(resolveAndApplyHubEndpoint).not.toHaveBeenCalled();
     expect(connect).not.toHaveBeenCalled();
+    feature.dispose();
   });
 
   it('auto-connects live logs in a release build when autoLive is true with an endpoint', async () => {
@@ -317,7 +341,7 @@ describe('createDevConnectFeature v4', () => {
       endpoint: 'http://192.0.2.55:3800',
       autoLive: true,
     });
-    feature.setup();
+    void feature.start(testCtx());
     await flushPromises();
 
     expect(resolveAndApplyHubEndpoint).toHaveBeenCalledTimes(1);
@@ -354,7 +378,7 @@ describe('createDevConnectFeature v4', () => {
       appId: 'com.example.audit',
       autoLive: true,
     });
-    feature.setup();
+    void feature.start(testCtx());
     await flushPromises();
     expect(resolveAndApplyHubEndpoint).not.toHaveBeenCalled();
     expect(listeners.size).toBe(1);
@@ -405,7 +429,7 @@ describe('createDevConnectFeature v4', () => {
       endpoint: 'http://192.0.2.55:3800',
       autoLive: true,
     });
-    feature.setup();
+    void feature.start(testCtx());
     await flushPromises();
     expect(resolveAndApplyHubEndpoint).toHaveBeenCalledTimes(1);
     expect(jest.getTimerCount()).toBe(1);
@@ -433,7 +457,7 @@ describe('createDevConnectFeature v4', () => {
       appId: 'com.example.audit',
       autoLive: true,
     });
-    feature.setup();
+    void feature.start(testCtx());
     await flushPromises();
 
     expect(resolveAndApplyHubEndpoint).not.toHaveBeenCalled();
@@ -459,7 +483,7 @@ describe('createDevConnectFeature v4', () => {
       appId: 'com.example.audit',
       autoLive: true,
     });
-    feature.setup();
+    void feature.start(testCtx());
     await flushPromises();
 
     expect(resolveAndApplyHubEndpoint).toHaveBeenCalledTimes(1);

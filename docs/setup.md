@@ -40,14 +40,13 @@ In another terminal:
 
 ```sh
 npx --no-install debug-toolkit diagnose --json
-npx --no-install debug-toolkit status
 ```
 
 | Command                             | Purpose                                                            |
 | ----------------------------------- | ------------------------------------------------------------------ |
 | diagnose --json                     | Discover runtime evidence; choose the intended target if ambiguous |
-| status / context / inspect / tail   | Query targets, summaries, records or live events                   |
-| init / init --check / init --update | Optional existing runtime-diagnosis Skill; updates retain a backup |
+| inspect / tail                      | Read full event records or subscribe to live NDJSON events         |
+| init / init --check / init --update | Install, check, or update the optional runtime-diagnosis Skill     |
 
 ## Minimal AI diagnosis example
 
@@ -57,7 +56,7 @@ From the app project root, start `hub dev`, reproduce the issue, and ask an AI c
 npx --no-install debug-toolkit diagnose --json
 ```
 
-The command reads runtime evidence and returns JSON. Follow `action.retryArgs` or the target-selection instructions when present. Once a target is selected, use `context`, `inspect <entryId>`, or `tail --duration-ms 10000` with that target to inspect the relevant logs. The first two return JSON; `tail` streams NDJSON.
+The command reads runtime evidence and returns JSON. Follow `action.retryArgs` or the target-selection instructions when present. Once a target is selected, use `inspect <entryId>` or `tail --duration-ms 10000` with that target to inspect full records or live events (`inspect` returns JSON; `tail` streams NDJSON).
 
 For example, if no usable local Hub is found, the response contains these fields (other fields omitted):
 

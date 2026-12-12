@@ -1,13 +1,11 @@
 'use strict';
 
-const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const {
   loadCanonicalSkill,
-  inspectInstalledSkill,
   initSkillCommand,
   AGENT_START,
   AGENT_END,
@@ -15,10 +13,7 @@ const {
 } = require('../src/cli/commands/initSkill');
 
 const BIN = path.join(__dirname, '../../../bin/debug-toolkit.js');
-const LEGACY_PATH = path.join(__dirname, 'fixtures/skills/legacy-SKILL.md');
 const MODIFIED_PATH = path.join(__dirname, 'fixtures/skills/modified-SKILL.md');
-const BASELINE_PATH = path.join(__dirname, '../evals/runtime-diagnostics/baselines/legacy-SKILL.md');
-const EXPECTED_LEGACY_SHA = '859e85eb72b863ad3c2891caff867603fb0f2887f429ff204797c119346687c9';
 
 function childEnv(extra = {}) {
   const env = { ...process.env, ...extra };
@@ -51,16 +46,6 @@ function jsonKeys(payload) {
     'warnings',
   ].every((key) => Object.prototype.hasOwnProperty.call(payload, key));
 }
-
-describe('legacy Skill baseline', () => {
-  it('matches the frozen SHA-256 of generateSkillContent()', () => {
-    const a = fs.readFileSync(LEGACY_PATH);
-    const b = fs.readFileSync(BASELINE_PATH);
-    expect(a.equals(b)).toBe(true);
-    expect(a.length).toBe(2711);
-    expect(crypto.createHash('sha256').update(a).digest('hex')).toBe(EXPECTED_LEGACY_SHA);
-  });
-});
 
 describe('canonical Skill source', () => {
   it('has valid frontmatter, one version marker, and a thin body', () => {
@@ -95,7 +80,7 @@ describe('init CLI', () => {
     fs.rmSync(cwd, { recursive: true, force: true });
   });
 
-  it('installs via init and init-skill, and reports JSON status', () => {
+  it('installs via init and reports JSON status', () => {
     const first = runInit(cwd, ['init']);
     expect(first.status).toBe(0);
     expect(first.stdout).toContain('Skill current');
@@ -106,10 +91,6 @@ describe('init CLI', () => {
     const payload = JSON.parse(check.stdout);
     expect(jsonKeys(payload)).toBe(true);
     expect(payload).toMatchObject({ status: 'current', installedVersion: '1', exitCode: 0 });
-
-    const alias = runInit(cwd, ['init-skill', '--check', '--json']);
-    expect(alias.status).toBe(0);
-    expect(JSON.parse(alias.stdout).status).toBe('current');
   });
 
   it('reports missing, outdated, modified, and invalid statuses', () => {
@@ -118,7 +99,11 @@ describe('init CLI', () => {
     expect(JSON.parse(missing.stdout)).toMatchObject({ status: 'missing', exitCode: 1 });
 
     fs.mkdirSync(path.dirname(skillPath(cwd)), { recursive: true });
-    fs.writeFileSync(skillPath(cwd), fs.readFileSync(LEGACY_PATH));
+    const outdatedText = loadCanonicalSkill().text.replace(
+      /skill-template-version:\s*1/,
+      'skill-template-version: 0',
+    );
+    fs.writeFileSync(skillPath(cwd), outdatedText, 'utf8');
     const outdated = runInit(cwd, ['init', '--check', '--json']);
     expect(outdated.status).toBe(1);
     expect(JSON.parse(outdated.stdout)).toMatchObject({ status: 'outdated', exitCode: 1 });
@@ -134,26 +119,23 @@ describe('init CLI', () => {
     expect(JSON.parse(invalid.stdout)).toMatchObject({ status: 'invalid', exitCode: 2 });
   });
 
-  it('updates a modified Skill into .bak.1 and migrates AGENTS.md', async () => {
+  it('updates a modified Skill and appends or updates the AGENTS.md section idempotently', () => {
     fs.mkdirSync(path.dirname(skillPath(cwd)), { recursive: true });
     fs.writeFileSync(skillPath(cwd), fs.readFileSync(MODIFIED_PATH));
-    fs.writeFileSync(`${skillPath(cwd)}.bak`, 'old-backup');
     fs.writeFileSync(path.join(cwd, 'AGENTS.md'), [
       'Keep this unrelated paragraph.',
-      '',
-      '## React Native Debug Toolkit',
-      '',
-      AGENT_DIRECTIVE,
       '',
       'Trailing notes stay.',
       '',
     ].join('\n'));
 
+    const withoutUpdate = runInit(cwd, ['init', '--json']);
+    expect(withoutUpdate.status).toBe(1);
+    expect(JSON.parse(withoutUpdate.stdout)).toMatchObject({ status: 'modified', exitCode: 1 });
+
     const update = runInit(cwd, ['init', '--update']);
     expect(update.status).toBe(0);
     expect(fs.readFileSync(skillPath(cwd), 'utf8')).toBe(loadCanonicalSkill().text);
-    expect(fs.readFileSync(`${skillPath(cwd)}.bak`, 'utf8')).toBe('old-backup');
-    expect(fs.readFileSync(`${skillPath(cwd)}.bak.1`)).toEqual(fs.readFileSync(MODIFIED_PATH));
 
     const agents = fs.readFileSync(path.join(cwd, 'AGENTS.md'), 'utf8');
     expect(agents).toContain('Keep this unrelated paragraph.');
@@ -161,7 +143,6 @@ describe('init CLI', () => {
     expect(agents).toContain(AGENT_START);
     expect(agents).toContain(AGENT_END);
     expect(agents).toContain(AGENT_DIRECTIVE);
-    expect((agents.match(new RegExp(AGENT_DIRECTIVE, 'g')) || []).length).toBe(1);
 
     const second = runInit(cwd, ['init']);
     expect(second.status).toBe(0);
@@ -169,8 +150,8 @@ describe('init CLI', () => {
   });
 });
 
-describe('init refuses hostile paths', () => {
-  it('does not follow Skill, AGENTS, directory, or backup symlinks', async () => {
+describe('init refuses symlink paths', () => {
+  it('does not follow Skill, AGENTS, or directory symlinks', async () => {
     const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'dt-init-safe-'));
     const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'dt-init-out-'));
     const sentinel = path.join(outside, 'sentinel.txt');
@@ -185,7 +166,6 @@ describe('init refuses hostile paths', () => {
 
       fs.rmSync(skillPath(cwd));
       fs.writeFileSync(skillPath(cwd), loadCanonicalSkill().text);
-      fs.rmSync(path.join(cwd, 'AGENTS.md'), { force: true });
       fs.symlinkSync(sentinel, path.join(cwd, 'AGENTS.md'));
       const agentsLink = await initSkillCommand({ targetDir: cwd });
       expect(agentsLink.status).toBe('invalid');
@@ -197,16 +177,6 @@ describe('init refuses hostile paths', () => {
       const dirLink = await initSkillCommand({ targetDir: cwd });
       expect(dirLink.status).toBe('invalid');
       expect(fs.existsSync(path.join(outside, 'skills'))).toBe(false);
-
-      fs.rmSync(path.join(cwd, '.agents'));
-      fs.mkdirSync(path.join(cwd, '.agents/skills/react-native-debug-toolkit'), { recursive: true });
-      fs.writeFileSync(skillPath(cwd), fs.readFileSync(MODIFIED_PATH));
-      fs.symlinkSync(sentinel, `${skillPath(cwd)}.bak`);
-      const update = await initSkillCommand({ targetDir: cwd, update: true });
-      expect(update.status).toBe('current');
-      expect(fs.lstatSync(`${skillPath(cwd)}.bak`).isSymbolicLink()).toBe(true);
-      expect(fs.readFileSync(sentinel, 'utf8')).toBe('SECRET');
-      expect(fs.existsSync(`${skillPath(cwd)}.bak.1`)).toBe(true);
     } finally {
       fs.rmSync(cwd, { recursive: true, force: true });
       fs.rmSync(outside, { recursive: true, force: true });

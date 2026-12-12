@@ -7,7 +7,7 @@ const path = require('path');
 const { spawn } = require('child_process');
 
 const EXEC_PREFIX = ['npx', '--no-install', 'debug-toolkit'];
-const ALLOWED_SUBCOMMANDS = new Set(['diagnose', 'context', 'inspect', 'tail', 'status', 'hub']);
+const ALLOWED_SUBCOMMANDS = new Set(['diagnose', 'inspect', 'tail', 'hub']);
 const VALUE_FLAGS = new Set([
   '--hub', '--endpoint', '--app-id', '--session', '--at', '--since', '--until',
   '--resume-token', '--target-match', '--duration-ms', '--time-basis',

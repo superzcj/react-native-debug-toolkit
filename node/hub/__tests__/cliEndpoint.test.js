@@ -11,7 +11,7 @@ describe('CLI Hub endpoint resolution', () => {
     const probeReady = jest.fn(async () => ({
       ok: true,
       name: 'react-native-debug-toolkit-hub',
-      protocolVersion: 2,
+      protocolVersion: 3,
     }));
 
     await expect(resolveCliHubEndpoint({
@@ -28,7 +28,7 @@ describe('CLI Hub endpoint resolution', () => {
   it('probes loopback before the project endpoint', async () => {
     const probeReady = jest.fn(async (endpoint) => {
       if (endpoint === 'http://127.0.0.1:3800') {
-        return { ok: true, name: 'react-native-debug-toolkit-hub', protocolVersion: 2 };
+        return { ok: true, name: 'react-native-debug-toolkit-hub', protocolVersion: 3 };
       }
       return null;
     });
@@ -46,7 +46,7 @@ describe('CLI Hub endpoint resolution', () => {
   it('falls back to the project endpoint and reports every attempt on failure', async () => {
     const probeReady = jest.fn(async (endpoint) => {
       if (endpoint === 'http://172.31.23.124:3800') {
-        return { ok: true, name: 'react-native-debug-toolkit-hub', protocolVersion: 2 };
+        return { ok: true, name: 'react-native-debug-toolkit-hub', protocolVersion: 3 };
       }
       return null;
     });
@@ -75,6 +75,17 @@ describe('CLI Hub endpoint resolution', () => {
       ],
     });
   });
+
+  it('reports incompatible endpoints when an older protocol Hub is running', async () => {
+    await expect(resolveCliHubEndpoint({
+      explicitEndpoint: 'http://127.0.0.1:3800',
+      probeReady: async () => ({ ok: true, name: 'react-native-debug-toolkit-hub', protocolVersion: 2 }),
+    })).resolves.toEqual({
+      endpoint: null,
+      attempted: ['http://127.0.0.1:3800'],
+      incompatible: ['http://127.0.0.1:3800'],
+    });
+  });
 });
 
 describe('detailed Hub probing', () => {
@@ -85,7 +96,7 @@ describe('detailed Hub probing', () => {
       json: async () => ({
         ok: true,
         name: 'react-native-debug-toolkit-hub',
-        protocolVersion: 2,
+        protocolVersion: 3,
       }),
     }));
     expect(compatible).toMatchObject({ kind: 'compatible', httpStatus: 200 });
@@ -93,7 +104,7 @@ describe('detailed Hub probing', () => {
     const incompatible = await probeHubReady('http://127.0.0.1:3800', async () => ({
       ok: true,
       status: 200,
-      json: async () => ({ ok: true, name: 'other', protocolVersion: 2 }),
+      json: async () => ({ ok: true, name: 'react-native-debug-toolkit-hub', protocolVersion: 2 }),
     }));
     expect(incompatible.kind).toBe('incompatible');
 

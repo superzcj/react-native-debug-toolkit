@@ -3,7 +3,7 @@
 const path = require('path');
 const os = require('os');
 const { execFile } = require('child_process');
-const { DEFAULT_PORT, DEFAULT_DATA_DIR } = require('../../protocol/constants');
+const { DEFAULT_PORT, DEFAULT_DATA_DIR, HUB_NAME, PROTOCOL_VERSION } = require('../../protocol/constants');
 const { createHubServer } = require('../../server/hubServer');
 const { isLoopback } = require('../../protocol/validation');
 const { claimProject, enableState, disableState } = require('../../../../metro/activation');
@@ -145,6 +145,19 @@ async function hubStartCommand(options) {
     try { await stop(); }
     catch (cleanupError) { process.stderr.write(`Failed to clean up Hub: ${cleanupError.message}\n`); }
     clearActivation();
+    if (err && err.code === 'EADDRINUSE' && typeof fetch === 'function') {
+      try {
+        const probeHost = (!bind || bind === '0.0.0.0' || bind === '::')
+          ? '127.0.0.1'
+          : (bind.includes(':') ? `[${bind}]` : bind);
+        const res = await fetch(`http://${probeHost}:${port}/ready`, { signal: AbortSignal.timeout(800) });
+        const payload = await res.json().catch(() => null);
+        if (payload && payload.name === HUB_NAME && payload.protocolVersion !== PROTOCOL_VERSION) {
+          process.stderr.write(`Port ${port} is running an older Hub (protocol v${payload.protocolVersion}, expected v${PROTOCOL_VERSION}). Stop the old process and restart 'debug-toolkit hub dev'.\n`);
+          return { ok: false, exitCode: 1 };
+        }
+      } catch { /* fall through to generic startup error */ }
+    }
     process.stderr.write(`Failed to start Hub: ${err.message}\n`);
     return { ok: false, exitCode: 1 };
   }

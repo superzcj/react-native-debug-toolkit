@@ -146,7 +146,7 @@ async function runBehaviorScenario(options) {
         result: grading,
         notes: {
           bridge: options.bridge,
-          configurationSource: options.configuration === 'without_skill' ? 'legacy-baseline' : 'canonical',
+          configurationSource: options.configuration === 'without_skill' ? 'none' : 'canonical',
         },
       });
     } finally {

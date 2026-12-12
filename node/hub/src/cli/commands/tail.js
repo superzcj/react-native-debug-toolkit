@@ -4,7 +4,6 @@ const http = require('http');
 const { URL } = require('url');
 const { apiPath, hubGet, listAllSessions, HubReadError } = require('../httpClient');
 const { getExitCode } = require('../../protocol/errors');
-const { resolveSession } = require('./context');
 
 const DEFAULT_DURATION_MS = 60 * 1000;
 const MAX_EVENTS = 200;
@@ -14,17 +13,31 @@ const SESSION_CHECK_INTERVAL_MS = 2000;
 
 async function resolveTailSession(options) {
   const { endpoint, appId, session: sessionId, allowStale } = options;
-  if (!sessionId) {
-    return resolveSession(endpoint, appId, sessionId, allowStale);
-  }
   try {
     const listed = await listAllSessions(endpoint, appId);
-    const session = (listed.sessions || []).find((item) => item.sessionId === sessionId);
+    const { sessions } = listed;
+    if (!sessionId && sessions.length) {
+      const active = sessions.filter(item => item.connectionState === 'active');
+      if (active.length > 1) return {
+        ok: false, code: 'MULTIPLE_ACTIVE_SESSIONS', message: `${active.length} active sessions found. Specify --session.`,
+        candidates: active.slice(0, 10), exitCode: getExitCode('MULTIPLE_ACTIVE_SESSIONS'),
+      };
+      if (!active.length && !allowStale) return {
+        ok: false, code: 'APP_OFFLINE', message: 'No active session. Use --session with --allow-stale to read stale data.',
+        candidates: sessions.slice(0, 10), exitCode: getExitCode('APP_OFFLINE'),
+      };
+      const selected = active[0] || sessions[0];
+      return { ok: true, sessionId: selected.sessionId,
+        ...(active.length && selected.syncState === 'paused' ? { warnings: ['Session sync is paused. Logs since pause may be incomplete.'] } : {}),
+      };
+    }
+    const session = sessions.find((item) => item.sessionId === sessionId);
     if (!session) {
       return {
         ok: false,
         code: 'NO_SESSION',
-        message: 'Session not found for this app.',
+        message: sessionId ? 'Session not found for this app.' : 'No retained session was found for this app.',
+        ...(!sessionId ? { suggestedAction: 'Open the test app and reproduce the issue.' } : {}),
         exitCode: getExitCode('NO_SESSION'),
       };
     }

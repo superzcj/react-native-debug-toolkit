@@ -10,13 +10,13 @@ jest.mock('react-native-mmkv', () => ({
   }),
 }), { virtual: true });
 
-const { DevConnectTabV4 }: typeof import('../node_modules/react-native-debug-toolkit/lib/typescript/src/features/devConnect/DevConnectTabV4') = require('../node_modules/react-native-debug-toolkit/lib/commonjs/features/devConnect/DevConnectTabV4');
-import type { DevConnectV4State } from '../node_modules/react-native-debug-toolkit/lib/typescript/src/features/devConnect/types';
+const { DevConnectTab }: typeof import('../node_modules/react-native-debug-toolkit/lib/typescript/src/features/devConnect/DevConnectTab') = require('../node_modules/react-native-debug-toolkit/lib/commonjs/features/devConnect/DevConnectTab');
+import type { DevConnectState } from '../node_modules/react-native-debug-toolkit/lib/typescript/src/features/devConnect/types';
 import type { DebugFeature } from '../node_modules/react-native-debug-toolkit/lib/typescript/src/types';
 const { HubClient }: typeof import('../node_modules/react-native-debug-toolkit/lib/typescript/src/utils/HubClient') = require('../node_modules/react-native-debug-toolkit/lib/commonjs/utils/HubClient');
-const hubClient = new HubClient({ featureProvider: { features: [], subscribe: () => () => {} } });
+const hubClient = new HubClient({ featureProvider: { features: [] } });
 
-const snapshot: DevConnectV4State = {
+const snapshot: DevConnectState = {
   client: hubClient,
   appId: 'com.example.audit',
   canonicalEndpoint: 'http://192.168.1.10:3800',
@@ -24,12 +24,12 @@ const snapshot: DevConnectV4State = {
   subnetPrefix: '192.168.1.',
 };
 
-const feature: DebugFeature<DevConnectV4State> = {
+const feature: DebugFeature<DevConnectState> = {
   name: 'connect',
   status: { phase: 'ready', issues: [] },
   label: 'Connect',
-  setup: () => undefined,
-  cleanup: () => undefined,
+  start: () => undefined,
+  dispose: () => undefined,
   getSnapshot: () => snapshot,
 };
 
@@ -58,7 +58,7 @@ async function flushPromises(): Promise<void> {
   }
 }
 
-describe('DevConnectTabV4 Upload Once', () => {
+describe('DevConnectTab Upload Once', () => {
   const fetchMock = jest.fn();
 
   beforeEach(() => {
@@ -91,11 +91,11 @@ describe('DevConnectTabV4 Upload Once', () => {
   it('displays missing identity and the current App and Session', async () => {
     let renderer!: ReactTestRenderer.ReactTestRenderer;
     await ReactTestRenderer.act(async () => {
-      renderer = ReactTestRenderer.create(<DevConnectTabV4 snapshot={{ ...snapshot, appId: null, reason: 'Set connect.appId' }} feature={feature} />);
+      renderer = ReactTestRenderer.create(<DevConnectTab snapshot={{ ...snapshot, appId: null, reason: 'Set connect.appId' }} feature={feature} />);
     });
     expect(JSON.stringify(renderer.toJSON())).toContain('Set connect.appId');
     await ReactTestRenderer.act(async () => {
-      renderer.update(<DevConnectTabV4 snapshot={snapshot} feature={feature} />);
+      renderer.update(<DevConnectTab snapshot={snapshot} feature={feature} />);
     });
     expect(JSON.stringify(renderer.toJSON())).toContain('com.example.audit');
     expect(JSON.stringify(renderer.toJSON())).toContain('Session:');
@@ -112,7 +112,7 @@ describe('DevConnectTabV4 Upload Once', () => {
     let renderer: ReactTestRenderer.ReactTestRenderer;
     await ReactTestRenderer.act(async () => {
       renderer = ReactTestRenderer.create(
-        <DevConnectTabV4 snapshot={snapshot} feature={feature} />,
+        <DevConnectTab snapshot={snapshot} feature={feature} />,
       );
     });
 

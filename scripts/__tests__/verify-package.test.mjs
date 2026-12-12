@@ -15,10 +15,10 @@ async function archive(t, change = () => {}) {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'toolkit-package-test-'));
   t.after(() => rm(dir, {recursive: true, force: true}));
   const entry = name => ({types: `./lib/typescript/src/${name}.d.ts`, 'react-native': `./src/${name}.ts`, import: `./lib/module/${name}.js`, require: `./lib/commonjs/${name}.js`, default: `./lib/commonjs/${name}.js`});
-  const manifest = {name: 'react-native-debug-toolkit', version: '5.0.0', main: 'lib/commonjs/index.js', module: 'lib/module/index.js', types: 'lib/typescript/src/index.d.ts', 'react-native': 'src/index.ts', exports: {'.': entry('index'), './adapters/zustand': entry('adapters/zustand'), './metro': {types: './metro.d.ts', default: './node/metro/index.js'}, './expo/view-inspector': './expo/view-inspector.js', './package.json': './package.json'}, dependencies: {'react-native-mmkv': '4.3.2'}, peerDependencies: {react: '>=18', 'react-native': '>=0.76.6 <=0.85.1', 'react-native-nitro-modules': '0.35.10'}};
+  const manifest = {name: 'react-native-debug-toolkit', version: '5.0.0', main: 'lib/commonjs/index.js', module: 'lib/module/index.js', types: 'lib/typescript/src/index.d.ts', 'react-native': 'src/index.ts', exports: {'.': entry('index'), './adapters/zustand': entry('adapters/zustand'), './presets/vehicle': entry('presets/vehicle'), './metro': {types: './metro.d.ts', default: './node/metro/index.js'}, './expo/view-inspector': './expo/view-inspector.js', './package.json': './package.json'}, dependencies: {'react-native-mmkv': '4.3.2'}, peerDependencies: {react: '>=18', 'react-native': '>=0.76.6 <=0.85.1', 'react-native-nitro-modules': '0.35.10'}};
   const files = Object.fromEntries(['README.md', 'README-zh-CN.md', 'docs/integration.md', 'docs/integration.zh-CN.md', 'docs/configuration.md', 'docs/configuration.zh-CN.md', 'docs/examples/integration/App.tsx', 'react-native-debug-toolkit.podspec', 'android/build.gradle', 'android/src/main/java/Test.java', 'ios/Test.mm', 'ios/patch_flex.rb', 'ios/view_inspector_pods.rb', 'expo/view-inspector.js', 'node/metro/index.js', 'node/metro/activation.js', 'src/utils/hubActivation.ts', 'src/utils/defaultHubActivation.ts'].map(f => [f, 'fixture']));
   files['metro.d.ts'] = await readFile(new URL('../../metro.d.ts', import.meta.url), 'utf8');
-  for (const name of ['index', 'adapters/zustand']) for (const target of Object.values(entry(name))) files[target.slice(2)] = 'export {};';
+  for (const name of ['index', 'adapters/zustand', 'presets/vehicle']) for (const target of Object.values(entry(name))) files[target.slice(2)] = 'export {};';
   change({files, manifest});
   files['package.json'] = JSON.stringify(manifest);
   for (const [file, content] of Object.entries(files)) {
@@ -49,12 +49,16 @@ test('Metro types resolve by package name with legacy Node resolution', async t 
   await writeFile(source, "import { withDebugToolkitMetro } from 'react-native-debug-toolkit/metro';\nwithDebugToolkitMetro({ resolver: {} }, { projectRoot: '/app' });\n");
   await run(process.execPath, [require.resolve('typescript/bin/tsc'), '--noEmit', '--strict', '--skipLibCheck', '--moduleResolution', 'node', source], {cwd: consumer});
 });
-test('rejects optional store import in transitive main graph', async t => {
+test('rejects optional store or preset import in transitive main graph', async t => {
   const tarball = await archive(t, ({files}) => {
     files['lib/commonjs/index.js'] = "require('./internal');";
     files['lib/commonjs/internal.js'] = "require('zustand');";
   });
   await assert.rejects(verifyPackage(tarball), /optional.*zustand/i);
+  const presetTarball = await archive(t, ({files}) => {
+    files['lib/commonjs/index.js'] = "require('./presets/vehicle');";
+  });
+  await assert.rejects(verifyPackage(presetTarball), /presets\/vehicle/i);
 });
 test('rejects internal exports and repository-only files', async t => {
   await assert.rejects(verifyPackage(await archive(t, ({manifest}) => {manifest.exports['./core/*'] = './src/core/*';})), /exports/i);

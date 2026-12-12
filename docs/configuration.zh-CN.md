@@ -55,7 +55,6 @@
 | `accounts.currentDetails` | `undefined` | readonly { title: string, value: string }[]；显式展示字段。 |
 | `accounts.source` | `undefined` | DebugSource<AccountsSnapshot<A>>；替代全部六个静态账号数据字段。 |
 | `accounts.onSwitch` | `undefined` | (account, { signal }) => void 或 Promise<void>；由业务负责认证。 |
-| `accounts.onRollback` | `undefined` | (account, { reason, error? }) => void 或 Promise<void>；reason 为 error 或 superseded。 |
 | `accounts.onSuccess` | `undefined` | (account) => void 或 Promise<void>；仅成功提交后调用。 |
 | `accounts.onError` | `undefined` | (error, account) => void 或 Promise<void>；报告切换失败。 |
 | `accounts.closeOnSuccess` | `true` | boolean；成功切换后收起面板。 |
@@ -63,11 +62,21 @@
 | `tabs.items` | `[]` | readonly 类型化 DebugTab 元组；每项必填 id/title/component。 |
 | `viewInspector.enabled` | `true` | Debug 面板默认显示原生视图检查入口。传入 `viewInspector: false` 或 `viewInspector: { enabled: false }` 可隐藏。 |
 
+## 自定义日志通道
+
+通过顶层 `logChannels?: readonly LogChannelConfig[]` 最多可注册 16 个领域专用日志页签，并用 `debug.log(id, input)` 写入记录：
+
+- 必填 `id`（`1..40` 位字母/数字/`_`/`-`，全局唯一）与 `title`（`1..80` 字符）。
+- 可选 `enabled?: boolean`（默认 `true`）、`maxLogs?: number`（`1..10000`，默认 `1000`）与 `maxBytes?: number`（`16384..16777216`，默认 `2097152`）。
+- 可选 `categories?: readonly string[]`（`1..8` 个唯一分类标签，每项 `1..24` UTF-8 字节，自动归一化为大写）预声明固定分类筛选胶囊；声明 `2..4` 个分类的通道在电脑端 Hub Web Console 中自动支持多列并排时间轴视图。
+- 可选 `transform?: (input: LogChannelInput) => LogChannelInput | null` 在 `source.sequence` 去重推进水位线之后、落盘与上报之前执行采集端归一化与脱敏（可提取 `summary`、`category`、`level`、`status`、`durationMs`）；返回 `null` 可丢弃高频噪声日志而不影响去重水位线，回调抛错时自动降级保留净化后的原始输入，绝不阻塞宿主 App。
+- 使用 `react-native-debug-toolkit/presets/vehicle` 的 `createVehicleLogChannel()` 时，可以覆盖标题、分类和存储上限，但不能覆盖预设的 `transform`，以免绕过 PIN 脱敏。
+
 ## 侧栏页签顺序
 
-要把整车日志放在第一位、Network 放在第二位，在 `logChannels` 旁设置 `tabOrder: ['channel.vehicle', 'network']`。侧栏优先显示列出的项，其余项按默认顺序排列。省略该字段或传空数组时，所有项均保持默认顺序。
+要把自定义通道放在第一位、Network 放在第二位，在 `logChannels` 旁设置 `tabOrder: ['channel.ble', 'network']`。侧栏优先显示列出的项，其余项按默认顺序排列。省略该字段或传空数组时，所有项均保持默认顺序。
 
-`tabOrder` 接受只读的 `FeatureKey` 数组，支持 `network`、`tabs`、`viewInspector` 等内置项和 `channel.vehicle` 等自定义日志通道。通道 key 使用配置中的通道 ID。侧栏会跳过未注册的通道和已禁用的项。无效或重复的 key 会在对应的数组下标报告配置错误。
+`tabOrder` 接受只读的 `FeatureKey` 数组，支持 `network`、`tabs`、`viewInspector` 等内置项和 `channel.ble` 等自定义日志通道。通道 key 使用配置中的通道 ID。侧栏会跳过未注册的通道和已禁用的项。无效或重复的 key 会在对应的数组下标报告配置错误。
 
 ## 视图检查
 
@@ -124,13 +133,11 @@ StateAdapter 额外包含 id，读取初始快照并记录后续变化；普通�
 
 仅提供 items 可以查看，但没有 onSwitch 则禁用切换；仅提供 onSwitch 仍为空列表。回调收到原始泛型账号对象及业务扩展字段；只有显式展示字段会显示，不持久化完整账号。未提供认证信息时，最近切换成功不等于当前已登录。
 
-切换串行执行。检查 signal.aborted，并把 signal 传给可取消业务操作。作用域变化、目标项删除/对象替换、suspend、卸载都会使操作失效，迟到结果不能写最近 ID 或提交成功。currentId/currentDetails/isAuthenticated/contextLabel 的反馈更新不会取消本次切换。未变化的账号对象应保持身份稳定。
+切换串行执行。检查 signal.aborted，并把 signal 传给可取消业务操作。作用域变化、目标项删除/对象替换、卸载都会使操作失效，迟到结果不能写最近 ID 或提交成功。currentId/currentDetails/isAuthenticated/contextLabel 的反馈更新不会取消本次切换。未变化的账号对象应保持身份稳定。`onSuccess` 抛错属于通知失败，不撤销已成功的登录。
 
-onRollback 可补偿已触发后失败或过期的操作；SDK 无法替业务撤销认证。旧回调和补偿完成前不能启动新切换。onSuccess 抛错属于通知失败，不回滚已成功的登录；回调异常会显示。永不结束的业务 Promise 无法被强制中止。
+`debug.accounts.switchTo(id)` 返回 `{ status: 'success' | 'error' | 'superseded' | 'disabled' | 'busy' | 'not_configured' | 'not_found', error? }`。非空账号的最近 ID 恢复纳入 ready；空页不等待未来账号数据。
 
-debug.accounts.switchTo(id) 返回 success/error/superseded/disabled/busy/not_configured/not_found。suspend() 禁止新切换并取消当前操作，resume() 恢复，waitForIdle() 等待回调和补偿完成，而非仅等待 abort。非空账号的最近 ID 恢复纳入 ready；空页不等待未来账号数据。
-
-`debug.environment.switchTo(id)` 使用已配置的环境控制器，保证 SDK URL 重写、持久化选择、入口徽章和 `environment.onChange` 保持同步。环境功能不可用或关闭时，该操作保持无效。
+`debug.environment.switchTo(id)` 返回 `Promise<EnvironmentSwitchResult>`（`{ status: 'success' | 'not_found' | 'busy' | 'disabled' | 'error', error? }`），使用已配置的环境控制器，保证 SDK URL 重写、持久化选择、入口徽章和 `environment.onChange` 保持同步。
 
 ## 自定义页与 Context
 

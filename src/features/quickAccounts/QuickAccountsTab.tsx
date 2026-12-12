@@ -23,10 +23,9 @@ import type {
 
 export function isQuickAccountSwitchDisabled(state: {
   busy: boolean;
-  suspended: boolean;
   switchConfigured?: boolean;
 }): boolean {
-  return state.busy || state.suspended || state.switchConfigured === false;
+  return state.busy || state.switchConfigured === false;
 }
 
 export const QuickAccountsTab: React.FC<
@@ -66,11 +65,6 @@ export const QuickAccountsTab: React.FC<
             {zh ? '尚未提供切换逻辑' : 'Account switching has not been configured.'}
           </Text>
         </View>
-      ) : null}
-      {state.busy && state.suspended ? (
-        <Text style={styles.noticeText}>
-          {zh ? '已请求取消，正在等待登录或补偿结束。' : 'Cancellation requested. Waiting for login or rollback to finish.'}
-        </Text>
       ) : null}
 
       {state.isAuthenticated === false ? (

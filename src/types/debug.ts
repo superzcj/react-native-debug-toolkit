@@ -1,7 +1,10 @@
 import type { LogChannelInput, LogRecordResult } from './logChannel';
 import type { ConfigIssue } from '../core/config';
 import type { FeatureKey, LogFeatureKey } from '../core/featureCatalog';
+import type { EnvironmentSwitchResult } from './environment';
 import type { NavigationEvent, StateEvent } from './logs';
+
+export type { EnvironmentSwitchResult } from './environment';
 
 export type AccountSwitchResult =
   | { readonly status: 'success' | 'superseded' | 'disabled' | 'busy' | 'not_configured' | 'not_found' }
@@ -9,13 +12,10 @@ export type AccountSwitchResult =
 
 export interface AccountsActions {
   switchTo(id: string): Promise<AccountSwitchResult>;
-  suspend(): void;
-  resume(): void;
-  waitForIdle(): Promise<void>;
 }
 
 export interface EnvironmentActions {
-  switchTo(id: string): Promise<void>;
+  switchTo(id: string): Promise<EnvironmentSwitchResult>;
 }
 
 export type FeaturePhase = 'initializing' | 'ready' | 'empty' | 'unavailable' | 'error';

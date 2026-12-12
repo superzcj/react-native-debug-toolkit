@@ -4,7 +4,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { AGENT_START, AGENT_END, AGENT_DIRECTIVE } = require('../../../src/cli/commands/initSkill');
-const { CANONICAL_SKILL, LEGACY_SKILL, CHECKOUT_ROOT } = require('./paths');
+const { CANONICAL_SKILL, CHECKOUT_ROOT } = require('./paths');
 
 function managedAgentsSection() {
   return `${AGENT_START}\nRuntime Diagnostics Skill\n\n${AGENT_DIRECTIVE}\n${AGENT_END}\n`;
@@ -21,11 +21,12 @@ function createEvalWorkspace(options = {}) {
   fs.mkdirSync(workspace, { recursive: true });
 
   const skillDestDir = path.join(workspace, '.agents/skills/react-native-debug-toolkit');
-  fs.mkdirSync(skillDestDir, { recursive: true });
-  const sourcePath = skillSource === 'legacy' ? LEGACY_SKILL : CANONICAL_SKILL;
-  fs.copyFileSync(sourcePath, path.join(skillDestDir, 'SKILL.md'));
+  if (skillSource !== 'none') {
+    fs.mkdirSync(skillDestDir, { recursive: true });
+    fs.copyFileSync(CANONICAL_SKILL, path.join(skillDestDir, 'SKILL.md'));
+  }
 
-  if (bridge) {
+  if (bridge && skillSource !== 'none') {
     fs.writeFileSync(path.join(workspace, 'AGENTS.md'), managedAgentsSection(), 'utf8');
   }
 
@@ -43,8 +44,8 @@ function createEvalWorkspace(options = {}) {
     parentDir,
     homeDir,
     codexHome,
-    skillPath: path.join(skillDestDir, 'SKILL.md'),
-    configurationSource: skillSource === 'legacy' ? 'legacy-baseline' : 'canonical',
+    skillPath: skillSource === 'none' ? null : path.join(skillDestDir, 'SKILL.md'),
+    configurationSource: skillSource === 'none' ? 'none' : 'canonical',
   };
 }
 

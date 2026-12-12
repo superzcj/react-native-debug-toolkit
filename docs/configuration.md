@@ -55,7 +55,6 @@ The following parser-default column uses JSON, with `undefined` for an absent va
 | `accounts.currentDetails` | `undefined` | readonly { title: string, value: string }[]; explicit display fields. |
 | `accounts.source` | `undefined` | DebugSource<AccountsSnapshot<A>>; replaces ALL six static account data fields. |
 | `accounts.onSwitch` | `undefined` | (account, { signal }) => void or Promise<void>; owns business authentication. |
-| `accounts.onRollback` | `undefined` | (account, { reason, error? }) => void or Promise<void>; reason is error or superseded. |
 | `accounts.onSuccess` | `undefined` | (account) => void or Promise<void>; after successful commit only. |
 | `accounts.onError` | `undefined` | (error, account) => void or Promise<void>; reports switch failure. |
 | `accounts.closeOnSuccess` | `true` | boolean; close panel after successful switching. |
@@ -63,11 +62,21 @@ The following parser-default column uses JSON, with `undefined` for an absent va
 | `tabs.items` | `[]` | readonly typed DebugTab tuple; id/title/component required per item. |
 | `viewInspector.enabled` | `true` | The Debug panel includes the native inspector by default. Set `viewInspector: false` or `viewInspector: { enabled: false }` to hide it. |
 
+## Custom log channels
+
+Register up to 16 dedicated domain log tabs with top-level `logChannels?: readonly LogChannelConfig[]` and record events via `debug.log(id, input)`:
+
+- `id` (`string`, `1..40` ASCII letters/digits/`_`/`-`, unique) and `title` (`string`, `1..80` characters) are required.
+- Optional `enabled?: boolean` (default `true`), `maxLogs?: number` (`1..10000`, default `1000`), and `maxBytes?: number` (`16384..16777216`, default `2097152`) bound retention.
+- Optional `categories?: readonly string[]` (`1..8` unique labels, `1..24` UTF-8 bytes each, normalized to uppercase) predeclares fixed category filters; channels declaring `2..4` categories also unlock the aligned multi-column swimlane view in the Hub Web Console.
+- Optional `transform?: (input: LogChannelInput) => LogChannelInput | null` normalizes, redacts, or enriches (`summary`, `category`, `level`, `status`, `durationMs`) records at capture time after `source.sequence` deduplication; returning `null` drops noisy records while advancing the source watermark, and thrown exceptions safely fall back to the sanitized original record.
+- With `createVehicleLogChannel()` from `react-native-debug-toolkit/presets/vehicle`, you can override the title, categories, and storage limits. The preset owns its `transform` so an override cannot bypass PIN redaction.
+
 ## Sidebar tab order
 
-To put Vehicle logs first and Network second, set `tabOrder: ['channel.vehicle', 'network']` alongside `logChannels`. The sidebar lists the specified entries first and keeps the default order for the rest. An omitted field or empty array keeps the default order for all entries.
+To put a custom channel first and Network second, set `tabOrder: ['channel.ble', 'network']` alongside `logChannels`. The sidebar lists the specified entries first and keeps the default order for the rest. An omitted field or empty array keeps the default order for all entries.
 
-`tabOrder` accepts a readonly array of `FeatureKey` values: built-in keys such as `network`, `tabs`, and `viewInspector`, or custom log channel keys such as `channel.vehicle`. A channel key uses the configured channel ID. The sidebar skips unregistered channels and disabled entries. Invalid and repeated keys produce a configuration issue at the corresponding array index.
+`tabOrder` accepts a readonly array of `FeatureKey` values: built-in keys such as `network`, `tabs`, and `viewInspector`, or custom log channel keys such as `channel.ble`. A channel key uses the configured channel ID. The sidebar skips unregistered channels and disabled entries. Invalid and repeated keys produce a configuration issue at the corresponding array index.
 
 ## View inspector
 
@@ -126,13 +135,11 @@ Static data comprises items/currentId/scopeKey/contextLabel/isAuthenticated/curr
 
 Items alone are viewable, with switching disabled until onSwitch exists. onSwitch alone still yields an empty list. The callback receives the original generic account object, including business fields; only explicitly provided display fields are shown, and whole accounts are not persisted. Without current authentication data, a recent successful selection is not evidence of login.
 
-Switches are serial. Honor `signal.aborted` and pass the signal to cancellable business operations. Scope changes, removal/replacement of the target account object, suspend and disposal invalidate the operation; late results cannot commit recent IDs or success. Feedback changes to currentId/currentDetails/isAuthenticated/contextLabel do not cancel their own switch. Keep unchanged account objects stable.
+Switches are serial. Honor `signal.aborted` and pass the signal to cancellable business operations. Scope changes, removal/replacement of the target account object, and disposal invalidate the operation; late results cannot commit recent IDs or success. Feedback changes to currentId/currentDetails/isAuthenticated/contextLabel do not cancel their own switch. Keep unchanged account objects stable. `onSuccess` failures are notification errors, not a reason to undo an already committed login.
 
-onRollback can compensate a started operation that fails or becomes superseded; the SDK cannot undo authentication itself. No new switch begins until the old callback and compensation finish. onSuccess failures are notification errors, not a reason to roll back an already committed login. Callback errors remain visible. A business promise that never settles cannot be forcibly cancelled.
+`debug.accounts.switchTo(id)` returns `{ status: 'success' | 'error' | 'superseded' | 'disabled' | 'busy' | 'not_configured' | 'not_found', error? }`. Recent-ID hydration for nonempty accounts participates in ready; an empty page does not wait for future accounts.
 
-`debug.accounts.switchTo(id)` returns success/error/superseded/disabled/busy/not_configured/not_found. `suspend()` blocks new switches and cancels the current one; `resume()` permits new switches; `waitForIdle()` waits for callbacks and compensation, not just signal abortion. Recent-ID hydration for nonempty accounts participates in ready; an empty page does not wait for future accounts.
-
-`debug.environment.switchTo(id)` uses the configured environment controller, so SDK URL rewriting, persisted selection, the launcher badge, and `environment.onChange` stay in sync. An unavailable or disabled environment feature leaves the action inert.
+`debug.environment.switchTo(id)` returns `Promise<EnvironmentSwitchResult>` (`{ status: 'success' | 'not_found' | 'busy' | 'disabled' | 'error', error? }`) and uses the configured environment controller, keeping SDK URL rewriting, persisted selection, the launcher badge, and `environment.onChange` in sync.
 
 ## Custom pages and Context
 
