@@ -11,6 +11,7 @@ const { resolveCliHubCandidates } = require('../resolveEndpoint');
 const { listAllSessions, readContext, HubReadError } = require('../httpClient');
 const { parseDiagnoseTime, resolveDiagnoseTarget } = require('../diagnoseTargetResolver');
 const { materializeDiagnoseDecision, materializeHubFailure } = require('../diagnoseActionState');
+const { projectContextEventSummary } = require('../eventSummary');
 
 const MAX_ATTEMPTS = 12;
 const MAX_WARNINGS = 12;
@@ -333,6 +334,8 @@ function mapContextFailure(failure, nextState, io) {
 
 function buildEvidenceResult(decision, evidenceState, context, io) {
   const warnings = mergeWarnings(context.completeness.warnings, io.warnings, MAX_WARNINGS);
+  const rawEvents = context.events || [];
+  const events = io.summary ? rawEvents.map(projectContextEventSummary) : rawEvents;
   return {
     schemaVersion: 1,
     state: 'evidence_ready',
@@ -352,7 +355,7 @@ function buildEvidenceResult(decision, evidenceState, context, io) {
     window: context.window,
     context: {
       contentTrust: 'untrusted',
-      events: context.events || [],
+      events,
     },
     completeness: {
       matched: context.completeness.matched,
@@ -503,6 +506,7 @@ async function diagnoseCommand(options, dependencies = {}) {
       warnings: mergeWarnings(irrelevantWarnings, [], MAX_WARNINGS),
       attempted,
       allowZeroMatchEvidence: hasExplicitSession(options, resumed.state) && hasExplicitTime(options, resumed.state),
+      summary: Boolean(options.summary),
     });
   } catch (err) {
     return finalizeDiagnoseResult(invalidResponse(err.message || 'diagnose failed', []));

@@ -2,7 +2,7 @@
 name: react-native-debug-toolkit
 description: Use when a React Native app is running or has just run and the user wants Debug Toolkit evidence for a crash, blank screen, freeze, failed request, incorrect runtime behavior, or recent device logs. Also use to continue an in-progress Debug Toolkit diagnosis after the user confirms an action, gives a time, or identifies a target device. Do not use for compile, build, type-check, unit-test, or static code-review failures.
 ---
-<!-- skill-template-version: 1 -->
+<!-- skill-template-version: 2 -->
 
 # React Native runtime diagnostics
 
