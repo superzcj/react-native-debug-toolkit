@@ -8,6 +8,7 @@ const { EventEmitter } = require('node:events');
 const { DatabaseSync } = require('node:sqlite');
 const { SessionStore } = require('../src/storage/sessionStore');
 const { handleStream } = require('../src/server/routes');
+const { getSourceIp } = require('../src/server/httpUtils');
 const { MAX_BATCH_BYTES, MAX_STORAGE_BYTES } = require('../src/protocol/constants');
 const { createHubServer } = require('../src/server/hubServer');
 const packageVersion = require('../../../package.json').version;
@@ -566,6 +567,50 @@ describe('Hub transport and storage backpressure', () => {
       fs.rmSync(dataDir, { recursive: true, force: true });
     }
   });
+
+  it('uses forwarded client IP from local reverse proxies for sourceIp and deviceId', async () => {
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'debug-toolkit-proxy-ip-'));
+    const server = createHubServer({ dataDir, bindAddress: '127.0.0.1', port: 0 });
+    const started = await server.start();
+    const port = started.address.port;
+    const device = { platform: 'ios', manufacturer: 'Apple', model: 'iPhone', osVersion: '18', nativeApplicationId: appId };
+    try {
+      const first = await request(port, 'POST', `/api/v1/apps/${appId}/sessions`, {
+        protocolVersion: 3, sessionId: '123e4567-e89b-42d3-a456-426614174001', startedAt: Date.now(), clientAckThrough: 0, device,
+      }, { 'x-forwarded-for': '172.16.55.101, 127.0.0.1' });
+      const second = await request(port, 'POST', `/api/v1/apps/${appId}/sessions`, {
+        protocolVersion: 3, sessionId: '123e4567-e89b-42d3-a456-426614174002', startedAt: Date.now(), clientAckThrough: 0, device,
+      }, { 'x-real-ip': '172.16.55.102' });
+
+      expect(first.status).toBe(201);
+      expect(second.status).toBe(201);
+      expect(first.body.deviceId).not.toBe(second.body.deviceId);
+      expect(first.body.deviceId).toContain('172-16-55-101');
+      expect(second.body.deviceId).toContain('172-16-55-102');
+
+      const list = await request(port, 'GET', `/api/v1/apps/${appId}/sessions`);
+      const ips = list.body.sessions.map(s => s.sourceIp).sort();
+      expect(ips).toEqual(['172.16.55.101', '172.16.55.102']);
+    } finally {
+      await server.stop();
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+});
+
+it('ignores forwarded headers for non-loopback peers and invalid IP values', () => {
+  expect(getSourceIp({
+    socket: { remoteAddress: '::ffff:172.16.55.88' },
+    headers: { 'x-forwarded-for': '10.0.0.1' },
+  })).toBe('172.16.55.88');
+  expect(getSourceIp({
+    socket: { remoteAddress: '::1' },
+    headers: { 'x-forwarded-for': 'not-an-ip' },
+  })).toBe('::1');
+  expect(getSourceIp({
+    socket: { remoteAddress: '127.0.0.1' },
+    headers: { 'x-forwarded-for': '::ffff:172.16.55.99' },
+  })).toBe('172.16.55.99');
 });
 
 it('waits for SSE drain and destroys a stream after five seconds of renewed backpressure', () => {

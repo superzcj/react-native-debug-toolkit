@@ -1,5 +1,7 @@
 'use strict';
 
+const net = require('net');
+
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
 
 function sendJson(res, statusCode, payload) {
@@ -50,10 +52,21 @@ function sendError(res, code, message, details, suggestedAction) {
   sendJson(res, status || 500, createErrorResponse(code, message, details, suggestedAction));
 }
 
+function normalizeIp(value) {
+  if (!value || typeof value !== 'string') return '';
+  const trimmed = value.trim();
+  return trimmed.startsWith('::ffff:') ? trimmed.slice(7) : trimmed;
+}
+
 function getSourceIp(req) {
-  const addr = req.socket?.remoteAddress || '';
-  if (addr.startsWith('::ffff:')) return addr.slice(7);
-  return addr || 'unknown';
+  const remote = normalizeIp(req.socket?.remoteAddress || '');
+  if (remote === '127.0.0.1' || remote === '::1') {
+    const forwarded = req.headers?.['x-forwarded-for'];
+    const first = Array.isArray(forwarded) ? forwarded[0] : forwarded?.split(',')[0];
+    const candidate = normalizeIp(first || req.headers?.['x-real-ip'] || '');
+    if (net.isIP(candidate)) return candidate;
+  }
+  return remote || 'unknown';
 }
 
 function parsePath(pathname, prefix) {
