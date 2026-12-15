@@ -75,6 +75,7 @@ function runPostinstallSync(options = {}) {
   const result = syncSkillFiles(root, {
     overwriteOutdated: true,
     overwriteModified: false,
+    respectGitignore: true,
   });
 
   return {
