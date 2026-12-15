@@ -37,7 +37,7 @@ describe('Hub development and AI setup', () => {
       expect(first).toMatchObject({ status: 'current', exitCode: 0 });
       expect(second).toMatchObject({ status: 'current', exitCode: 0 });
       const skill = fs.readFileSync(skillPath, 'utf8');
-      expect(skill).toContain('runtime diagnostics');
+      expect(skill).toContain('运行时日志诊断');
       expect(skill).toContain('npx --no-install debug-toolkit diagnose');
       expect(skill).toContain('--hub');
       expect(skill).not.toContain('DEBUG_TOOLKIT_LOCAL_HUB_ENDPOINT');

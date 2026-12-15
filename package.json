@@ -77,6 +77,7 @@
     "build": "bob build",
     "lint": "eslint \"src/**/*.{js,ts,tsx}\" \"node/**/*.js\" \"bin/**/*.js\"",
     "prepare": "bob build",
+    "postinstall": "node ./node/hub/src/cli/postinstall.js",
     "demo:api": "npm --prefix Demo run demo:api"
   },
   "bin": {

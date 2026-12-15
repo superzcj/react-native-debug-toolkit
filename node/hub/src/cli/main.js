@@ -42,6 +42,31 @@ function readIntegerOption(args, name, errors) {
   return Number(raw);
 }
 
+const VALUE_OPTIONS = new Set([
+  '--endpoint', '--hub', '--app-id', '--session', '--through', '--since', '--until',
+  '--since-sequence', '--at', '--target-match', '--resume-token', '--type', '--severity',
+  '--text', '--order', '--limit', '--around', '--duration-ms', '--url', '--bind',
+  '--port', '--data-dir', '--advertise-url', '--locale',
+]);
+
+function extractPositionalArgs(args) {
+  const positionals = [];
+  for (let i = 1; i < args.length; i += 1) {
+    const token = args[i];
+    if (VALUE_OPTIONS.has(token)) {
+      if (i + 1 < args.length && !isFlagToken(args[i + 1])) {
+        i += 1;
+      }
+      continue;
+    }
+    if (token === '-h' || isFlagToken(token)) {
+      continue;
+    }
+    positionals.push(token);
+  }
+  return positionals;
+}
+
 function parseArgs(args) {
   const command = args[0] || '';
   const subcommand = args[1] || '';
@@ -63,6 +88,14 @@ function parseArgs(args) {
     preferStale: hasFlag(args, '--prefer-stale'),
     targetMatch: readOption(args, '--target-match', undefined, argumentErrors),
     resumeToken: readOption(args, '--resume-token', undefined, argumentErrors),
+    summary: hasFlag(args, '--summary'),
+    full: hasFlag(args, '--full'),
+    type: readOption(args, '--type', undefined, argumentErrors),
+    severity: readOption(args, '--severity', undefined, argumentErrors),
+    text: readOption(args, '--text', undefined, argumentErrors),
+    order: readOption(args, '--order', undefined, argumentErrors),
+    limit: readIntegerOption(args, '--limit', argumentErrors),
+    around: readIntegerOption(args, '--around', argumentErrors),
     check: hasFlag(args, '--check'),
     update: hasFlag(args, '--update'),
     durationMs: readIntegerOption(args, '--duration-ms', argumentErrors),
@@ -88,7 +121,8 @@ function printHelp() {
     + '  hub dev                   Run a local Hub for App development\n'
     + '  init                      Enable AI runtime diagnostics in this repository\n'
     + '  diagnose                  Find Hub/App/Session and return bounded evidence\n'
-    + '  inspect <entryId>         Read full event record (AI/advanced)\n'
+    + '  events                    Query session events (compact 1-line summary by default)\n'
+    + '  inspect <id...>           Read full event record(s) (+ optional --around neighbors)\n'
     + '  tail                      Subscribe to live events (AI/advanced)\n'
     + '\n'
     + 'Common options:\n'
@@ -105,8 +139,20 @@ function printHelp() {
     + 'diagnose options:\n'
     + '  --at <iso>                Instant (expands to ±5 minutes, offset-bearing ISO)\n'
     + '  --since/--until <iso>     Explicit occurrence-time range\n'
-    + '  --target-match <text>     Device/App/IP description after CONFIRM_TARGET\n'
+    + '  --target-match <text>     Match account, VIN/item, note, device, App, or IP\n'
+    + '  --summary                 Compact each context event to a one-line summary\n'
     + '  --resume-token <token>    Opaque continuation from a previous result\n'
+    + '\n'
+    + 'events / inspect options:\n'
+    + '  --type <type>             Event type or channel (e.g. network, channel.vehicle)\n'
+    + '  --severity <level>        Filter severity (debug, info, warn, error, fatal)\n'
+    + '  --text <keyword>          Substring filter over event payloads\n'
+    + '  --limit <n>               Max events to return (1..200, default 50)\n'
+    + '  --order <asc|desc>        Sort order (desc requires single --type, no cursor)\n'
+    + '  --since-sequence <n>      Return events after this sequence\n'
+    + '  --through <n>             Upper sequence bound (inclusive)\n'
+    + '  --around <n>              Include n neighboring summaries before/after inspect entry\n'
+    + '  --full                    Return full raw payloads instead of one-line summaries\n'
     + '\n'
     + 'tail options:\n'
     + '  --since-sequence <n>      Resume after this sequence\n'
@@ -144,7 +190,8 @@ function printDiagnoseHelp() {
     + '  --since/--until <iso>     Occurrence-time range\n'
     + '  --allow-stale             Allow stale Sessions\n'
     + '  --prefer-stale            Prefer stale Sessions\n'
-    + '  --target-match <text>     Continuation answer after CONFIRM_TARGET\n'
+    + '  --target-match <text>     Match account, VIN/item, note, device, App, or IP\n'
+    + '  --summary                 Compact each context event to a one-line summary\n'
     + '  --resume-token <token>    Opaque continuation token\n'
     + '\n'
     + formatDiagnoseContractHelp()
@@ -282,6 +329,7 @@ async function main(argv) {
       preferStale: parsed.preferStale,
       targetMatch: parsed.targetMatch,
       resumeToken: parsed.resumeToken,
+      summary: parsed.summary,
       localHubEndpoint: localOverride.value,
     }));
   }
@@ -291,10 +339,25 @@ async function main(argv) {
     if (tailError) { process.stderr.write(`${tailError}\n`); return { exitCode: 2 }; }
   }
 
-  if (parsed.command !== 'inspect' && parsed.command !== 'tail') {
+  if (parsed.command !== 'inspect' && parsed.command !== 'tail' && parsed.command !== 'events') {
     process.stderr.write('Unknown command: ' + parsed.command + '\n');
     printHelp();
     return { exitCode: 1 };
+  }
+
+  if (parsed.argumentErrors.length > 0) {
+    const first = parsed.argumentErrors[0];
+    if (parsed.command === 'inspect' || parsed.command === 'events') {
+      process.stdout.write(JSON.stringify({
+        ok: false,
+        code: 'INVALID_ARGUMENT',
+        message: first.message,
+        exitCode: 2,
+      }, null, 2) + '\n');
+    } else {
+      process.stderr.write(`INVALID_ARGUMENT: ${first.message}\n`);
+    }
+    return { exitCode: 2 };
   }
 
   if (!parsed.appId) {
@@ -325,10 +388,23 @@ async function main(argv) {
   }
   parsed.endpoint = normalizeEndpoint(resolved.endpoint) || resolved.endpoint;
 
+  if (parsed.command === 'events') {
+    const { eventsCommand, formatEventsCompactText } = require('./commands/events');
+    const result = await eventsCommand(parsed);
+    if (result.ok && !parsed.json && !parsed.full) {
+      process.stdout.write(formatEventsCompactText(result) + '\n');
+    } else {
+      process.stdout.write(JSON.stringify(result, null, 2) + '\n');
+    }
+    return { exitCode: result.exitCode };
+  }
+
   if (parsed.command === 'inspect') {
-    parsed.entryId = args[1];
-    if (!parsed.entryId) {
-      process.stderr.write('Usage: debug-toolkit inspect <entryId>\n');
+    const entryIds = extractPositionalArgs(args);
+    parsed.entryIds = entryIds;
+    parsed.entryId = entryIds[0] || null;
+    if (entryIds.length === 0) {
+      process.stderr.write('Usage: debug-toolkit inspect <entryId> [entryId2 ...] [--around <n>] [--full]\n');
       return { exitCode: 2 };
     }
     const { inspectCommand } = require('./commands/inspect');

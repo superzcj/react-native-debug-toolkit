@@ -106,7 +106,7 @@ function createResumeState(options = {}) {
       prefer: Boolean(options.preferStale),
     },
     selected: { hub: null, appId: null, sessionId: null },
-    targetMatch: null,
+    targetMatch: options.targetMatch || null,
     targetConfirmationUsed: false,
     sessionReleasedForCapture: false,
     attempts: { ...EMPTY_ATTEMPTS },

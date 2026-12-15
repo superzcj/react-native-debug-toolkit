@@ -86,13 +86,78 @@ function escapeDisplayLabel(text) {
     .slice(0, 256);
 }
 
+function extractSessionMetaTokens(session) {
+  if (!session || typeof session !== 'object') return [];
+  const out = [];
+  if (typeof session.note === 'string' && session.note) out.push(session.note);
+  const meta = session.meta && typeof session.meta === 'object' ? session.meta : null;
+  if (meta) {
+    if (meta.account && typeof meta.account === 'object') {
+      if (typeof meta.account.id === 'string' && meta.account.id) out.push(meta.account.id);
+      if (typeof meta.account.label === 'string' && meta.account.label) out.push(meta.account.label);
+    }
+    if (Array.isArray(meta.items)) {
+      for (const item of meta.items) {
+        if (!item || typeof item !== 'object') continue;
+        if (typeof item.id === 'string' && item.id) out.push(item.id);
+        if (typeof item.label === 'string' && item.label) out.push(item.label);
+        if (typeof item.detail === 'string' && item.detail) out.push(item.detail);
+      }
+    }
+    if (Array.isArray(meta.tags)) {
+      for (const tag of meta.tags) {
+        if (typeof tag === 'string' && tag) out.push(tag);
+      }
+    } else if (meta.tags && typeof meta.tags === 'object') {
+      for (const [k, v] of Object.entries(meta.tags)) {
+        if (typeof k === 'string' && k) out.push(k);
+        if (typeof v === 'string' && v) out.push(v);
+      }
+    }
+  }
+  const channels = session.device && Array.isArray(session.device.logChannels) ? session.device.logChannels : [];
+  for (const ch of channels) {
+    if (!ch || typeof ch !== 'object') continue;
+    if (typeof ch.id === 'string' && ch.id) out.push(ch.id);
+    if (typeof ch.title === 'string' && ch.title) out.push(ch.title);
+  }
+  return out;
+}
+
+function getSessionAccountLabel(session) {
+  const account = session?.meta?.account;
+  if (!account || typeof account !== 'object') return null;
+  if (typeof account.label === 'string' && account.label.trim()) return account.label.trim();
+  if (typeof account.id === 'string' && account.id.trim()) return account.id.trim();
+  return null;
+}
+
+function formatSessionMetaSuffix(session) {
+  const parts = [];
+  const account = getSessionAccountLabel(session);
+  if (account) parts.push(account);
+  const items = Array.isArray(session?.meta?.items) ? session.meta.items : [];
+  const primaryItem = items.find((item) => item && item.active) || items[0];
+  if (primaryItem && typeof primaryItem === 'object') {
+    const itemText = [primaryItem.id, primaryItem.label]
+      .filter((v) => typeof v === 'string' && v.trim())
+      .join(' ');
+    if (itemText) parts.push(itemText);
+  }
+  if (typeof session?.note === 'string' && session.note.trim()) {
+    parts.push(session.note.trim().slice(0, 48));
+  }
+  return parts;
+}
+
 function makeFinalTargetCandidate({ endpoint, appId, session }, resumeState) {
   const selected = deriveResumeState(resumeState, {
     select: { hub: endpoint, appId, sessionId: session.sessionId },
   });
   if (!selected.ok) throw new Error(selected.message);
   const device = session.device || {};
-  const labelText = escapeDisplayLabel(`${device.model || device.platform || 'device'} / ${appId}`);
+  const labelParts = [device.model || device.platform || 'device', appId, ...formatSessionMetaSuffix(session)];
+  const labelText = escapeDisplayLabel(labelParts.join(' / '));
   return {
     candidate: {
       control: {
@@ -136,7 +201,17 @@ function distanceToWindow(session, window) {
 
 function rowMatchesTokens(row, tokens) {
   const d = row.session.device || {};
-  const fields = [row.appId, d.platform, d.model, d.appVersion, d.osVersion, d.manufacturer, d.buildNumber, row.session.sourceIp]
+  const fields = [
+    row.appId,
+    d.platform,
+    d.model,
+    d.appVersion,
+    d.osVersion,
+    d.manufacturer,
+    d.buildNumber,
+    row.session.sourceIp,
+    ...extractSessionMetaTokens(row.session),
+  ]
     .filter((v) => typeof v === 'string' && v)
     .map((v) => v.toLocaleLowerCase());
   return tokens.every((t) => fields.some((f) => f.includes(t)));
@@ -156,19 +231,22 @@ function buildMatchAttempted(tokens, matchCount) {
   }];
 }
 
-function buildCandidateSummary(candidates) {
+function buildCandidateSummary(candidates, rows = null) {
   const facetMaps = {};
   const add = (key, val) => {
     if (!val) return;
     if (!facetMaps[key]) facetMaps[key] = new Map();
     facetMaps[key].set(val, (facetMaps[key].get(val) || 0) + 1);
   };
-  for (const c of candidates) {
+  for (let i = 0; i < candidates.length; i += 1) {
+    const c = candidates[i];
     add('app', c.control.appId);
     add('platform', c.device.platform);
     add('model', c.device.model);
     add('version', c.device.appVersion);
     add('sourceIp', c.control.sourceIp);
+    const account = rows && rows[i] ? getSessionAccountLabel(rows[i].session) : null;
+    if (account) add('account', account);
     const bucketMs = c.observed.eventTimeRange?.until ? parseIsoInstant(c.observed.eventTimeRange.until) : null;
     if (bucketMs != null) {
       const bucket = Math.floor(bucketMs / FIFTEEN_MIN_MS) * FIFTEEN_MIN_MS;
@@ -248,7 +326,7 @@ function finalizeCandidates(rows, resumeState, time, nowMs) {
   if (built.length <= MAX_SELECTION) {
     return { kind: 'selection', candidates, total: built.length };
   }
-  const summary = buildCandidateSummary(candidates);
+  const summary = buildCandidateSummary(candidates, rows);
   return fact('candidate_budget_exceeded', time, { candidates, facets: summary.facets, examples: summary.examples });
 }
 
@@ -281,6 +359,23 @@ function resolveDiagnoseTarget({ hubs, options = {}, resumeState, nowMs }) {
     rows = sessionRows;
   }
 
+  let targetMatchValidated = null;
+  if (targetMatchText && !explicitSession) {
+    const validated = validateTargetMatchInput(targetMatchText);
+    if (!validated.ok) return toInvalidResult(validated);
+    targetMatchValidated = validated;
+    const matched = rows.filter((r) => rowMatchesTokens(r, validated.tokens));
+    if (matched.length === 0) {
+      return {
+        kind: 'terminal',
+        code: 'TARGET_AMBIGUOUS',
+        message: 'Target match did not identify a unique Session',
+        attempted: buildMatchAttempted(validated.tokens, 0),
+      };
+    }
+    rows = matched;
+  }
+
   if (new Set(rows.map((r) => `${r.hub}\0${r.appId}`)).size > 1) {
     if (timeParse.explicit) {
       const relevantHubs = new Set(rows.filter((r) => isTimeRelevant(r.session)).map((r) => r.hub));
@@ -289,26 +384,6 @@ function resolveDiagnoseTarget({ hubs, options = {}, resumeState, nowMs }) {
       const activeHubs = new Set(rows.filter((r) => r.session.connectionState === 'active').map((r) => r.hub));
       if (activeHubs.size === 1) rows = rows.filter((r) => activeHubs.has(r.hub));
     }
-  }
-
-  if (targetMatchText) {
-    const validated = validateTargetMatchInput(targetMatchText);
-    if (!validated.ok) return toInvalidResult(validated);
-    let pool = rows;
-    if (timeParse.explicit || confirmTargetUsed) {
-      const relevant = pool.filter((r) => isTimeRelevant(r.session));
-      if (relevant.length) pool = relevant;
-    }
-    const matched = pool.filter((r) => rowMatchesTokens(r, validated.tokens));
-    if (matched.length !== 1) {
-      return {
-        kind: 'terminal',
-        code: 'TARGET_AMBIGUOUS',
-        message: 'Target match did not identify a unique Session',
-        attempted: buildMatchAttempted(validated.tokens, matched.length),
-      };
-    }
-    rows = matched;
   }
 
   if (timeParse.explicit && !explicitSession) {
@@ -350,6 +425,15 @@ function resolveDiagnoseTarget({ hubs, options = {}, resumeState, nowMs }) {
     const s = rows[0].session;
     const empty = explicitSession ? !isTimeRelevant(s) : (!hasRetainedEvents(s) || !isTimeRelevant(s));
     if (empty) return fact(s.syncState === 'paused' ? 'paused_empty' : 'empty_session', timeParse);
+  }
+
+  if (targetMatchValidated && confirmTargetUsed && rows.length > MAX_SELECTION) {
+    return {
+      kind: 'terminal',
+      code: 'TARGET_AMBIGUOUS',
+      message: 'Target match did not identify a unique Session',
+      attempted: buildMatchAttempted(targetMatchValidated.tokens, rows.length),
+    };
   }
 
   return finalizeCandidates(rows, state, timeParse, nowMs);

@@ -7,12 +7,14 @@ const path = require('path');
 const { spawn } = require('child_process');
 
 const EXEC_PREFIX = ['npx', '--no-install', 'debug-toolkit'];
-const ALLOWED_SUBCOMMANDS = new Set(['diagnose', 'inspect', 'tail', 'hub']);
+const ALLOWED_SUBCOMMANDS = new Set(['diagnose', 'events', 'inspect', 'tail', 'hub']);
 const VALUE_FLAGS = new Set([
   '--hub', '--endpoint', '--app-id', '--session', '--at', '--since', '--until',
   '--resume-token', '--target-match', '--duration-ms', '--time-basis',
+  '--type', '--severity', '--text', '--limit', '--order', '--around',
+  '--since-sequence', '--through',
 ]);
-const BOOLEAN_FLAGS = new Set(['--allow-stale', '--prefer-stale', '--json', '--follow']);
+const BOOLEAN_FLAGS = new Set(['--allow-stale', '--prefer-stale', '--json', '--follow', '--summary', '--full']);
 
 function normalizeEndpoint(value) {
   if (typeof value !== 'string' || !value) return '';
@@ -116,6 +118,9 @@ function createCliBroker(options = {}) {
     for (let i = EXEC_PREFIX.length + 1; i < argv.length; i += 1) {
       const token = argv[i];
       if (token === 'dev' && subcommand === 'hub') {
+        continue;
+      }
+      if (subcommand === 'inspect' && !token.startsWith('--')) {
         continue;
       }
       if (!token.startsWith('--')) {

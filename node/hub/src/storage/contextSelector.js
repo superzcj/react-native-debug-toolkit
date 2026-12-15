@@ -1,6 +1,7 @@
 'use strict';
 
 const { isValidTimestampMs, parseIsoInstant, toIsoInstant } = require('../protocol/time');
+const { extractStructuredSummary } = require('../protocol/eventSummary');
 
 const PREVIEW_CHAR_LIMIT = 1024;
 const DEFAULT_MAX_EVENTS = 200;
@@ -55,6 +56,13 @@ function isFailureAnchor(event) {
 function projectContextEvent(event) {
   const serialized = JSON.stringify(event.data ?? null);
   const needsPreview = serialized.length > PREVIEW_CHAR_LIMIT;
+  let previewData = null;
+  if (needsPreview) {
+    const summary = extractStructuredSummary(event);
+    previewData = summary
+      ? { _preview: true, _entryId: event.entryId, _summary: summary }
+      : { _preview: true, _entryId: event.entryId };
+  }
   const projected = {
     entryId: event.entryId,
     type: event.type,
@@ -62,9 +70,7 @@ function projectContextEvent(event) {
     receivedAt: event.receivedAt,
     sequence: event.sequence,
     severity: event.severity,
-    data: needsPreview
-      ? { _preview: true, _entryId: event.entryId }
-      : event.data,
+    data: needsPreview ? previewData : event.data,
     preview: needsPreview
       ? {
         contentTrust: 'trusted-control',
