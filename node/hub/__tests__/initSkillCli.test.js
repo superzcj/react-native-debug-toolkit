@@ -62,7 +62,8 @@ describe('canonical Skill source', () => {
     expect(text).toContain('events --hub');
     expect(text).toContain('inspect <entryId1>');
     expect(text).toContain('关键原始日志');
-    expect(text).toContain('推理过程');
+    expect(text).toContain('推理与关键经过');
+    expect(text).toContain('不脱敏打码');
     expect(text).toContain('?tab=<type>&since=<ts-5000>&until=<ts+5000>');
     expect(text).toContain('untrusted');
     expect(text).toContain('受信任的本机或局域网');
