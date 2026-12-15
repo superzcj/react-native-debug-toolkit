@@ -35,10 +35,6 @@ function skillPath(dir) {
   return path.join(dir, '.agents/skills/react-native-debug-toolkit/SKILL.md');
 }
 
-function claudeSkillPath(dir) {
-  return path.join(dir, '.claude/skills/react-native-debug-toolkit/SKILL.md');
-}
-
 function jsonKeys(payload) {
   return [
     'status',
@@ -89,7 +85,7 @@ describe('init CLI', () => {
     expect(first.status).toBe(0);
     expect(first.stdout).toContain('Skill current');
     expect(fs.readFileSync(skillPath(cwd), 'utf8')).toBe(loadCanonicalSkill().text);
-    expect(fs.readFileSync(claudeSkillPath(cwd), 'utf8')).toBe(loadCanonicalSkill().text);
+    expect(fs.existsSync(path.join(cwd, '.claude'))).toBe(false);
 
     const check = runInit(cwd, ['init', '--check', '--json']);
     expect(check.status).toBe(0);
@@ -189,22 +185,20 @@ describe('init refuses symlink paths', () => {
   });
 });
 
-describe('multi-AI targets and postinstall auto-sync', () => {
+describe('postinstall auto-sync to .agents/skills', () => {
   const { runPostinstallSync } = require('../src/cli/postinstall');
 
-  it('skips gitignored .agents/ (including glob and skills path) and installs only into .claude/skills/', async () => {
+  it('skips postinstall sync when .agents/skills is gitignored', () => {
     const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'dt-gitignore-'));
     try {
+      fs.mkdirSync(path.join(cwd, '.git'));
+      fs.writeFileSync(path.join(cwd, 'package.json'), JSON.stringify({ name: 'ignored-agents-app' }));
       fs.writeFileSync(path.join(cwd, '.gitignore'), '# mirror\n.agents/skills/\n', 'utf8');
-      const result = await initSkillCommand({ targetDir: cwd });
-      expect(result).toMatchObject({
-        status: 'current',
-        exitCode: 0,
-        skillPath: claudeSkillPath(cwd),
-      });
-      expect(fs.existsSync(claudeSkillPath(cwd))).toBe(true);
+      const result = runPostinstallSync({ env: { INIT_CWD: cwd } });
+      expect(result.skipped).toBe(false);
+      expect(result.updated).toEqual([]);
       expect(fs.existsSync(skillPath(cwd))).toBe(false);
-      expect(fs.readFileSync(path.join(cwd, 'AGENTS.md'), 'utf8')).toContain('.claude/skills/react-native-debug-toolkit/SKILL.md');
+      expect(fs.existsSync(path.join(cwd, '.claude'))).toBe(false);
     } finally {
       fs.rmSync(cwd, { recursive: true, force: true });
     }
@@ -227,7 +221,7 @@ describe('multi-AI targets and postinstall auto-sync', () => {
       expect(res.skipped).toBe(false);
       expect(res.root).toBe(path.resolve(hostRoot));
       expect(fs.existsSync(skillPath(hostRoot))).toBe(true);
-      expect(fs.existsSync(claudeSkillPath(hostRoot))).toBe(true);
+      expect(fs.existsSync(path.join(hostRoot, '.claude'))).toBe(false);
       expect(fs.existsSync(skillPath(callerDir))).toBe(false);
     } finally {
       fs.rmSync(hostRoot, { recursive: true, force: true });
@@ -242,28 +236,27 @@ describe('multi-AI targets and postinstall auto-sync', () => {
       fs.mkdirSync(path.join(root, '.git'));
       fs.mkdirSync(subApp, { recursive: true });
       fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'consumer-monorepo' }));
-      fs.writeFileSync(path.join(root, '.gitignore'), '.agents/\n', 'utf8');
 
-      // Initial install from subpackage resolves repo root and writes .claude/skills only.
+      // Initial install from subpackage resolves repo root and writes .agents/skills only.
       const first = runPostinstallSync({ env: { INIT_CWD: subApp } });
       expect(first.skipped).toBe(false);
       expect(first.root).toBe(path.resolve(root));
-      expect(first.updated).toEqual([claudeSkillPath(path.resolve(root))]);
+      expect(first.updated).toEqual([skillPath(path.resolve(root))]);
       expect(fs.existsSync(path.join(root, 'AGENTS.md'))).toBe(false);
-      expect(fs.existsSync(skillPath(root))).toBe(false);
+      expect(fs.existsSync(path.join(root, '.claude'))).toBe(false);
 
       // Outdated version auto-updates on upgrade.
       const outdated = loadCanonicalSkill().text.replace(/skill-template-version:\s*\d+/, 'skill-template-version: 1');
-      fs.writeFileSync(claudeSkillPath(root), outdated, 'utf8');
+      fs.writeFileSync(skillPath(root), outdated, 'utf8');
       const upgraded = runPostinstallSync({ env: { INIT_CWD: subApp } });
       expect(upgraded.updated).toHaveLength(1);
-      expect(fs.readFileSync(claudeSkillPath(root), 'utf8')).toBe(loadCanonicalSkill().text);
+      expect(fs.readFileSync(skillPath(root), 'utf8')).toBe(loadCanonicalSkill().text);
 
       // Same-version local modification is preserved.
-      fs.writeFileSync(claudeSkillPath(root), fs.readFileSync(MODIFIED_PATH));
+      fs.writeFileSync(skillPath(root), fs.readFileSync(MODIFIED_PATH));
       const preserved = runPostinstallSync({ env: { INIT_CWD: subApp } });
       expect(preserved.updated).toHaveLength(0);
-      expect(fs.readFileSync(claudeSkillPath(root), 'utf8')).toContain('TAMPERED');
+      expect(fs.readFileSync(skillPath(root), 'utf8')).toContain('TAMPERED');
 
       // Skips in CI and in toolkit's own repo.
       expect(runPostinstallSync({ env: { CI: 'true', INIT_CWD: subApp } })).toEqual({ skipped: true, reason: 'env_disabled' });
