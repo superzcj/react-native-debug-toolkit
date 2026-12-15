@@ -120,7 +120,7 @@ function createCliBroker(options = {}) {
       if (token === 'dev' && subcommand === 'hub') {
         continue;
       }
-      if (subcommand === 'inspect' && seen.size === 0 && !token.startsWith('--')) {
+      if (subcommand === 'inspect' && !token.startsWith('--')) {
         continue;
       }
       if (!token.startsWith('--')) {

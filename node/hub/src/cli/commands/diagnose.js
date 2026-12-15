@@ -11,7 +11,7 @@ const { resolveCliHubCandidates } = require('../resolveEndpoint');
 const { listAllSessions, readContext, HubReadError } = require('../httpClient');
 const { parseDiagnoseTime, resolveDiagnoseTarget } = require('../diagnoseTargetResolver');
 const { materializeDiagnoseDecision, materializeHubFailure } = require('../diagnoseActionState');
-const { projectContextEventSummary } = require('../eventSummary');
+const { projectContextEventSummary } = require('../../protocol/eventSummary');
 
 const MAX_ATTEMPTS = 12;
 const MAX_WARNINGS = 12;

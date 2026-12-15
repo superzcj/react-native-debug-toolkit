@@ -1,7 +1,7 @@
 'use strict';
 
 const { isValidTimestampMs, parseIsoInstant, toIsoInstant } = require('../protocol/time');
-const { extractStructuredSummary } = require('../cli/eventSummary');
+const { extractStructuredSummary } = require('../protocol/eventSummary');
 
 const PREVIEW_CHAR_LIMIT = 1024;
 const DEFAULT_MAX_EVENTS = 200;

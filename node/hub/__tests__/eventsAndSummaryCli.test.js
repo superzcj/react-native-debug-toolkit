@@ -9,7 +9,7 @@ const { PROTOCOL_VERSION } = require('../src/protocol/constants');
 const { createResumeState } = require('../src/cli/diagnoseResumeToken');
 const { resolveDiagnoseTarget } = require('../src/cli/diagnoseTargetResolver');
 const { projectContextEvent } = require('../src/storage/contextSelector');
-const { extractStructuredSummary } = require('../src/cli/eventSummary');
+const { extractStructuredSummary } = require('../src/protocol/eventSummary');
 
 const BIN = path.join(__dirname, '../../../bin/debug-toolkit.js');
 const APP_ID = 'com.example.vehicle';
@@ -306,8 +306,8 @@ describe('events summary, inspect --around, diagnose --summary, and preview summ
     ]);
     expect(compactRes.status).toBe(0);
     expect(compactRes.stdout).toContain(`session=${sessionId} count=1`);
-    expect(compactRes.stdout).toContain('#3 ');
-    expect(compactRes.stdout).toContain('[channel.vehicle/error]');
+    expect(compactRes.stdout).toContain('tz=UTC');
+    expect(compactRes.stdout).toMatch(/#3 \d{2}:\d{2}:\d{2}\.\d{3}Z \[channel\.vehicle\/error\]/);
     expect(compactRes.stdout).toContain('unlock command timeout');
     expect(compactRes.stdout).toContain('[+]');
 
@@ -354,7 +354,7 @@ describe('events summary, inspect --around, diagnose --summary, and preview summ
     expect(payload.after[0]).toMatchObject({ sequence: 3, category: '4G' });
 
     const batchRes = await runCli([
-      'inspect', `${sessionId}:2`, `${sessionId}:3`, '--hub', endpoint, '--app-id', APP_ID, '--around', '1',
+      'inspect', '--hub', endpoint, '--app-id', APP_ID, `${sessionId}:2`, `${sessionId}:3`, '--around', '1',
     ]);
     expect(batchRes.status).toBe(0);
     const batch = JSON.parse(batchRes.stdout);
@@ -420,7 +420,7 @@ describe('events summary, inspect --around, diagnose --summary, and preview summ
     expect(largeConsole.data._summary).toContain('fatal sync error');
   });
 
-  it('rejects invalid severity and sequence bounds on events command', async () => {
+  it('rejects invalid severity, sequence bounds, malformed entryIds, and CLI integer parse errors with consistent JSON', async () => {
     const badSeverity = await runCli([
       'events', '--hub', endpoint, '--app-id', APP_ID, '--session', sessionId, '--severity', 'warning',
     ]);
@@ -432,5 +432,29 @@ describe('events summary, inspect --around, diagnose --summary, and preview summ
     ]);
     expect(badSeq.status).toBe(2);
     expect(JSON.parse(badSeq.stdout)).toMatchObject({ ok: false, code: 'INVALID_ARGUMENT' });
+
+    const badLimit = await runCli([
+      'events', '--hub', endpoint, '--app-id', APP_ID, '--session', sessionId, '--limit', 'abc', '--json',
+    ]);
+    expect(badLimit.status).toBe(2);
+    expect(JSON.parse(badLimit.stdout)).toMatchObject({ ok: false, code: 'INVALID_ARGUMENT' });
+
+    const badAround = await runCli([
+      'inspect', '--hub', endpoint, '--app-id', APP_ID, `${sessionId}:1`, '--around', 'abc',
+    ]);
+    expect(badAround.status).toBe(2);
+    expect(JSON.parse(badAround.stdout)).toMatchObject({ ok: false, code: 'INVALID_ARGUMENT' });
+
+    const emptySessionEntry = await runCli([
+      'inspect', '--hub', endpoint, '--app-id', APP_ID, ':1',
+    ]);
+    expect(emptySessionEntry.status).toBe(2);
+    expect(JSON.parse(emptySessionEntry.stdout)).toMatchObject({ ok: false, code: 'INVALID_ARGUMENT' });
+
+    const sciSeqEntry = await runCli([
+      'inspect', '--hub', endpoint, '--app-id', APP_ID, `${sessionId}:1e2`,
+    ]);
+    expect(sciSeqEntry.status).toBe(2);
+    expect(JSON.parse(sciSeqEntry.stdout)).toMatchObject({ ok: false, code: 'INVALID_ARGUMENT' });
   });
 });

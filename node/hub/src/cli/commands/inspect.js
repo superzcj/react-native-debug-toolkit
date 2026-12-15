@@ -2,18 +2,22 @@
 
 const { hubGet, apiPath } = require('../httpClient');
 const { getExitCode } = require('../../protocol/errors');
-const { projectEventSummary } = require('../eventSummary');
+const { projectEventSummary } = require('../../protocol/eventSummary');
 
 const MAX_AROUND = 20;
 const MAX_BATCH_ENTRIES = 10;
 
 async function inspectSingleEntry({ endpoint, appId, entryId, around, full }) {
   const colonIdx = entryId.lastIndexOf(':');
-  if (colonIdx < 0) {
+  if (colonIdx <= 0) {
     return { ok: false, entryId, code: 'INVALID_ARGUMENT', message: 'Invalid entryId format. Expected sessionId:sequence', exitCode: 2 };
   }
   const sessionId = entryId.slice(0, colonIdx);
-  const sequence = Number(entryId.slice(colonIdx + 1));
+  const seqStr = entryId.slice(colonIdx + 1);
+  if (!/^\d+$/.test(seqStr)) {
+    return { ok: false, entryId, code: 'INVALID_ARGUMENT', message: 'Invalid sequence in entryId', exitCode: 2 };
+  }
+  const sequence = Number(seqStr);
   if (!Number.isSafeInteger(sequence) || sequence < 1) {
     return { ok: false, entryId, code: 'INVALID_ARGUMENT', message: 'Invalid sequence in entryId', exitCode: 2 };
   }

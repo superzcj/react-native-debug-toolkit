@@ -3,7 +3,7 @@
 const { hubGet, apiPath } = require('../httpClient');
 const { getExitCode } = require('../../protocol/errors');
 const { SEVERITIES } = require('../../protocol/constants');
-const { projectEventSummary } = require('../eventSummary');
+const { projectEventSummary } = require('../../protocol/eventSummary');
 
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 200;
@@ -140,17 +140,18 @@ async function eventsCommand(options) {
 function formatEventTimeShort(timestamp, receivedAt) {
   if (typeof timestamp === 'number' && Number.isFinite(timestamp)) {
     try {
-      return new Date(timestamp).toISOString().slice(11, 23);
+      return `${new Date(timestamp).toISOString().slice(11, 23)}Z`;
     } catch { /* fallback below */ }
   }
   if (typeof receivedAt === 'string' && receivedAt.length >= 23) {
-    return receivedAt.slice(11, 23);
+    const suffix = receivedAt.endsWith('Z') ? 'Z' : '';
+    return `${receivedAt.slice(11, 23)}${suffix}`;
   }
-  return '--:--:--.---';
+  return '--:--:--.---Z';
 }
 
 function formatEventsCompactText(result) {
-  const header = `session=${result.sessionId} count=${result.count} hasMore=${result.hasMore} nextSequence=${result.nextSequence ?? 'none'} (entryId=${result.sessionId}:<seq>)`;
+  const header = `session=${result.sessionId} count=${result.count} hasMore=${result.hasMore} nextSequence=${result.nextSequence ?? 'none'} tz=UTC (entryId=${result.sessionId}:<seq>)`;
   if (!Array.isArray(result.events) || result.events.length === 0) {
     return `${header}\n(no matching events)`;
   }

@@ -42,6 +42,31 @@ function readIntegerOption(args, name, errors) {
   return Number(raw);
 }
 
+const VALUE_OPTIONS = new Set([
+  '--endpoint', '--hub', '--app-id', '--session', '--through', '--since', '--until',
+  '--since-sequence', '--at', '--target-match', '--resume-token', '--type', '--severity',
+  '--text', '--order', '--limit', '--around', '--duration-ms', '--url', '--bind',
+  '--port', '--data-dir', '--advertise-url', '--locale',
+]);
+
+function extractPositionalArgs(args) {
+  const positionals = [];
+  for (let i = 1; i < args.length; i += 1) {
+    const token = args[i];
+    if (VALUE_OPTIONS.has(token)) {
+      if (i + 1 < args.length && !isFlagToken(args[i + 1])) {
+        i += 1;
+      }
+      continue;
+    }
+    if (token === '-h' || isFlagToken(token)) {
+      continue;
+    }
+    positionals.push(token);
+  }
+  return positionals;
+}
+
 function parseArgs(args) {
   const command = args[0] || '';
   const subcommand = args[1] || '';
@@ -124,6 +149,8 @@ function printHelp() {
     + '  --text <keyword>          Substring filter over event payloads\n'
     + '  --limit <n>               Max events to return (1..200, default 50)\n'
     + '  --order <asc|desc>        Sort order (desc requires single --type, no cursor)\n'
+    + '  --since-sequence <n>      Return events after this sequence\n'
+    + '  --through <n>             Upper sequence bound (inclusive)\n'
     + '  --around <n>              Include n neighboring summaries before/after inspect entry\n'
     + '  --full                    Return full raw payloads instead of one-line summaries\n'
     + '\n'
@@ -320,7 +347,16 @@ async function main(argv) {
 
   if (parsed.argumentErrors.length > 0) {
     const first = parsed.argumentErrors[0];
-    process.stderr.write(`INVALID_ARGUMENT: ${first.message}\n`);
+    if (parsed.command === 'inspect' || parsed.command === 'events') {
+      process.stdout.write(JSON.stringify({
+        ok: false,
+        code: 'INVALID_ARGUMENT',
+        message: first.message,
+        exitCode: 2,
+      }, null, 2) + '\n');
+    } else {
+      process.stderr.write(`INVALID_ARGUMENT: ${first.message}\n`);
+    }
     return { exitCode: 2 };
   }
 
@@ -364,11 +400,7 @@ async function main(argv) {
   }
 
   if (parsed.command === 'inspect') {
-    const entryIds = [];
-    for (let i = 1; i < args.length; i += 1) {
-      if (args[i].startsWith('--')) break;
-      entryIds.push(args[i]);
-    }
+    const entryIds = extractPositionalArgs(args);
     parsed.entryIds = entryIds;
     parsed.entryId = entryIds[0] || null;
     if (entryIds.length === 0) {
