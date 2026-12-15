@@ -56,11 +56,14 @@ describe('canonical Skill source', () => {
     expect(text.match(/skill-template-version/g)).toHaveLength(1);
     const body = text.replace(/^---[\s\S]*?---\s*/, '').replace(/<!--[\s\S]*?-->/g, ' ');
     expect(body.trim().split(/\s+/).length).toBeLessThanOrEqual(450);
-    expect(body.trim().length).toBeLessThanOrEqual(2200);
+    expect(body.trim().length).toBeLessThanOrEqual(2600);
     expect(text).not.toMatch(/protocolVersion|HUB_VERSION|4\.0\.\d/);
     expect(text).toContain('diagnose --summary');
     expect(text).toContain('events --hub');
     expect(text).toContain('inspect <entryId1>');
+    expect(text).toContain('关键原始日志');
+    expect(text).toContain('推理过程');
+    expect(text).toContain('?tab=<type>&since=<ts-5000>&until=<ts+5000>');
     expect(text).toContain('untrusted');
     expect(text).toContain('受信任的本机或局域网');
     expect(text).toContain('严禁公网暴露');
@@ -91,7 +94,7 @@ describe('init CLI', () => {
     expect(check.status).toBe(0);
     const payload = JSON.parse(check.stdout);
     expect(jsonKeys(payload)).toBe(true);
-    expect(payload).toMatchObject({ status: 'current', installedVersion: '2', exitCode: 0 });
+    expect(payload).toMatchObject({ status: 'current', installedVersion: '3', exitCode: 0 });
   });
 
   it('reports missing, outdated, modified, and invalid statuses', () => {
