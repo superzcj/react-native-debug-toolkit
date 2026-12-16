@@ -14,9 +14,9 @@ const { extractStructuredSummary } = require('../src/protocol/eventSummary');
 const BIN = path.join(__dirname, '../../../bin/debug-toolkit.js');
 const APP_ID = 'com.example.vehicle';
 
-function runCli(args) {
+function runCli(args, extraEnv = {}) {
   return new Promise((resolve, reject) => {
-    const env = { ...process.env };
+    const env = { ...process.env, ...extraEnv };
     delete env.NODE_OPTIONS;
     delete env.JEST_WORKER_ID;
     const child = spawn(process.execPath, [BIN, ...args], { env });
@@ -220,6 +220,7 @@ describe('events summary, inspect --around, diagnose --summary, and preview summ
   let dataDir;
   let endpoint;
   let sessionId;
+  let baseTs;
 
   beforeAll(async () => {
     dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dt-events-cli-'));
@@ -248,7 +249,7 @@ describe('events summary, inspect --around, diagnose --summary, and preview summ
       },
     });
     expect(patched.ok).toBe(true);
-    const baseTs = Date.now() - 10_000;
+    baseTs = Date.now() - 10_000;
     const ing = await sendJson('POST', `${endpoint}/api/v1/apps/${APP_ID}/sessions/${sessionId}/events`, {
       protocolVersion: PROTOCOL_VERSION,
       firstSequence: 1,
@@ -299,17 +300,35 @@ describe('events summary, inspect --around, diagnose --summary, and preview summ
     }
   });
 
-  it('queries events in compact text by default, JSON with --json, and full mode with --full', async () => {
+  it('queries events in local compact text by default, supports --tz utc, JSON with --json, and full mode with --full', async () => {
+    const seq3Ts = baseTs + 2000;
+    const shanghaiExpected = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Shanghai',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      fractionalSecondDigits: 3,
+      hour12: false,
+    }).format(new Date(seq3Ts));
+
     const compactRes = await runCli([
       'events', '--hub', endpoint, '--app-id', APP_ID, '--session', sessionId,
       '--type', 'channel.vehicle', '--text', 'timeout',
-    ]);
+    ], { TZ: 'Asia/Shanghai' });
     expect(compactRes.status).toBe(0);
     expect(compactRes.stdout).toContain(`session=${sessionId} count=1`);
-    expect(compactRes.stdout).toContain('tz=UTC');
-    expect(compactRes.stdout).toMatch(/#3 \d{2}:\d{2}:\d{2}\.\d{3}Z \[channel\.vehicle\/error\]/);
+    expect(compactRes.stdout).toContain('tz=+08:00');
+    expect(compactRes.stdout).toContain(`#3 ${shanghaiExpected} [channel.vehicle/error]`);
     expect(compactRes.stdout).toContain('unlock command timeout');
     expect(compactRes.stdout).toContain('[+]');
+
+    const utcRes = await runCli([
+      'events', '--hub', endpoint, '--app-id', APP_ID, '--session', sessionId,
+      '--type', 'channel.vehicle', '--text', 'timeout', '--tz', 'utc',
+    ], { TZ: 'Asia/Shanghai' });
+    expect(utcRes.status).toBe(0);
+    expect(utcRes.stdout).toContain('tz=UTC');
+    expect(utcRes.stdout).toMatch(/#3 \d{2}:\d{2}:\d{2}\.\d{3}Z \[channel\.vehicle\/error\]/);
 
     const summaryRes = await runCli([
       'events', '--hub', endpoint, '--app-id', APP_ID, '--session', sessionId,
@@ -365,7 +384,7 @@ describe('events summary, inspect --around, diagnose --summary, and preview summ
     expect(batch.entries[1].after[0]).toMatchObject({ sequence: 4, type: 'console' });
   });
 
-  it('compacts diagnose context events with --summary and includes _summary in large structured previews', async () => {
+  it('compacts diagnose context events with --summary and formats state/navigation/channel summaries cleanly', async () => {
     const diagRes = await runCli([
       'diagnose', '--hub', endpoint, '--target-match', '15639297874', '--summary',
     ]);
@@ -404,9 +423,48 @@ describe('events summary, inspect --around, diagnose --summary, and preview summ
       data: { storeId: 'vehicleStore', action: 'setLockState' },
     })).toBe('vehicleStore: setLockState');
     expect(extractStructuredSummary({
+      type: 'state',
+      data: { storeId: 'vehicle', action: 'change', summary: 'locked: true→false, power: off→on' },
+    })).toBe('vehicle: locked: true→false, power: off→on');
+    expect(extractStructuredSummary({
+      type: 'state',
+      data: { storeId: 'counter', action: 'add', summary: 'count: 1→2' },
+    })).toBe('counter: add · count: 1→2');
+    expect(extractStructuredSummary({
+      type: 'state',
+      data: { storeId: 'vehicle', action: 'change' },
+    })).toBe('vehicle');
+    expect(extractStructuredSummary({
       type: 'navigation',
       data: { path: '/home', to: '/vehicle/detail' },
     })).toBe('/home -> /vehicle/detail');
+    expect(extractStructuredSummary({
+      type: 'navigation',
+      data: { action: 'change' },
+    })).toBe('');
+
+    const twoLineVehicleSummary = [
+      'App->BT data_fields=0x84 type=Command opcode=0x21 uuid=74219834-abcd-1234-ef56-000000000055 vin=MELONPOC000000055',
+      'BT->App data_fields=0x84 type=Response opcode=0x21 status=0x00 ok=true rtt=118ms ack_seq=19283',
+    ].join('\n');
+    expect(twoLineVehicleSummary.length).toBeGreaterThan(180);
+    const extractedVehicle = extractStructuredSummary({
+      type: 'channel.vehicle',
+      data: { category: 'BLE', summary: twoLineVehicleSummary },
+    });
+    expect(extractedVehicle).toContain('App->BT data_fields=0x84');
+    expect(extractedVehicle).toContain('BT->App data_fields=0x84');
+    expect(extractedVehicle).toContain('rtt=118ms ack_seq=19283');
+    expect(extractedVehicle.endsWith('…')).toBe(false);
+
+    const fallbackFromRawMessage = extractStructuredSummary({
+      type: 'channel.vehicle',
+      data: {
+        category: 'BLE',
+        message: '12-15 16:20:23.012 [Info] AppBleLog: App->BT cmd=UNLOCK\n12-15 16:20:23.130 [Info] AppBleLog: BT->App ok=true rtt=118ms',
+      },
+    });
+    expect(fallbackFromRawMessage).toBe('[BLE] App->BT cmd=UNLOCK BT->App ok=true rtt=118ms');
 
     const largeConsole = projectContextEvent({
       entryId: 's:2',
@@ -420,12 +478,18 @@ describe('events summary, inspect --around, diagnose --summary, and preview summ
     expect(largeConsole.data._summary).toContain('fatal sync error');
   });
 
-  it('rejects invalid severity, sequence bounds, malformed entryIds, and CLI integer parse errors with consistent JSON', async () => {
+  it('rejects invalid severity, tz, sequence bounds, malformed entryIds, and CLI integer parse errors with consistent JSON', async () => {
     const badSeverity = await runCli([
       'events', '--hub', endpoint, '--app-id', APP_ID, '--session', sessionId, '--severity', 'warning',
     ]);
     expect(badSeverity.status).toBe(2);
     expect(JSON.parse(badSeverity.stdout)).toMatchObject({ ok: false, code: 'INVALID_ARGUMENT' });
+
+    const badTz = await runCli([
+      'events', '--hub', endpoint, '--app-id', APP_ID, '--session', sessionId, '--tz', 'Asia/Shanghai',
+    ]);
+    expect(badTz.status).toBe(2);
+    expect(JSON.parse(badTz.stdout)).toMatchObject({ ok: false, code: 'INVALID_ARGUMENT' });
 
     const badSeq = await runCli([
       'events', '--hub', endpoint, '--app-id', APP_ID, '--session', sessionId, '--since-sequence', 'abc',

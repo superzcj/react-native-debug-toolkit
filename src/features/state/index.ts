@@ -7,6 +7,7 @@ import { createObservableStore } from '../../utils/createObservableStore';
 import { sanitizeDebugLogEntry } from '../../utils/deviceReport';
 import { observeSource } from '../../utils/observeSource';
 import { StateLogTab } from './StateLogTab';
+import { summarizeStateDiff } from './summarizeStateDiff';
 import { t } from '../../i18n';
 
 export interface StateFeatureConfig { maxLogs?: number; adapters?: readonly StateAdapter[] }
@@ -17,7 +18,8 @@ export interface StateFeature extends DebugFeature<StateLogEntry[]>, FeatureDriv
 function summarizeState(items: StateLogEntry[]): FeatureSummary {
   const count = items.length;
   const last = count > 0 ? items[count - 1] : undefined;
-  const latestLabel = last ? [last.action, last.storeId].filter(Boolean).join(' @ ') || undefined : undefined;
+  const lastDetail = last ? (last.summary || (last.action !== 'change' ? last.action : '')) : '';
+  const latestLabel = last ? [lastDetail, last.storeId].filter(Boolean).join(' @ ') || undefined : undefined;
   return {
     capabilityText: t('summary.state'),
     count,
@@ -45,7 +47,15 @@ export function createStateFeature(config: StateFeatureConfig = {}, onAppend?: (
   const record = (storeId: string, event: StateEvent) => {
     if (!current()) { return; }
     const snapshot = sanitizeDebugLogEntry(event) as StateEvent;
-    const entry = { ...snapshot, storeId, id: String(nextId++), timestamp: Date.now() };
+    const explicitSummary = typeof snapshot.summary === 'string' ? snapshot.summary.trim() : '';
+    const summary = explicitSummary || summarizeStateDiff(snapshot.before, snapshot.after, snapshot.action);
+    const entry: StateLogEntry = {
+      ...snapshot,
+      ...(summary ? { summary } : {}),
+      storeId,
+      id: String(nextId++),
+      timestamp: Date.now(),
+    };
     store.push(entry, config.maxLogs ?? 200);
     onAppend?.(entry);
     status();
