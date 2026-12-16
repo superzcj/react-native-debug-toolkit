@@ -46,7 +46,7 @@ const VALUE_OPTIONS = new Set([
   '--endpoint', '--hub', '--app-id', '--session', '--through', '--since', '--until',
   '--since-sequence', '--at', '--target-match', '--resume-token', '--type', '--severity',
   '--text', '--order', '--limit', '--around', '--duration-ms', '--url', '--bind',
-  '--port', '--data-dir', '--advertise-url', '--locale',
+  '--port', '--data-dir', '--advertise-url', '--locale', '--tz',
 ]);
 
 function extractPositionalArgs(args) {
@@ -108,6 +108,7 @@ function parseArgs(args) {
     dataDir: readOption(args, '--data-dir', undefined, argumentErrors),
     advertiseUrl: readOption(args, '--advertise-url', undefined, argumentErrors),
     locale: readOption(args, '--locale', undefined, argumentErrors),
+    tz: readOption(args, '--tz', undefined, argumentErrors),
     help: hasFlag(args, '--help') || hasFlag(args, '-h'),
     json: hasFlag(args, '--json'),
     entryId: null,
@@ -152,6 +153,7 @@ function printHelp() {
     + '  --since-sequence <n>      Return events after this sequence\n'
     + '  --through <n>             Upper sequence bound (inclusive)\n'
     + '  --around <n>              Include n neighboring summaries before/after inspect entry\n'
+    + '  --tz <local|utc>          Compact events timestamp timezone (default local; --since/--until use ISO)\n'
     + '  --full                    Return full raw payloads instead of one-line summaries\n'
     + '\n'
     + 'tail options:\n'
@@ -392,7 +394,7 @@ async function main(argv) {
     const { eventsCommand, formatEventsCompactText } = require('./commands/events');
     const result = await eventsCommand(parsed);
     if (result.ok && !parsed.json && !parsed.full) {
-      process.stdout.write(formatEventsCompactText(result) + '\n');
+      process.stdout.write(formatEventsCompactText(result, { tz: parsed.tz }) + '\n');
     } else {
       process.stdout.write(JSON.stringify(result, null, 2) + '\n');
     }

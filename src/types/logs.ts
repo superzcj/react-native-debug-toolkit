@@ -29,6 +29,7 @@ export interface StateEvent {
   action: string;
   before: unknown;
   after: unknown;
+  summary?: string;
 }
 
 export interface StateLogEntry extends StateEvent {

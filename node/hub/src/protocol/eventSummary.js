@@ -1,13 +1,20 @@
 'use strict';
 
 const MAX_SUMMARY_CHARS = 180;
+const CHANNEL_MAX_SUMMARY_CHARS = 320;
 const DETAIL_THRESHOLD_CHARS = 240;
+const CHANNEL_MESSAGE_PREFIX_RE = /^\s*(?:\d{4}-)?\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?\s+\[[A-Za-z]+\]\s+[A-Za-z0-9_.-]+:\s*/gm;
 
 function cleanLine(value, maxLen = MAX_SUMMARY_CHARS) {
   if (typeof value !== 'string') return '';
   const collapsed = value.replace(/\s+/g, ' ').trim();
   if (!collapsed) return '';
   return collapsed.length > maxLen ? `${collapsed.slice(0, maxLen - 1)}…` : collapsed;
+}
+
+function stripChannelMessagePrefixes(message) {
+  if (typeof message !== 'string') return '';
+  return message.replace(CHANNEL_MESSAGE_PREFIX_RE, '');
 }
 
 function readErrorText(error) {
@@ -58,10 +65,16 @@ function extractStructuredSummary(event) {
 
   if (typeof event.type === 'string' && event.type.startsWith('channel.')) {
     const category = typeof data.category === 'string' && data.category.trim() ? data.category.trim() : '';
-    const text = cleanLine(data.summary || data.message || data.title || '');
+    const hasSummary = typeof data.summary === 'string' && data.summary.trim().length > 0;
+    const rawText = hasSummary
+      ? data.summary
+      : (typeof data.message === 'string' && data.message.trim()
+        ? stripChannelMessagePrefixes(data.message)
+        : (data.title || ''));
+    const text = cleanLine(rawText, CHANNEL_MAX_SUMMARY_CHARS);
     if (!text) return '';
     if (category && !text.toLowerCase().includes(category.toLowerCase())) {
-      return cleanLine(`[${category}] ${text}`);
+      return cleanLine(`[${category}] ${text}`, CHANNEL_MAX_SUMMARY_CHARS);
     }
     return text;
   }
@@ -104,15 +117,20 @@ function extractStructuredSummary(event) {
     if (from && to && from !== to) return cleanLine(`${from} -> ${to}`);
     if (to) return cleanLine(String(to));
     if (from) return cleanLine(String(from));
-    if (typeof data.action === 'string') return cleanLine(data.action);
+    if (typeof data.action === 'string' && data.action !== 'change') return cleanLine(data.action);
     return '';
   }
 
   if (event.type === 'state') {
     const store = data.storeId || data.store || data.storeName || data.name || '';
-    const action = typeof data.action === 'string' ? data.action : (data.action?.type || '');
+    const summary = typeof data.summary === 'string' ? data.summary.trim() : '';
+    if (summary) {
+      return cleanLine(store ? `${store}: ${summary}` : summary);
+    }
+    const rawAction = typeof data.action === 'string' ? data.action : (data.action?.type || '');
+    const action = rawAction && rawAction !== 'change' ? rawAction : '';
     if (store && action) return cleanLine(`${store}: ${action}`);
-    return cleanLine(String(store || action || data.summary || ''));
+    return cleanLine(String(store || action || ''));
   }
 
   if (event.type === 'track') {
@@ -178,7 +196,9 @@ function projectContextEventSummary(event) {
 }
 
 module.exports = {
+  CHANNEL_MAX_SUMMARY_CHARS,
   cleanLine,
+  stripChannelMessagePrefixes,
   extractStructuredSummary,
   summarizeEventData,
   projectEventSummary,

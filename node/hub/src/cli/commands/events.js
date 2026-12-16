@@ -7,6 +7,7 @@ const { projectEventSummary } = require('../../protocol/eventSummary');
 
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 200;
+const TZ_MODES = ['local', 'utc'];
 
 function parseNonNegativeSeq(raw, flagName) {
   if (raw == null || raw === '') return { ok: true, value: undefined };
@@ -39,6 +40,7 @@ async function eventsCommand(options) {
     order,
     limit,
     full,
+    tz,
   } = options;
 
   if (!sessionId) {
@@ -46,6 +48,15 @@ async function eventsCommand(options) {
       ok: false,
       code: 'INVALID_ARGUMENT',
       message: '--session is required for events',
+      exitCode: 2,
+    };
+  }
+
+  if (tz !== undefined && !TZ_MODES.includes(tz)) {
+    return {
+      ok: false,
+      code: 'INVALID_ARGUMENT',
+      message: '--tz must be local or utc',
       exitCode: 2,
     };
   }
@@ -137,7 +148,29 @@ async function eventsCommand(options) {
   };
 }
 
-function formatEventTimeShort(timestamp, receivedAt) {
+function resolveEventEpochMs(timestamp, receivedAt) {
+  if (typeof timestamp === 'number' && Number.isFinite(timestamp)) {
+    return timestamp;
+  }
+  if (typeof receivedAt === 'string' && receivedAt.length > 0) {
+    const parsed = Date.parse(receivedAt);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return null;
+}
+
+function formatLocalOffset(epochMs) {
+  const date = new Date(epochMs);
+  if (Number.isNaN(date.getTime())) return 'local';
+  const offsetMinutes = -date.getTimezoneOffset();
+  const sign = offsetMinutes >= 0 ? '+' : '-';
+  const abs = Math.abs(offsetMinutes);
+  const hours = String(Math.floor(abs / 60)).padStart(2, '0');
+  const minutes = String(abs % 60).padStart(2, '0');
+  return `${sign}${hours}:${minutes}`;
+}
+
+function formatEventTimeUtc(timestamp, receivedAt) {
   if (typeof timestamp === 'number' && Number.isFinite(timestamp)) {
     try {
       return `${new Date(timestamp).toISOString().slice(11, 23)}Z`;
@@ -150,18 +183,50 @@ function formatEventTimeShort(timestamp, receivedAt) {
   return '--:--:--.---Z';
 }
 
-function formatEventsCompactText(result) {
-  const header = `session=${result.sessionId} count=${result.count} hasMore=${result.hasMore} nextSequence=${result.nextSequence ?? 'none'} tz=UTC (entryId=${result.sessionId}:<seq>)`;
+function formatEventTimeLocal(timestamp, receivedAt) {
+  const epochMs = resolveEventEpochMs(timestamp, receivedAt);
+  if (epochMs !== null) {
+    const date = new Date(epochMs);
+    if (!Number.isNaN(date.getTime())) {
+      const pad2 = (n) => String(n).padStart(2, '0');
+      const pad3 = (n) => String(n).padStart(3, '0');
+      return `${pad2(date.getHours())}:${pad2(date.getMinutes())}:${pad2(date.getSeconds())}.${pad3(date.getMilliseconds())}`;
+    }
+  }
+  return '--:--:--.---';
+}
+
+function resolveHeaderTzLabel(events, tzMode) {
+  if (tzMode === 'utc') return 'UTC';
+  if (Array.isArray(events)) {
+    for (const ev of events) {
+      const ms = resolveEventEpochMs(ev?.timestamp, ev?.receivedAt);
+      if (ms !== null) return formatLocalOffset(ms);
+    }
+  }
+  return formatLocalOffset(Date.now());
+}
+
+function formatEventsCompactText(result, options = {}) {
+  const tzMode = options?.tz === 'utc' ? 'utc' : 'local';
+  const tzLabel = resolveHeaderTzLabel(result.events, tzMode);
+  const header = `session=${result.sessionId} count=${result.count} hasMore=${result.hasMore} nextSequence=${result.nextSequence ?? 'none'} tz=${tzLabel} (entryId=${result.sessionId}:<seq>)`;
   if (!Array.isArray(result.events) || result.events.length === 0) {
     return `${header}\n(no matching events)`;
   }
   const lines = [header];
   for (const ev of result.events) {
-    const ts = formatEventTimeShort(ev.timestamp, ev.receivedAt);
+    const ts = tzMode === 'utc'
+      ? formatEventTimeUtc(ev.timestamp, ev.receivedAt)
+      : formatEventTimeLocal(ev.timestamp, ev.receivedAt);
     const more = ev.hasDetail ? ' [+]' : '';
     lines.push(`#${ev.sequence} ${ts} [${ev.type}/${ev.severity}] ${ev.summary}${more}`);
   }
   return lines.join('\n');
 }
 
-module.exports = { eventsCommand, formatEventsCompactText };
+module.exports = {
+  eventsCommand,
+  formatEventsCompactText,
+  formatLocalOffset,
+};

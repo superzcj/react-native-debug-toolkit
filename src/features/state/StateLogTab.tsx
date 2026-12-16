@@ -36,15 +36,16 @@ export function findStateChanges(prev: unknown, next: unknown): string[] {
   allKeys.forEach((key) => {
     const pv = (prev as Record<string, unknown>)[key];
     const nv = (next as Record<string, unknown>)[key];
+    if (Object.is(pv, nv)) {return;}
     // Skip action methods — only surface state field diffs.
-    if (typeof pv === 'function' || typeof nv === 'function') {return;}
+    if (typeof pv === 'function' || typeof nv === 'function' || pv === '[Function]' || nv === '[Function]') {return;}
     if (safeStringify(pv) !== safeStringify(nv)) {changed.push(key);}
   });
   return changed;
 }
 
 /**
- * List title = what changed (keys / named action).
+ * List title = precomputed diff summary (preferred), falling back to changed keys / named action for legacy records.
  * Store name belongs in the footer — same split as Navigation (route vs action).
  */
 export function resolveStateLogTitle(item: StateLogEntry): {
@@ -56,7 +57,16 @@ export function resolveStateLogTitle(item: StateLogEntry): {
   const changes = findStateChanges(item.before, item.after);
   const namedAction =
     item.action && !GENERIC_ACTIONS.has(item.action) ? item.action : null;
+  const summary = typeof item.summary === 'string' ? item.summary.trim() : '';
 
+  if (summary) {
+    return {
+      title: summary,
+      colorKey: namedAction ?? 'update',
+      namedAction,
+      changes,
+    };
+  }
   if (changes.length > 0) {
     return {
       title: changes.join(', '),
