@@ -291,6 +291,14 @@ export function FloatPanelView({
     ? filterFeatureSnapshot(activeFeature, activeSnapshot, searchQuery, snapshotFilterMode)
     : null;
 
+  const totalCount = Array.isArray(activeSnapshot) ? activeSnapshot.length : undefined;
+  const handleShowAll = isSeverityTab
+    ? () => {
+        dispatchFilters({ type: 'set-query', query: '' });
+        dispatchFilters({ type: 'set-level', level: 'debug' });
+      }
+    : undefined;
+
   // Render active feature content
   const renderFeatureContent = () => {
     if (tabs.length === 0) {
@@ -309,6 +317,8 @@ export function FloatPanelView({
           searchQuery={searchQuery}
           levelFilter={levelFilter}
           foldEnabled={activeFoldEnabled}
+          totalCount={totalCount}
+          onShowAll={handleShowAll}
         />
       );
     }

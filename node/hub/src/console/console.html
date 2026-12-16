@@ -1123,7 +1123,12 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
     return actual === level;
   }
   function severityMeetsLevel(event) {
-    return matchesChannelLevel(eventSeverityLevel(event), activeChannelLevels());
+    const actual = eventSeverityLevel(event);
+    const levels = activeChannelLevels();
+    if (actual === 'warn') {
+      return levels.includes('warn') || levels.includes('error');
+    }
+    return matchesChannelLevel(actual, levels);
   }
   function channelTime(timestamp) {
     const date = new Date(timestamp);

@@ -27,6 +27,8 @@ export interface DebugFeatureRenderProps<TSnapshot = unknown> {
   searchQuery?: string;
   levelFilter?: 'info' | 'error' | 'debug';
   foldEnabled?: boolean;
+  totalCount?: number;
+  onShowAll?: () => void;
   feature: DebugFeature<TSnapshot>;
 }
 

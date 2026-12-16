@@ -2,6 +2,7 @@
   "panel.channelTruncated": "Truncated · originally {{bytes}} bytes",
   "panel.channelNoLogs": "No logs received yet",
   "panel.channelHiddenLogs": "Logs hidden by the current filters ({{count}})",
+  "panel.showAll": "Show all",
   "common.cancel": "Cancel",
   "common.copy": "Copy",
   "common.send": "Send",

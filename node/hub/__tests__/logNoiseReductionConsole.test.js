@@ -162,6 +162,12 @@ describe('Hub Web Console PR2 noise reduction, readability, and timeline export'
     expect(api.renderChannelControls()).toContain('data-channel-level="debug"');
     expect(api.renderChannelControls()).toContain('id="channelFold"');
 
+    // Selecting Error alone on console/native includes warn (matching mobile Error filter semantics)
+    state.channelLevels = ['error'];
+    expect(api.filteredEvents().map((e) => e.sequence)).toEqual([4]);
+    state.channelLevels = ['info'];
+    expect(api.filteredEvents().map((e) => e.sequence)).toEqual([3]);
+
     state.channelLevels = ['info', 'error', 'debug'];
     const consoleRows = api.channelDisplayRows(api.filteredEvents());
     expect(consoleRows.map((e) => [e.sequence, e.folded || 1])).toEqual([
@@ -174,11 +180,16 @@ describe('Hub Web Console PR2 noise reduction, readability, and timeline export'
     expect(foldedHtml).toContain('class="fold-badge">×2 · 14:00:00.050–14:00:00.550</span>');
 
     state.selectedType = 'native';
+    events.push({ sequence: 8, timestamp: base + 3500, type: 'native', severity: 'warn', data: { level: 'warn', tag: 'Ble', message: 'retry warning' } });
+    setEvents(events);
     state.channelLevels = ['info', 'error'];
-    expect(api.filteredEvents().map((e) => e.sequence)).toEqual([7]);
+    expect(api.filteredEvents().map((e) => e.sequence)).toEqual([8, 7]);
+    state.channelLevels = ['error'];
+    expect(api.filteredEvents().map((e) => e.sequence)).toEqual([8, 7]);
     state.channelLevels = ['info', 'error', 'debug'];
     const nativeRows = api.channelDisplayRows(api.filteredEvents());
     expect(nativeRows.map((e) => [e.sequence, e.folded || 1])).toEqual([
+      [8, 1],
       [7, 1],
       [6, 2],
     ]);

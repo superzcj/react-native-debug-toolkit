@@ -81,6 +81,8 @@ export const ConsoleLogTab: React.FC<DebugFeatureRenderProps<ConsoleLogEntry[]>>
   snapshot,
   levelFilter = 'info',
   foldEnabled = true,
+  totalCount,
+  onShowAll,
 }) => {
   const rows = useMemo<ConsoleDisplayItem[]>(() => {
     const shouldFold = levelFilter === 'debug' && foldEnabled;
@@ -105,10 +107,14 @@ export const ConsoleLogTab: React.FC<DebugFeatureRenderProps<ConsoleLogEntry[]>>
     }));
   }, [snapshot, levelFilter, foldEnabled]);
 
+  const hasHiddenLogs = rows.length === 0 && typeof totalCount === 'number' && totalCount > 0;
+
   return (
     <LogListScreen
       data={rows}
-      emptyText={t('console.noLogs')}
+      emptyText={hasHiddenLogs ? t('panel.channelHiddenLogs', { count: totalCount }) : t('console.noLogs')}
+      emptyActionLabel={hasHiddenLogs && onShowAll ? t('panel.showAll') : undefined}
+      onEmptyAction={hasHiddenLogs ? onShowAll : undefined}
       renderRow={(row) => renderConsoleLogRow(row.entry, row.foldMeta)}
       renderDetailHeader={({ entry: item }) => (
         <>

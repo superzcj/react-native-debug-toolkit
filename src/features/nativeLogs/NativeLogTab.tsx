@@ -66,6 +66,8 @@ export const NativeLogTab: React.FC<DebugFeatureRenderProps<NativeLogEntry[]>> =
   snapshot,
   levelFilter = 'info',
   foldEnabled = true,
+  totalCount,
+  onShowAll,
 }) => {
   const rows = useMemo<NativeDisplayItem[]>(() => {
     const shouldFold = levelFilter === 'debug' && foldEnabled;
@@ -90,10 +92,14 @@ export const NativeLogTab: React.FC<DebugFeatureRenderProps<NativeLogEntry[]>> =
     }));
   }, [snapshot, levelFilter, foldEnabled]);
 
+  const hasHiddenLogs = rows.length === 0 && typeof totalCount === 'number' && totalCount > 0;
+
   return (
     <LogListScreen
       data={rows}
-      emptyText={t('native.noLogs')}
+      emptyText={hasHiddenLogs ? t('panel.channelHiddenLogs', { count: totalCount }) : t('native.noLogs')}
+      emptyActionLabel={hasHiddenLogs && onShowAll ? t('panel.showAll') : undefined}
+      onEmptyAction={hasHiddenLogs ? onShowAll : undefined}
       renderRow={(row) => renderNativeLogRow(row.entry, row.foldMeta)}
       renderDetailHeader={({ entry: item }) => (
         <>

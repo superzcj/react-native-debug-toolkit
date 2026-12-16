@@ -23,6 +23,8 @@ interface LogListScreenProps<T extends LogListItem> {
   renderDetailHeader?: (item: T) => React.ReactNode;
   renderDetailBody: (item: T) => React.ReactElement;
   emptyText: string;
+  emptyActionLabel?: string;
+  onEmptyAction?: () => void;
   reversed?: boolean;
 }
 
@@ -33,6 +35,8 @@ export function LogListScreen<T extends LogListItem>({
   renderDetailHeader,
   renderDetailBody,
   emptyText,
+  emptyActionLabel,
+  onEmptyAction,
   reversed = true,
 }: LogListScreenProps<T>) {
   const [selected, setSelected] = useState<T | null>(null);
@@ -58,6 +62,15 @@ export function LogListScreen<T extends LogListItem>({
           <View style={styles.emptyContainer}>
             <Text style={styles.emptyIcon}>—</Text>
             <Text style={styles.empty}>{emptyText}</Text>
+            {emptyActionLabel && onEmptyAction ? (
+              <TouchableOpacity
+                style={styles.emptyActionBtn}
+                onPress={onEmptyAction}
+                activeOpacity={0.7}
+              >
+                <Text style={styles.emptyActionText}>{emptyActionLabel}</Text>
+              </TouchableOpacity>
+            ) : null}
           </View>
         ) : (
           <FlatList
@@ -109,9 +122,21 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Colors.background },
   listWrap: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
   listContent: { padding: Spacing.SM },
-  emptyContainer: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  emptyContainer: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: Spacing.LG },
   emptyIcon: { fontSize: 32, color: Colors.textMuted, marginBottom: Spacing.XS },
   empty: { textAlign: 'center', color: Colors.textMuted, fontSize: FontSize.SM },
+  emptyActionBtn: {
+    marginTop: Spacing.SM,
+    paddingHorizontal: Spacing.MD,
+    paddingVertical: Spacing.XS,
+    borderRadius: Radius.SM,
+    backgroundColor: Colors.primaryGhost,
+  },
+  emptyActionText: {
+    fontSize: FontSize.SM,
+    fontWeight: FontWeight.semibold,
+    color: Colors.primary,
+  },
   card: {
     backgroundColor: Colors.surface,
     borderRadius: Radius.MD,

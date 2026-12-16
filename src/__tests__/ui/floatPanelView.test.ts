@@ -1,5 +1,8 @@
-import { Children, isValidElement, useEffect, useState, type ReactNode } from 'react';
+import { Children, isValidElement, useEffect, useReducer, useState, type ReactElement, type ReactNode } from 'react';
 import type { AnyDebugFeature } from '../../types';
+import { ConsoleLogTab } from '../../features/console/ConsoleLogTab';
+import { NativeLogTab } from '../../features/nativeLogs/NativeLogTab';
+import { LogListScreen } from '../../ui/shared/LogListScreen';
 import { FloatPanelView } from '../../ui/panel/FloatPanelView';
 import { getPreference } from '../../utils/debugPreferences';
 
@@ -9,7 +12,7 @@ jest.mock('react', () => ({
   useEffect: jest.fn(),
   useLayoutEffect: jest.fn(),
   useMemo: (create: () => unknown) => create(),
-  useReducer: (_: unknown, initial: unknown) => [initial, jest.fn()],
+  useReducer: jest.fn((_: unknown, initial: unknown) => [initial, jest.fn()]),
   useRef: (current: unknown) => ({ current }),
   useState: jest.fn(),
 }));
@@ -144,4 +147,90 @@ test('wires host hubStatus to FloatIcon streaming dot, DebugPanel header, and sk
   });
   expect(findByType(openedPaused, 'FloatIcon')).toMatchObject({ streaming: false });
   expect(findByType(openedPaused, 'DebugPanel')).toMatchObject({ syncLabel: 'Paused' });
+});
+
+test('passes totalCount and onShowAll to severity tabs and renders hidden-logs action when filtered empty', () => {
+  const dispatch = jest.fn();
+  jest.mocked(useReducer).mockImplementation((_: unknown, initial: unknown) => [initial, dispatch]);
+  const state: unknown[] = [];
+  let nextState = 0;
+  jest.mocked(useState).mockImplementation((initial?: unknown) => {
+    const index = nextState++;
+    if (!(index in state)) {
+      state[index] = typeof initial === 'function' ? initial() : initial;
+    }
+    return [state[index], (value: unknown) => { state[index] = value; }];
+  });
+  jest.mocked(getPreference).mockResolvedValue(null);
+
+  const renderContent = jest.fn(() => null);
+  const consoleFeature: AnyDebugFeature = {
+    name: 'console',
+    label: 'Console',
+    status: { phase: 'ready', issues: [] },
+    start: jest.fn(),
+    dispose: jest.fn(),
+    renderContent,
+    getSnapshot: () => [
+      { id: '1', timestamp: 1, level: 'log', data: ['debug-only'] },
+      { id: '2', timestamp: 2, level: 'log', data: ['debug-only-2'] },
+    ],
+  };
+
+  nextState = 0;
+  const tree = FloatPanelView({
+    features: [consoleFeature],
+    panelOpen: true,
+    onOpenPanel: jest.fn(),
+    onClosePanel: jest.fn(),
+    onClearAll: jest.fn(),
+  });
+
+  function findTabProps(node: ReactNode): Record<string, unknown> | undefined {
+    if (!isValidElement<Record<string, unknown>>(node)) return undefined;
+    if (node.type === renderContent) return node.props;
+    for (const child of Children.toArray(node.props.children as ReactNode)) {
+      const found = findTabProps(child);
+      if (found) return found;
+    }
+    return undefined;
+  }
+
+  const tabProps = findTabProps(tree);
+  expect(tabProps).toBeDefined();
+  expect(tabProps?.snapshot).toEqual([]);
+  expect(tabProps?.totalCount).toBe(2);
+  expect(typeof tabProps?.onShowAll).toBe('function');
+
+  (tabProps?.onShowAll as () => void)();
+  expect(dispatch).toHaveBeenCalledWith({ type: 'set-query', query: '' });
+  expect(dispatch).toHaveBeenCalledWith({ type: 'set-level', level: 'debug' });
+
+  const ConsoleRender = (ConsoleLogTab as unknown as { type: (p: Record<string, unknown>) => ReactNode }).type;
+  const consoleEmptyEl = ConsoleRender({
+    snapshot: [],
+    totalCount: 2,
+    onShowAll: tabProps?.onShowAll,
+    feature: consoleFeature,
+  });
+  expect(isValidElement(consoleEmptyEl) && consoleEmptyEl.type === LogListScreen).toBe(true);
+  expect((consoleEmptyEl as ReactElement<Record<string, unknown>>).props).toMatchObject({
+    emptyText: 'Logs hidden by the current filters (2)',
+    emptyActionLabel: 'Show all',
+    onEmptyAction: tabProps?.onShowAll,
+  });
+
+  const NativeRender = (NativeLogTab as unknown as { type: (p: Record<string, unknown>) => ReactNode }).type;
+  const nativeEmptyEl = NativeRender({
+    snapshot: [],
+    totalCount: 3,
+    onShowAll: tabProps?.onShowAll,
+    feature: feature('native'),
+  });
+  expect(isValidElement(nativeEmptyEl) && nativeEmptyEl.type === LogListScreen).toBe(true);
+  expect((nativeEmptyEl as ReactElement<Record<string, unknown>>).props).toMatchObject({
+    emptyText: 'Logs hidden by the current filters (3)',
+    emptyActionLabel: 'Show all',
+    onEmptyAction: tabProps?.onShowAll,
+  });
 });
