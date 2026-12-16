@@ -26,8 +26,8 @@ export interface NativeLogsFeatureConfig {
   maxLogs?: number;
   pollIntervalMs?: number;
   minLevel?: NativeLogEntry['level'];
-  includeTags?: Array<string | RegExp>;
-  excludeTags?: Array<string | RegExp>;
+  includeTags?: readonly (string | RegExp)[];
+  excludeTags?: readonly (string | RegExp)[];
 }
 
 function isBadNativeLevel(level?: string): boolean {
@@ -47,7 +47,7 @@ function summarizeNative(items: NativeLogEntry[]): FeatureSummary {
   };
 }
 
-function matchesPattern(value: string | undefined, patterns: Array<string | RegExp> | undefined): boolean {
+function matchesPattern(value: string | undefined, patterns: readonly (string | RegExp)[] | undefined): boolean {
   if (!value || !patterns?.length) return false;
   return patterns.some((p) => p instanceof RegExp ? new RegExp(p.source, p.flags).test(value) : value.includes(p));
 }

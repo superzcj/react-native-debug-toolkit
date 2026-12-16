@@ -208,5 +208,10 @@
   "web.type.native": "原生",
   "web.channelTruncated": "已截断 · 原 {bytes} 字节",
   "web.channelTextExport": "导出 .txt",
-  "web.channelRawExport": "导出原始 JSON"
+  "web.channelRawExport": "导出原始 JSON",
+  "web.foldPoll": "折叠轮询",
+  "web.foldPollTip": "将连续同路径的快速（<1秒）2xx GET/HEAD 轮询请求折叠为 ×N",
+  "web.exportTimeline": "导出时间线 (.txt)",
+  "web.exportTimelineTip": "按时间正序导出跨模块单行紧凑时间线 (.txt)",
+  "web.filterByTagHint": "按 [{tag}] 筛选"
 }

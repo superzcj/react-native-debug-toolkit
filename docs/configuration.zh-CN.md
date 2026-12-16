@@ -21,11 +21,11 @@
 | `network.excludeUrls` | `[]` | readonly (string 或 RegExp)[]；字符串按 URL 子串匹配。 |
 | `console.enabled` | `true` | boolean；页面与 JS console 采集。 |
 | `console.maxLogs` | `200` | 正安全整数；内存上限。 |
-| `native.enabled` | `true` | boolean；页面与受支持的原生日志采集。 |
+| `native.enabled` | `true` | boolean；页面与受支持的原生日志采集（Android 覆盖当前进程 logcat；iOS 仅挂载 `RCTAddLogFunction`，无 tag 且不捕获 Swift `os_log` / `print` / `NSLog`）。 |
 | `native.maxLogs` | `200` | 正安全整数；内存上限。 |
 | `native.minLevel` | `undefined` | trace/debug/info/warn/error/fatal/unknown；省略则不配置级别过滤。 |
-| `native.includeTags` | `[]` | readonly string[]；空数组不限制允许的标签。 |
-| `native.excludeTags` | `[]` | readonly string[]；排除对应标签。 |
+| `native.includeTags` | `[]` | readonly (string 或 RegExp)[]；字符串按标签子串匹配；空数组不限制允许的标签。 |
+| `native.excludeTags` | `[]` | readonly (string 或 RegExp)[]；排除对应标签（例如 Android 下排除 `'ReactNativeJS'`）。 |
 | `native.pollIntervalMs` | `500` | ≥100 的安全整数；轮询间隔（毫秒）。 |
 | `state.enabled` | `true` | boolean；页面、adapter 订阅和显式状态记录。 |
 | `state.maxLogs` | `200` | 正安全整数；内存上限。 |

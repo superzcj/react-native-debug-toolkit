@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Colors } from '../../ui/theme/colors';
 import { FontSize, FontWeight, Radius, Spacing } from '../../ui/theme/layout';
@@ -6,6 +6,12 @@ import { CopyButton } from '../../ui/shared/CopyButton';
 import { LogListScreen } from '../../ui/shared/LogListScreen';
 import { LogRow, LogRowMetaText } from '../../ui/shared/LogRow';
 import { fmt } from '../../utils/copyToComputer';
+import {
+  foldConsecutiveRows,
+  formatFoldBadge,
+  formatTimeMs,
+} from '../../utils/logPresentation';
+import { normalizeLogSeverity } from '../../utils/logSeverity';
 import type { DebugFeatureRenderProps, NativeLogEntry } from '../../types';
 import { t } from '../../i18n';
 
@@ -14,7 +20,19 @@ const LEVEL_COLORS: Record<string, string> = {
   warn: Colors.warning, error: Colors.error, fatal: Colors.error, unknown: Colors.textMuted,
 };
 
-export function renderNativeLogRow(item: NativeLogEntry) {
+interface NativeFoldMeta {
+  count: number;
+  firstTimestamp: number;
+  lastTimestamp: number;
+}
+
+interface NativeDisplayItem {
+  id: string;
+  entry: NativeLogEntry;
+  foldMeta?: NativeFoldMeta;
+}
+
+export function renderNativeLogRow(item: NativeLogEntry, foldMeta?: NativeFoldMeta) {
   const source = [item.platform, item.source, item.tag].filter(Boolean).join(' / ');
   return (
     <LogRow
@@ -29,36 +47,80 @@ export function renderNativeLogRow(item: NativeLogEntry) {
         </>
       )}
       trailingMetadata={(
-        <Text style={s.time}>{new Date(item.timestamp).toLocaleTimeString()}</Text>
+        <>
+          {foldMeta && foldMeta.count > 1 ? (
+            <View style={s.foldBadge}>
+              <Text style={s.foldBadgeText}>
+                {formatFoldBadge(foldMeta.count, foldMeta.firstTimestamp, foldMeta.lastTimestamp)}
+              </Text>
+            </View>
+          ) : null}
+          <Text style={s.time}>{formatTimeMs(item.timestamp)}</Text>
+        </>
       )}
     />
   );
 }
 
-export const NativeLogTab: React.FC<DebugFeatureRenderProps<NativeLogEntry[]>> = React.memo(({ snapshot }) => (
-  <LogListScreen
-    data={snapshot}
-    emptyText={t('native.noLogs')}
-    renderRow={renderNativeLogRow}
-    renderDetailHeader={(item) => (
-      <>
-        <View style={[s.badge, { backgroundColor: LEVEL_COLORS[item.level] ?? LEVEL_COLORS.unknown }]}>
-          <Text style={s.badgeText}>{item.level.toUpperCase()}</Text>
-        </View>
-        <Text style={s.detailTime}>{new Date(item.timestamp).toLocaleString()}</Text>
-      </>
-    )}
-    renderDetailBody={(item) => (
-      <ScrollView style={s.detailBody} contentContainerStyle={s.detailContent}>
-        <View style={s.copyRow}>
-          <CopyButton text={fmt(item)} label="Native Log" />
-        </View>
-        <Text style={s.messageBlock} selectable>{item.message}</Text>
-        <Text style={s.rawBlock} selectable>{fmt(item)}</Text>
-      </ScrollView>
-    )}
-  />
-));
+export const NativeLogTab: React.FC<DebugFeatureRenderProps<NativeLogEntry[]>> = React.memo(({
+  snapshot,
+  levelFilter = 'info',
+  foldEnabled = true,
+  totalCount,
+  onShowAll,
+}) => {
+  const rows = useMemo<NativeDisplayItem[]>(() => {
+    const shouldFold = levelFilter === 'debug' && foldEnabled;
+    return foldConsecutiveRows(snapshot, {
+      enabled: shouldFold,
+      getTimestamp: (entry) => entry.timestamp,
+      getFoldKey: (entry) => (
+        normalizeLogSeverity('native', entry.level) === 'debug'
+          ? `${entry.platform}|${entry.source}|${entry.tag ?? ''}|${entry.message}`
+          : undefined
+      ),
+    }).map((folded) => ({
+      id: folded.entry.id,
+      entry: folded.entry,
+      foldMeta: folded.count > 1
+        ? {
+            count: folded.count,
+            firstTimestamp: folded.firstTimestamp,
+            lastTimestamp: folded.lastTimestamp,
+          }
+        : undefined,
+    }));
+  }, [snapshot, levelFilter, foldEnabled]);
+
+  const hasHiddenLogs = rows.length === 0 && typeof totalCount === 'number' && totalCount > 0;
+
+  return (
+    <LogListScreen
+      data={rows}
+      emptyText={hasHiddenLogs ? t('panel.channelHiddenLogs', { count: totalCount }) : t('native.noLogs')}
+      emptyActionLabel={hasHiddenLogs && onShowAll ? t('panel.showAll') : undefined}
+      onEmptyAction={hasHiddenLogs ? onShowAll : undefined}
+      renderRow={(row) => renderNativeLogRow(row.entry, row.foldMeta)}
+      renderDetailHeader={({ entry: item }) => (
+        <>
+          <View style={[s.badge, { backgroundColor: LEVEL_COLORS[item.level] ?? LEVEL_COLORS.unknown }]}>
+            <Text style={s.badgeText}>{item.level.toUpperCase()}</Text>
+          </View>
+          <Text style={s.detailTime}>{formatTimeMs(item.timestamp)}</Text>
+        </>
+      )}
+      renderDetailBody={({ entry: item }) => (
+        <ScrollView style={s.detailBody} contentContainerStyle={s.detailContent}>
+          <View style={s.copyRow}>
+            <CopyButton text={fmt(item)} label="Native Log" />
+          </View>
+          <Text style={s.messageBlock} selectable>{item.message}</Text>
+          <Text style={s.rawBlock} selectable>{fmt(item)}</Text>
+        </ScrollView>
+      )}
+    />
+  );
+});
 
 const s = StyleSheet.create({
   level: {
@@ -71,10 +133,34 @@ const s = StyleSheet.create({
   levelText: { color: Colors.textInverse, fontSize: FontSize.XS, fontWeight: FontWeight.bold },
   message: { fontSize: FontSize.MD, color: Colors.text, lineHeight: 20 },
   meta: { fontSize: FontSize.XS, color: Colors.textSecondary },
-  time: { fontSize: FontSize.XS, color: Colors.textSecondary },
+  foldBadge: {
+    backgroundColor: Colors.surfaceInset,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    paddingHorizontal: Spacing.XS,
+    paddingVertical: 1,
+    borderRadius: Radius.XS,
+  },
+  foldBadgeText: {
+    fontSize: FontSize.XXS,
+    fontWeight: FontWeight.semibold,
+    color: Colors.textSecondary,
+    fontVariant: ['tabular-nums'],
+  },
+  time: {
+    fontSize: FontSize.XS,
+    color: Colors.textSecondary,
+    fontVariant: ['tabular-nums'],
+  },
   badge: { paddingHorizontal: Spacing.MD, paddingVertical: Spacing.XXS, borderRadius: Radius.SM },
   badgeText: { color: Colors.textInverse, fontSize: FontSize.SM, fontWeight: FontWeight.bold },
-  detailTime: { flex: 1, fontSize: FontSize.SM, color: Colors.textSecondary, textAlign: 'right' },
+  detailTime: {
+    flex: 1,
+    fontSize: FontSize.SM,
+    color: Colors.textSecondary,
+    textAlign: 'right',
+    fontVariant: ['tabular-nums'],
+  },
   detailBody: { flex: 1 },
   detailContent: { padding: Spacing.MD, gap: Spacing.MD },
   copyRow: { alignItems: 'flex-end' },

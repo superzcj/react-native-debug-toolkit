@@ -28,12 +28,13 @@ DT diagnose --summary [--hub <url>] [--target-match "<线索>"] [--at <iso> | --
 先看通道分布（`totalByType`、`observedTypes`）和摘要，再按现象切入重点通道（默认单行文本，`[+]` 表示可深挖；宽查询禁 `--full`，需程序解析再加 `--json`）：
 
 ```bash
-DT events --hub <hub> --app-id <appId> --session <sessionId> --type <通道> [--severity <级别>] [--text <关键词>] [--since <iso> --until <iso>] [--limit 50]
+DT events --hub <hub> --app-id <appId> --session <sessionId> --type <通道> [--severity <级别>] [--text <关键词>] [--since <iso> --until <iso>] [--tz <local|utc>] [--limit 50]
 ```
 
+- **时区与分级**：`events` 默认本地时区并标 `tz=±HH:MM`（`--at`/`--since`/`--until` 传带偏移 ISO）；`console.log` 与 `native trace/unknown` 归 `debug`（旧会话或为 `info`）。
 - **接口失败 / 超时**：看 `network`（路径、状态码、耗时）及紧邻 `console` 报错。
 - **蓝牙 / 硬件 / 车控 / 推送等业务异常**：看自定义通道 `channel.*`，配合 `--text` 搜错误码、指令或设备标识。
-- **闪退 / 白屏 / 卡顿 / 状态错乱**：看 `native`、`console` 报错及出事前 `navigation`、`state` 跳变。
+- **闪退 / 白屏 / 卡顿 / 状态错乱**：看 `native`、`console` 报错及出事前 `navigation`、`state`（`key: old→new`）跳变。
 - 若概览有省略（`omitted > 0`），自己缩窄时间窗重查或分段补捞。
 
 **批量定点拉完整详情**：锁到可疑条目（或 `preview.isPreview=true` 的大事件）后，一次传 1–10 个 `entryId` 连带前后摘要还原现场：

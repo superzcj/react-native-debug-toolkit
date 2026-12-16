@@ -23,6 +23,9 @@ import {
   changeTabWithFilterReset,
   clearAllWithFilterReset,
   panelFilterReducer,
+  resolvePanelFoldDebug,
+  resolvePanelFoldPoll,
+  resolvePanelLevelFilter,
 } from './panelFilterState';
 import { resolveStoredTabIndex } from './tabPersistence';
 import { t } from '../../i18n';
@@ -270,10 +273,31 @@ export function FloatPanelView({
   }
   const activeSummary = panelOpen && activeFeature && !activeFeature.action && !snapshotIssue ? buildFeatureSummary(activeFeature, activeSnapshot) : null;
 
+  const levelFilter = resolvePanelLevelFilter(filters);
+  const foldDebug = resolvePanelFoldDebug(filters);
+  const foldPoll = resolvePanelFoldPoll(filters);
+  const isSeverityTab = activeFeature?.name === 'console' || activeFeature?.name === 'native';
+  const isNetworkTab = activeFeature?.name === 'network';
+  const filterVariant = isSeverityTab ? 'severity' : isNetworkTab ? 'network' : 'default';
+  const activeFoldEnabled = isSeverityTab
+    ? (levelFilter === 'debug' && foldDebug)
+    : isNetworkTab
+      ? foldPoll
+      : true;
+  const snapshotFilterMode = isSeverityTab ? levelFilter : (filterBad ? 'bad' : 'all');
+
   // Filtered snapshot — reuse activeSnapshot to avoid double getSnapshot()
   const filteredSnapshot = panelOpen && activeFeature && !snapshotIssue
-    ? filterFeatureSnapshot(activeFeature, activeSnapshot, searchQuery, filterBad ? 'bad' : 'all')
+    ? filterFeatureSnapshot(activeFeature, activeSnapshot, searchQuery, snapshotFilterMode)
     : null;
+
+  const totalCount = Array.isArray(activeSnapshot) ? activeSnapshot.length : undefined;
+  const handleShowAll = isSeverityTab
+    ? () => {
+        dispatchFilters({ type: 'set-query', query: '' });
+        dispatchFilters({ type: 'set-level', level: 'debug' });
+      }
+    : undefined;
 
   // Render active feature content
   const renderFeatureContent = () => {
@@ -285,7 +309,19 @@ export function FloatPanelView({
     if (feature.action) { return null; }
     const snapshot = filteredSnapshot;
     const TabComponent = feature.renderContent;
-    if (TabComponent) return <TabComponent snapshot={snapshot} feature={feature} searchQuery={searchQuery} />;
+    if (TabComponent) {
+      return (
+        <TabComponent
+          snapshot={snapshot}
+          feature={feature}
+          searchQuery={searchQuery}
+          levelFilter={levelFilter}
+          foldEnabled={activeFoldEnabled}
+          totalCount={totalCount}
+          onShowAll={handleShowAll}
+        />
+      );
+    }
     return (
       <View style={styles.genericContent}>
         <Text style={styles.jsonContent}>{JSON.stringify(snapshot, null, 2)}</Text>
@@ -331,6 +367,17 @@ export function FloatPanelView({
                     summary={activeSummary}
                     filterBad={filterBad}
                     onFilterBad={(bad) => dispatchFilters({ type: 'set-bad', bad })}
+                    filterVariant={filterVariant}
+                    levelFilter={levelFilter}
+                    onLevelFilterChange={(level) => dispatchFilters({ type: 'set-level', level })}
+                    foldEnabled={isSeverityTab ? foldDebug : foldPoll}
+                    onToggleFold={() => (
+                      dispatchFilters(
+                        isSeverityTab
+                          ? { type: 'set-fold-debug', fold: !foldDebug }
+                          : { type: 'set-fold-poll', fold: !foldPoll },
+                      )
+                    )}
                     searchQuery={searchQuery}
                     onSearchChange={(query) => dispatchFilters({ type: 'set-query', query })}
                     showSearch={showSearch}

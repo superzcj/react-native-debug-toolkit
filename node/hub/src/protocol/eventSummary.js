@@ -1,5 +1,7 @@
 'use strict';
 
+const { summarizeStateDiff } = require('./summarizeStateDiff');
+
 const MAX_SUMMARY_CHARS = 180;
 const CHANNEL_MAX_SUMMARY_CHARS = 320;
 const DETAIL_THRESHOLD_CHARS = 240;
@@ -114,10 +116,17 @@ function extractStructuredSummary(event) {
   if (event.type === 'navigation') {
     const from = data.from || data.previousRoute || data.path || '';
     const to = data.to || data.currentRoute || data.routeName || data.name || '';
-    if (from && to && from !== to) return cleanLine(`${from} -> ${to}`);
-    if (to) return cleanLine(String(to));
-    if (from) return cleanLine(String(from));
-    if (typeof data.action === 'string' && data.action !== 'change') return cleanLine(data.action);
+    const rawAction = typeof data.action === 'string' ? data.action.trim() : '';
+    const action = rawAction && rawAction !== 'change' ? rawAction : '';
+    const duration = typeof data.duration === 'number' && Number.isFinite(data.duration)
+      ? ` (${Math.round(data.duration)}ms)`
+      : '';
+    const route = from && to && from !== to
+      ? `${from} -> ${to}`
+      : (to ? String(to) : (from ? String(from) : ''));
+    if (action && route) return cleanLine(`${action}: ${route}${duration}`);
+    if (route) return cleanLine(`${route}${duration}`);
+    if (action) return cleanLine(`${action}${duration}`);
     return '';
   }
 
@@ -125,9 +134,13 @@ function extractStructuredSummary(event) {
     const store = data.storeId || data.store || data.storeName || data.name || '';
     const rawAction = typeof data.action === 'string' ? data.action : (data.action?.type || '');
     const action = rawAction && rawAction !== 'change' ? rawAction : '';
-    const summary = typeof data.summary === 'string' ? data.summary.trim() : '';
+    const hasSnapshots = Object.prototype.hasOwnProperty.call(data, 'before')
+      || Object.prototype.hasOwnProperty.call(data, 'after');
+    const summary = typeof data.summary === 'string' && data.summary.trim()
+      ? data.summary.trim()
+      : (hasSnapshots ? summarizeStateDiff(data.before, data.after, rawAction) : '');
     if (summary) {
-      const detail = action && !summary.includes(action) ? `${action} · ${summary}` : summary;
+      const detail = action && summary !== action && !summary.startsWith(`${action} · `) ? `${action} · ${summary}` : summary;
       return cleanLine(store ? `${store}: ${detail}` : detail);
     }
     if (store && action) return cleanLine(`${store}: ${action}`);

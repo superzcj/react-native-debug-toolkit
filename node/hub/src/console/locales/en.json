@@ -208,5 +208,10 @@
   "web.type.native": "Native",
   "web.channelTruncated": "Truncated · originally {bytes} bytes",
   "web.channelTextExport": "Export .txt",
-  "web.channelRawExport": "Export raw JSON"
+  "web.channelRawExport": "Export raw JSON",
+  "web.foldPoll": "Fold Poll",
+  "web.foldPollTip": "Collapse consecutive fast (<1s) 2xx GET/HEAD polling requests on the same host + path into ×N",
+  "web.exportTimeline": "Export timeline (.txt)",
+  "web.exportTimelineTip": "Export cross-module compact single-line timeline (.txt) in chronological order",
+  "web.filterByTagHint": "Filter by [{tag}]"
 }

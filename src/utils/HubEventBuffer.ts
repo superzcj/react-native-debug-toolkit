@@ -1,12 +1,11 @@
 import { utf8ByteLength } from './deviceReport';
+import { normalizeLogSeverity } from './logSeverity';
 
 export const MAX_BATCH_EVENTS = 200;
 export const MAX_BATCH_BYTES = 256 * 1024;
 export const MAX_BUFFER_EVENTS = 4096;
 export const MAX_BUFFER_BYTES = 4 * 1024 * 1024;
 export const MAX_EVENT_WIRE_BYTES = 60 * 1024;
-
-const SEVERITIES = ['debug', 'info', 'warn', 'error', 'fatal'] as const;
 
 export interface PendingEvent {
   json: string;
@@ -27,11 +26,6 @@ export interface Batch {
 export interface FrozenUploadWindow {
   remaining: number;
   gap: Map<string, number>;
-}
-
-function normalizeSeverity(value: string): string {
-  const lower = value?.toLowerCase?.() || 'info';
-  return (SEVERITIES as readonly string[]).includes(lower) ? lower : 'info';
 }
 
 function normalizeEventTimestamp(value: unknown): number {
@@ -122,7 +116,7 @@ export class HubEventBuffer {
       type,
       entry,
       normalizeEventTimestamp(timestamp),
-      normalizeSeverity(level || severity || 'info'),
+      normalizeLogSeverity(type, level || severity),
     );
     if (!this.fits(encoded)) {
       this._gap.set(type, (this._gap.get(type) ?? 0) + 1);

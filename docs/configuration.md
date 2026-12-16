@@ -21,11 +21,11 @@ The following parser-default column uses JSON, with `undefined` for an absent va
 | `network.excludeUrls` | `[]` | readonly (string or RegExp)[]; strings match URL substrings. |
 | `console.enabled` | `true` | boolean; page and JS console capture. |
 | `console.maxLogs` | `200` | Positive safe integer; in-memory limit. |
-| `native.enabled` | `true` | boolean; page and supported native collection. |
+| `native.enabled` | `true` | boolean; page and supported native collection (Android process-visible logcat; iOS `RCTAddLogFunction` only, without tags or Swift `os_log` / `print` / `NSLog`). |
 | `native.maxLogs` | `200` | Positive safe integer; in-memory limit. |
 | `native.minLevel` | `undefined` | trace/debug/info/warn/error/fatal/unknown; omitted means no configured level filter. |
-| `native.includeTags` | `[]` | readonly string[]; empty means no include restriction. |
-| `native.excludeTags` | `[]` | readonly string[]; exclude matching tags. |
+| `native.includeTags` | `[]` | readonly (string or RegExp)[]; strings match tag substrings; empty means no include restriction. |
+| `native.excludeTags` | `[]` | readonly (string or RegExp)[]; exclude matching tags (e.g. `'ReactNativeJS'` on Android). |
 | `native.pollIntervalMs` | `500` | Safe integer >=100; polling interval in milliseconds. |
 | `state.enabled` | `true` | boolean; page, adapter subscriptions and explicit state recording. |
 | `state.maxLogs` | `200` | Positive safe integer; in-memory limit. |
