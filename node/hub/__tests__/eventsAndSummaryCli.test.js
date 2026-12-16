@@ -428,6 +428,10 @@ describe('events summary, inspect --around, diagnose --summary, and preview summ
     })).toBe('vehicle: locked: true→false, power: off→on');
     expect(extractStructuredSummary({
       type: 'state',
+      data: { storeId: 'counter', action: 'add', summary: 'count: 1→2' },
+    })).toBe('counter: add · count: 1→2');
+    expect(extractStructuredSummary({
+      type: 'state',
       data: { storeId: 'vehicle', action: 'change' },
     })).toBe('vehicle');
     expect(extractStructuredSummary({

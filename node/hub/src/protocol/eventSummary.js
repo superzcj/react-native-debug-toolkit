@@ -123,12 +123,13 @@ function extractStructuredSummary(event) {
 
   if (event.type === 'state') {
     const store = data.storeId || data.store || data.storeName || data.name || '';
-    const summary = typeof data.summary === 'string' ? data.summary.trim() : '';
-    if (summary) {
-      return cleanLine(store ? `${store}: ${summary}` : summary);
-    }
     const rawAction = typeof data.action === 'string' ? data.action : (data.action?.type || '');
     const action = rawAction && rawAction !== 'change' ? rawAction : '';
+    const summary = typeof data.summary === 'string' ? data.summary.trim() : '';
+    if (summary) {
+      const detail = action && !summary.includes(action) ? `${action} · ${summary}` : summary;
+      return cleanLine(store ? `${store}: ${detail}` : detail);
+    }
     if (store && action) return cleanLine(`${store}: ${action}`);
     return cleanLine(String(store || action || ''));
   }
