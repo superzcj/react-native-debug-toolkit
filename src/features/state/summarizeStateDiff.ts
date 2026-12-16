@@ -1,5 +1,3 @@
-import { safeStringify } from '../../utils/safeStringify';
-
 export const MAX_STATE_DIFF_FIELDS = 3;
 export const MAX_STATE_VALUE_CHARS = 24;
 
@@ -13,6 +11,47 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+function safeStateSerialize(value: unknown, seen: WeakSet<object> = new WeakSet()): string {
+  if (value === undefined) {
+    return 'undefined';
+  }
+  if (value === null || typeof value !== 'object') {
+    if (typeof value === 'function') return '"[Function]"';
+    if (typeof value === 'bigint') return JSON.stringify(`${value.toString()}n`);
+    if (typeof value === 'symbol') return JSON.stringify(value.toString());
+    return JSON.stringify(value);
+  }
+  if (seen.has(value)) {
+    return '"[Circular]"';
+  }
+  seen.add(value);
+  try {
+    if (Array.isArray(value)) {
+      return `[${value
+        .map((item) =>
+          item === undefined || typeof item === 'function' || typeof item === 'symbol'
+            ? 'null'
+            : safeStateSerialize(item, seen),
+        )
+        .join(',')}]`;
+    }
+    const record = value as Record<string, unknown>;
+    const entries = Object.keys(record)
+      .filter(
+        (key) =>
+          record[key] !== undefined &&
+          typeof record[key] !== 'function' &&
+          typeof record[key] !== 'symbol',
+      )
+      .map((key) => `${JSON.stringify(key)}:${safeStateSerialize(record[key], seen)}`);
+    return `{${entries.join(',')}}`;
+  } catch {
+    return '"[Unserializable]"';
+  } finally {
+    seen.delete(value);
+  }
+}
+
 function valuesEqual(prev: unknown, next: unknown): boolean {
   if (Object.is(prev, next)) {
     return true;
@@ -20,7 +59,7 @@ function valuesEqual(prev: unknown, next: unknown): boolean {
   if (typeof prev !== 'object' || typeof next !== 'object' || prev === null || next === null) {
     return false;
   }
-  return safeStringify(prev) === safeStringify(next);
+  return safeStateSerialize(prev) === safeStateSerialize(next);
 }
 
 export function formatStateDiffValue(value: unknown): string {

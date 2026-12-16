@@ -418,12 +418,52 @@ describe('HubClient transport', () => {
     expect(request.events[0]).toMatchObject({
       sequence: 1,
       type: 'console',
-      severity: 'info',
+      severity: 'debug',
     });
     expect(fetch.mock.calls[1]![1].headers).toMatchObject({
       'Cache-Control': 'no-store',
       Pragma: 'no-cache',
     });
+    client.disconnect();
+  });
+
+  it('maps console.log and native trace/unknown to debug severity while keeping info/warn/error intact', async () => {
+    const fetch = jest.fn()
+      .mockResolvedValueOnce(response(201, openBody))
+      .mockResolvedValueOnce(response(200, {
+        ok: true,
+        ackThrough: 7,
+        expectedSequence: 8,
+        rejected: [],
+      }));
+    const client = new HubClient({ fetch, featureProvider: createFeatureProvider() });
+
+    client.configure({ appId: 'com.example.audit', endpoint: 'http://10.20.4.10:3800' });
+    client.connect({ live: false });
+    await flushPromises();
+    client.capture('console', { level: 'log', data: ['noise'] });
+    client.capture('console', { level: 'info', data: ['milestone'] });
+    client.capture('console', { level: 'warn', data: ['careful'] });
+    client.capture('console', { level: 'error', data: ['boom'] });
+    client.capture('native', { level: 'trace', message: 'trace-msg' });
+    client.capture('native', { level: 'unknown', message: 'unknown-msg' });
+    client.capture('native', { level: 'info', message: 'info-msg' });
+    await client.syncNow();
+
+    const batch = JSON.parse(fetch.mock.calls[1]![1].body);
+    expect(batch.events.map((e: { type: string; severity: string; data: { level: string } }) => [
+      e.type,
+      e.data.level,
+      e.severity,
+    ])).toEqual([
+      ['console', 'log', 'debug'],
+      ['console', 'info', 'info'],
+      ['console', 'warn', 'warn'],
+      ['console', 'error', 'error'],
+      ['native', 'trace', 'debug'],
+      ['native', 'unknown', 'debug'],
+      ['native', 'info', 'info'],
+    ]);
     client.disconnect();
   });
 

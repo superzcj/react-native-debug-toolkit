@@ -1,4 +1,5 @@
 import type { LogChannelEntry } from '../../types/logChannel';
+import { formatTimeMs } from '../../utils/logPresentation';
 
 export const CHANNEL_LEVELS = [
   ['info', 'Info'],
@@ -99,10 +100,7 @@ export function formatChannelDetail(message: string): string {
 }
 
 export function channelTime(timestamp: number): string {
-  const date = new Date(timestamp);
-  return [date.getHours(), date.getMinutes(), date.getSeconds()]
-    .map(value => String(value).padStart(2, '0'))
-    .join(':') + '.' + String(date.getMilliseconds()).padStart(3, '0');
+  return formatTimeMs(timestamp);
 }
 
 const chronological = (a: LogChannelEntry, b: LogChannelEntry): number =>

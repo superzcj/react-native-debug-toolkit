@@ -75,8 +75,8 @@ export interface DebugToolkitConfig<
   native?: FeatureConfig<{
     maxLogs?: number;
     minLevel?: NativeLogLevel;
-    includeTags?: readonly string[];
-    excludeTags?: readonly string[];
+    includeTags?: readonly (string | RegExp)[];
+    excludeTags?: readonly (string | RegExp)[];
     pollIntervalMs?: number;
   }>;
   state?: FeatureConfig<{ maxLogs?: number; adapters?: readonly StateAdapter[] }>;

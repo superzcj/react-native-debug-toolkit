@@ -6,4 +6,5 @@ module.exports = {
   ...require('./validation'),
   ...require('./envelope'),
   ...require('./deviceId'),
+  ...require('./summarizeStateDiff'),
 };

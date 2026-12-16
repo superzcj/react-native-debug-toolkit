@@ -110,7 +110,7 @@ describe('live log row consumers', () => {
     expect(props.trailingMetadata).toBeDefined();
   });
 
-  it('puts changed keys in the title and store name in the footer', () => {
+  it('puts state diff summary in the title and store name in the footer', () => {
     const props = rowProps(renderStateLogRow({
       id: 'state-1',
       timestamp: 1,
@@ -120,13 +120,13 @@ describe('live log row consumers', () => {
       storeId: 'auth',
     }));
 
-    expect(props.content).toBe('id');
+    expect(props.content).toBe('id: null→1');
     expect(textContent(props.metadata)).toContain('auth');
     expect(textContent(props.metadata)).not.toContain('change');
     expect(props.trailingMetadata).toBeDefined();
   });
 
-  it('keeps a named state action as a footer badge when title is changed keys', () => {
+  it('keeps a named state action as a footer badge when title is state diff', () => {
     const props = rowProps(renderStateLogRow({
       id: 'state-2',
       timestamp: 1,
@@ -136,7 +136,7 @@ describe('live log row consumers', () => {
       storeId: 'auth',
     }));
 
-    expect(props.content).toBe('id');
+    expect(props.content).toBe('id: null→1');
     expect(textContent(props.metadata)).toContain('auth');
     expect(textContent(props.metadata)).toContain('setUser');
   });
@@ -155,7 +155,7 @@ describe('live log row consumers', () => {
     expect(textContent(props.metadata)).toContain('auth');
   });
 
-  it('keeps Navigation transition full-width and Copy in the footer', () => {
+  it('keeps Navigation transition full-width, omits generic change action, and aligns Copy with eventSummary', () => {
     const props = rowProps(renderNavigationLogRow({
       id: 'navigation-1',
       timestamp: 1,
@@ -169,8 +169,19 @@ describe('live log row consumers', () => {
     expect(props.content).toBe('Home → Details');
     expect(textContent(props.metadata)).toBe('PUSH');
     expect(textContent(props.trailingMetadata)).toContain('18ms');
-    expect(copy?.props.text).toBe('PUSH: Home → Details');
+    expect(copy?.props.text).toBe('PUSH: Home -> Details (18ms)');
     expect(copy?.props.compact).toBe(true);
+
+    const genericProps = rowProps(renderNavigationLogRow({
+      id: 'navigation-2',
+      timestamp: 2,
+      action: 'change',
+      from: 'Home',
+      to: 'Settings',
+    }));
+    expect(genericProps.metadata).toBeUndefined();
+    const genericCopy = findElementByType(genericProps.trailingMetadata, CopyButton);
+    expect(genericCopy?.props.text).toBe('Home -> Settings');
   });
 });
 

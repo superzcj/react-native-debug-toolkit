@@ -160,6 +160,12 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
 .detail-session-meta:empty{display:none}
 .detail-meta-pill{display:inline-flex;align-items:center;gap:4px;padding:1px 7px;border-radius:4px;font:11px/1.4 var(--font-mono);border:1px solid var(--border2);background:var(--surface2);color:var(--text2)}
 .detail-meta-pill.is-active{border-color:var(--cyan-mid);background:var(--cyan-dim);color:var(--cyan)}
+.log-timestamp{font-variant-numeric:tabular-nums}
+.console-tag-chip{display:inline-flex;align-items:center;padding:1px 6px;margin-right:6px;font:600 11px/1.35 var(--font-mono);border:1px solid var(--cyan-mid);border-radius:4px;background:var(--cyan-dim);color:var(--cyan);cursor:pointer;vertical-align:baseline;transition:all .15s}
+.console-tag-chip:hover{background:rgba(0,229,255,.22);border-color:var(--cyan)}
+.fold-badge{display:inline-flex;align-items:center;padding:1px 6px;margin-left:6px;font:600 10px/1.35 var(--font-mono);font-variant-numeric:tabular-nums;border:1px solid var(--border2);border-radius:4px;background:var(--surface3);color:var(--cyan)}
+#foldPollBtn[hidden],#exportTimelineBtn[hidden]{display:none}
+#foldPollBtn[aria-pressed="true"]{color:var(--cyan);background:var(--cyan-dim);border-color:var(--cyan-mid)}
 </style>
 </head>
 <body>
@@ -263,7 +269,7 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
   const LIST_POLL_MS = 3000;
   const SESSION_WATCH_MS = 5000;
   const SEARCH_DEBOUNCE_MS = 150;
-  const state = { appId: '', advertiseUrl: '', sessions: [], sessionFilter: { search: '', notedOnly: false, onlineOnly: false }, deviceSearchRequest: 0, deviceSearchHistory: { term: '', results: [], loading: false, complete: false, error: '' }, sessionId: null, session: null, newerSession: null, dismissedNewerSessionId: null, contextReturn: null, sessionWatchTimer: null, searchTimer: null, activeHitIndex: -1, sortOrder: null, timeWindowPreset: '', eventBuckets: new Map(), selectedType: '', selectedCategory: '', failedOnly: false, channelMinLevel: 'info-error', channelLevels: ['info', 'error'], search: '', page: 1, stream: null, streamStatus: 'paused', streamGeneration: 0, maxSequence: 0, pendingLiveUpdates: 0, didAutoOpen: false, listPollTimer: null, sessionsLoaded: false, loadedAppId: null };
+  const state = { appId: '', advertiseUrl: '', sessions: [], sessionFilter: { search: '', notedOnly: false, onlineOnly: false }, deviceSearchRequest: 0, deviceSearchHistory: { term: '', results: [], loading: false, complete: false, error: '' }, sessionId: null, session: null, newerSession: null, dismissedNewerSessionId: null, contextReturn: null, sessionWatchTimer: null, searchTimer: null, activeHitIndex: -1, sortOrder: null, timeWindowPreset: '', eventBuckets: new Map(), selectedType: '', selectedCategory: '', failedOnly: false, channelMinLevel: 'info-error', channelLevels: ['info', 'error'], foldChannels: true, foldNetworkPoll: true, search: '', page: 1, stream: null, streamStatus: 'paused', streamGeneration: 0, maxSequence: 0, pendingLiveUpdates: 0, didAutoOpen: false, listPollTimer: null, sessionsLoaded: false, loadedAppId: null };
   const EVENT_WINDOW = 1000;
   const HISTORY_LIMIT = 5000;
   const TXT_MAX_BYTES = 8 * 1024 * 1024;
@@ -346,7 +352,131 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
     const parts = text.split(new RegExp('(' + term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')', 'gi'));
     return parts.map((part, index) => index % 2 ? '<mark class="search-hit">' + esc(part) + '</mark>' : esc(part)).join('');
   }
-  function summary(event) { const data = event.data || {}; if (isChannelType(event.type)) return data.summary || data.message || '';  if (event.type === 'network') { const request = data.request || data; if (request.method || request.url) return formatUrlParts(request.url || '').path; } if (event.type === 'console') { const values = Array.isArray(data.data) ? data.data : data.data !== undefined ? [data.data] : [data.message]; return values.filter(value => value !== undefined).map(value => typeof value === 'string' ? value : stringify(value)).join(' ').slice(0, 240); } if (event.type === 'navigation') return [data.from || data.path, data.to].filter(Boolean).join(' → '); if (event.type === 'track') return data.eventName || data.event || data.name || t('web.event'); if (event.type === 'state') return data.action || data.storeId || t('web.stateChange'); if (event.type === 'native') return [data.tag, data.message].filter(Boolean).join(': ') || t('web.nativeLog'); return data.message || data.text || stringify(data).slice(0, 240); }
+  function formatTimeMs(value) {
+    if (value === undefined || value === null || value === '') return '';
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return '';
+    return [date.getHours(), date.getMinutes(), date.getSeconds()].map(n => String(n).padStart(2, '0')).join(':')
+      + '.' + String(date.getMilliseconds()).padStart(3, '0');
+  }
+  const MAX_STATE_DIFF_FIELDS = 3;
+  const MAX_STATE_VALUE_CHARS = 24;
+  const STATE_GENERIC_ACTIONS = new Set(['change']);
+  function isStateFunctionValue(value) { return typeof value === 'function' || value === '[Function]'; }
+  function isPlainStateObject(value) { return typeof value === 'object' && value !== null && !Array.isArray(value); }
+  function safeStateSerialize(value, seen = new WeakSet()) {
+    if (value === undefined) return 'undefined';
+    if (value === null || typeof value !== 'object') {
+      if (typeof value === 'function') return '"[Function]"';
+      if (typeof value === 'bigint') return JSON.stringify(value.toString() + 'n');
+      if (typeof value === 'symbol') return JSON.stringify(value.toString());
+      return JSON.stringify(value);
+    }
+    if (seen.has(value)) return '"[Circular]"';
+    seen.add(value);
+    try {
+      if (Array.isArray(value)) {
+        return '[' + value.map(item => (item === undefined || typeof item === 'function' || typeof item === 'symbol' ? 'null' : safeStateSerialize(item, seen))).join(',') + ']';
+      }
+      const entries = Object.keys(value)
+        .filter(k => value[k] !== undefined && typeof value[k] !== 'function' && typeof value[k] !== 'symbol')
+        .map(k => JSON.stringify(k) + ':' + safeStateSerialize(value[k], seen));
+      return '{' + entries.join(',') + '}';
+    } catch {
+      return '"[Unserializable]"';
+    } finally {
+      seen.delete(value);
+    }
+  }
+  function stateValuesEqual(prev, next) {
+    if (Object.is(prev, next)) return true;
+    if (typeof prev !== 'object' || typeof next !== 'object' || prev === null || next === null) return false;
+    return safeStateSerialize(prev) === safeStateSerialize(next);
+  }
+  function formatStateDiffValue(value) {
+    if (value === undefined) return 'undefined';
+    if (value === null) return 'null';
+    if (typeof value === 'boolean' || typeof value === 'number' || typeof value === 'bigint') return String(value);
+    if (typeof value === 'string') {
+      if (value.length === 0) return '""';
+      const collapsed = value.replace(/\s+/g, ' ');
+      return collapsed.length > MAX_STATE_VALUE_CHARS ? collapsed.slice(0, MAX_STATE_VALUE_CHARS) + '…' : collapsed;
+    }
+    if (Array.isArray(value)) return '[…]';
+    if (typeof value === 'object') return '{…}';
+    return String(value);
+  }
+  function formatStateFieldChange(key, prev, next) {
+    if (Array.isArray(prev) && Array.isArray(next)) return key + ': […]';
+    if (isPlainStateObject(prev) && isPlainStateObject(next)) return key + ': {…}';
+    return key + ': ' + formatStateDiffValue(prev) + '→' + formatStateDiffValue(next);
+  }
+  function summarizeStateDiff(before, after, action) {
+    const rawAction = typeof action === 'string' ? action.trim() : '';
+    const namedAction = rawAction && !STATE_GENERIC_ACTIONS.has(rawAction) ? rawAction : '';
+    if (Object.is(before, after)) return namedAction;
+    if (isPlainStateObject(before) && isPlainStateObject(after)) {
+      const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
+      const diffs = [];
+      keys.forEach(key => {
+        const pv = before[key];
+        const nv = after[key];
+        if (Object.is(pv, nv)) return;
+        if (isStateFunctionValue(pv) || isStateFunctionValue(nv)) return;
+        if (stateValuesEqual(pv, nv)) return;
+        diffs.push(formatStateFieldChange(key, pv, nv));
+      });
+      if (diffs.length === 0) return namedAction;
+      const visible = diffs.slice(0, MAX_STATE_DIFF_FIELDS).join(', ');
+      return diffs.length > MAX_STATE_DIFF_FIELDS ? visible + ' (+' + (diffs.length - MAX_STATE_DIFF_FIELDS) + ' more)' : visible;
+    }
+    if (isStateFunctionValue(before) || isStateFunctionValue(after) || stateValuesEqual(before, after)) return namedAction;
+    if (Array.isArray(before) && Array.isArray(after)) return '[…]';
+    return formatStateDiffValue(before) + '→' + formatStateDiffValue(after);
+  }
+  const CONSOLE_TAG_PREFIX_RE = /^(?=\[[A-Za-z0-9_.:-]*[A-Za-z])\[([A-Za-z0-9_.:-]+)\]\s*/;
+  function extractConsoleTagParts(data) {
+    const rawValues = Array.isArray(data?.data) ? data.data : data?.data !== undefined ? [data.data] : (data?.message !== undefined ? [data.message] : []);
+    const values = rawValues.filter(value => value !== undefined);
+    if (!values.length) return { tag: '', message: '', fullText: '' };
+    const formatted = values.map(value => typeof value === 'string' ? value : stringify(value));
+    const fullText = formatted.join(' ');
+    const first = values[0];
+    if (typeof first !== 'string') return { tag: '', message: fullText, fullText };
+    const match = CONSOLE_TAG_PREFIX_RE.exec(first);
+    if (!match) return { tag: '', message: fullText, fullText };
+    const stripped = first.slice(match[0].length);
+    const rest = [stripped, ...formatted.slice(1)].filter(part => part.length > 0);
+    return { tag: match[1], message: rest.length ? rest.join(' ') : fullText, fullText };
+  }
+  function formatNavigationSummary(data) {
+    const from = data?.from || data?.previousRoute || data?.path || '';
+    const to = data?.to || data?.currentRoute || data?.routeName || data?.name || '';
+    const rawAction = typeof data?.action === 'string' ? data.action.trim() : '';
+    const action = rawAction && rawAction !== 'change' ? rawAction : '';
+    const duration = typeof data?.duration === 'number' && Number.isFinite(data.duration) ? ' (' + Math.round(data.duration) + 'ms)' : '';
+    const route = from && to && from !== to ? (from + ' → ' + to) : (to ? String(to) : (from ? String(from) : ''));
+    if (action && route) return action + ': ' + route + duration;
+    if (route) return route + duration;
+    if (action) return action + duration;
+    return '';
+  }
+  function formatStateSummary(data) {
+    const store = data?.storeId || data?.store || data?.storeName || data?.name || '';
+    const rawAction = typeof data?.action === 'string' ? data.action.trim() : (typeof data?.action?.type === 'string' ? data.action.type.trim() : '');
+    const action = rawAction && rawAction !== 'change' ? rawAction : '';
+    const hasSnapshots = Boolean(data && typeof data === 'object' && (Object.prototype.hasOwnProperty.call(data, 'before') || Object.prototype.hasOwnProperty.call(data, 'after')));
+    const diff = typeof data?.summary === 'string' && data.summary.trim()
+      ? data.summary.trim()
+      : (hasSnapshots ? summarizeStateDiff(data.before, data.after, rawAction) : '');
+    if (diff) {
+      const detail = action && diff !== action && !diff.startsWith(action + ' · ') ? (action + ' · ' + diff) : diff;
+      return store ? (store + ': ' + detail) : detail;
+    }
+    if (store && action) return store + ': ' + action;
+    return store || action || t('web.stateChange');
+  }
+  function summary(event) { const data = event.data || {}; if (isChannelType(event.type)) return data.summary || data.message || ''; if (event.type === 'network') { const request = data.request || data; if (request.method || request.url) return formatUrlParts(request.url || '').path; } if (event.type === 'console') { const values = Array.isArray(data.data) ? data.data : data.data !== undefined ? [data.data] : [data.message]; return values.filter(value => value !== undefined).map(value => typeof value === 'string' ? value : stringify(value)).join(' ').slice(0, 240); } if (event.type === 'navigation') return formatNavigationSummary(data); if (event.type === 'track') return data.eventName || data.event || data.name || t('web.event'); if (event.type === 'state') return formatStateSummary(data); if (event.type === 'native') return [data.tag, data.message].filter(Boolean).join(': ') || t('web.nativeLog'); return data.message || data.text || stringify(data).slice(0, 240); }
   function isFailed(event) {
     const data = event.data || {};
     if (event.type === 'network') {
@@ -422,7 +552,9 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
   }
   function renderNavigationData(data) {
     const route = [data.from || data.path, data.to].filter(Boolean).join(' → ') || '—';
-    return renderSection(t('web.navigation'), renderRows([[t('web.route'), route], [t('web.action'), data.action], [t('web.duration'), data.duration !== undefined ? data.duration + 'ms' : undefined]]));
+    const action = typeof data.action === 'string' && data.action.trim() && data.action.trim() !== 'change' ? data.action.trim() : undefined;
+    const duration = typeof data.duration === 'number' && Number.isFinite(data.duration) ? Math.round(data.duration) + 'ms' : undefined;
+    return renderSection(t('web.navigation'), renderRows([[t('web.route'), route], [t('web.action'), action], [t('web.duration'), duration]]));
   }
   function renderTrackData(data) {
     const properties = {};
@@ -896,6 +1028,41 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
         return data?.level === undefined && data?.detail === true ? 'debug' : 'info';
     }
   }
+  function isSeverityTab(type) {
+    return type === 'console' || type === 'native';
+  }
+  function eventSeverityLevel(event) {
+    const sev = String(event?.severity || '').trim().toLowerCase();
+    if (sev === 'debug' || sev === 'trace') return 'debug';
+    if (sev === 'warn') return 'warn';
+    if (sev === 'error' || sev === 'fatal') return 'error';
+    return 'info';
+  }
+  function extractUrlHostAndPath(rawUrl) {
+    const text = String(rawUrl || '').trim();
+    if (!text) return '';
+    try {
+      const parsed = new URL(text);
+      return parsed.host + parsed.pathname;
+    } catch {
+      return text.split(/[?#]/, 1)[0] || '';
+    }
+  }
+  function networkPollFoldKey(event) {
+    if (!event || event.type !== 'network') return '';
+    const data = event.data && typeof event.data === 'object' ? event.data : null;
+    if (!data || data.error) return '';
+    const req = data.request && typeof data.request === 'object' ? data.request : data;
+    const method = String(req.method || 'GET').toUpperCase();
+    if (method !== 'GET' && method !== 'HEAD') return '';
+    const res = data.response && typeof data.response === 'object' ? data.response : data;
+    const status = Number(res && res.status);
+    if (!Number.isFinite(status) || status < 200 || status > 299) return '';
+    const duration = data.duration;
+    if (typeof duration !== 'number' || !Number.isFinite(duration) || duration < 0 || duration >= 1000) return '';
+    const target = extractUrlHostAndPath(req.url || '');
+    return target ? 'network:' + method + ':' + target : '';
+  }
   function channelCategory(data) {
     return String(data?.category || '').trim().toUpperCase();
   }
@@ -955,6 +1122,9 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
     if (level === 'info-error' || !level) return actual === 'info' || actual === 'warn' || actual === 'error';
     return actual === level;
   }
+  function severityMeetsLevel(event) {
+    return matchesChannelLevel(eventSeverityLevel(event), activeChannelLevels());
+  }
   function channelTime(timestamp) {
     const date = new Date(timestamp);
     return [date.getHours(), date.getMinutes(), date.getSeconds()].map(value => String(value).padStart(2, '0')).join(':')
@@ -969,7 +1139,7 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
     type = state.selectedType, category = state.selectedCategory, term = state.search.trim().toLowerCase(),
   } = {}) {
     if (type && event.type !== type) return false;
-    if (state.failedOnly && !isChannelType(type) && !isFailed(event)) return false;
+    if (state.failedOnly && !isChannelType(type) && !isSeverityTab(type) && !isFailed(event)) return false;
     if (state.idFilter) {
       return String(eventIdentifiers(event)[state.idFilter.kind] ?? '') === state.idFilter.value;
     }
@@ -977,6 +1147,9 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
     if (isChannelType(event.type) && (type || !hasModules)) {
       if (!channelMeetsLevel(event.data, hasModules)) return false;
       if (category && channelCategory(event.data) !== category) return false;
+    }
+    if (isSeverityTab(type) && event.type === type) {
+      if (!severityMeetsLevel(event)) return false;
     }
     return !term || matchesText(event, term);
   }
@@ -1044,7 +1217,58 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
     return activeChannelLevels().includes('debug') || (alignedChannelModules().length >= 2
       && Object.values(state.moduleLevels || {}).some(spec => moduleLevelToList(spec).includes('debug')));
   }
+  function foldChronologicalLatest(events, getKey) {
+    if (events.length <= 1) return events;
+    const isAsc = effectiveSortOrder() === 'asc';
+    const chronological = isAsc ? events : [...events].reverse();
+    const rows = [];
+    let previousKey = '';
+    for (const event of chronological) {
+      const key = getKey(event);
+      const previous = rows[rows.length - 1];
+      const ts = eventTime(event);
+      if (key && previous && key === previousKey) {
+        const firstTs = previous.foldedFirst !== undefined ? previous.foldedFirst : eventTime(previous);
+        const lastTs = previous.foldedThrough !== undefined ? previous.foldedThrough : eventTime(previous);
+        rows[rows.length - 1] = {
+          ...event,
+          folded: (previous.folded || 1) + 1,
+          foldedFirst: Math.min(firstTs, ts),
+          foldedThrough: Math.max(lastTs, ts),
+        };
+      } else {
+        rows.push(event);
+      }
+      previousKey = key;
+    }
+    return isAsc ? rows : rows.reverse();
+  }
   function channelDisplayRows(events) {
+    const type = state.selectedType;
+    if (type === 'network') {
+      if (state.foldNetworkPoll === false) return events;
+      return foldChronologicalLatest(events, networkPollFoldKey);
+    }
+    if (type === 'state') {
+      if (state.foldChannels === false) return events;
+      return foldChronologicalLatest(events, event => {
+        if (event.type !== 'state') return '';
+        const label = summary(event);
+        return label ? 'state:' + String(event.data?.storeId || '') + ':' + label : '';
+      });
+    }
+    if (isSeverityTab(type)) {
+      if (state.foldChannels === false || !activeChannelLevels().includes('debug')) return events;
+      return foldChronologicalLatest(events, event => {
+        if (event.type !== type || eventSeverityLevel(event) !== 'debug') return '';
+        if (type === 'native') {
+          const body = event.data?.message || summary(event);
+          return body ? 'native:' + [event.data?.platform, event.data?.source, event.data?.tag, body].join('|') : '';
+        }
+        const text = summary(event);
+        return text ? 'console:' + String(event.data?.level || '') + ':' + text : '';
+      });
+    }
     if (state.foldChannels === false || !channelFoldAvailable()) return events;
     const aligned = alignedChannelModules().length >= 2 && !state.selectedCategory;
     const rows = [];
@@ -1079,6 +1303,9 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
       const hasRestrictiveOverride = Boolean(state.moduleLevels
         && Object.values(state.moduleLevels).some(spec => !moduleLevelToList(spec).includes('info')));
       return missingInfo || hasRestrictiveOverride || Boolean(state.selectedCategory);
+    }
+    if (isSeverityTab(state.selectedType)) {
+      return !activeChannelLevels().includes('info');
     }
     return Boolean(state.failedOnly);
   }
@@ -1292,10 +1519,19 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
     const data = event.data || {};
     const failed = isFailed(event);
     let typeHtml = '<div class="log-type log-type-' + typeClass(event.type) + '">' + esc(typeLabel(event.type)) + '</div>';
-    let meta = formatTimeShort(event.timestamp || event.receivedAt);
+    const rawTs = event.timestamp ?? event.receivedAt;
+    let meta = (typeof formatTimeMs === 'function' ? formatTimeMs(rawTs) : '') || formatTimeShort(rawTs);
     const badge = statusBadge(event);
     let durationHtml = '<div class="log-duration"></div>';
     let copyKind = event.type === 'console' ? 'message' : 'event';
+    let summaryHtml = highlightSearch(summary(event));
+    if (event.type === 'console' && typeof extractConsoleTagParts === 'function') {
+      const parsed = extractConsoleTagParts(data);
+      if (parsed.tag) {
+        const tip = esc(t('web.filterByTagHint', { tag: parsed.tag }));
+        summaryHtml = '<button type="button" class="console-tag-chip" data-console-tag="' + esc(parsed.tag) + '" title="' + tip + '" aria-label="' + tip + '">[' + highlightSearch(parsed.tag) + ']</button>' + highlightSearch(parsed.message.slice(0, 240));
+      }
+    }
     if (event.type === 'network') {
       const request = isRecord(data.request) ? data.request : data;
       const method = String(request.method || 'GET').toUpperCase();
@@ -1305,6 +1541,14 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
       if (data.duration != null) durationHtml = '<div class="log-duration' + (Number(data.duration) >= 1000 ? ' slow' : '') + '">' + esc(data.duration) + 'ms</div>';
       copyKind = (data.response && data.response.data != null) || data.error ? 'response' : 'url';
     }
+    let foldHtml = '';
+    if (event.folded && event.folded > 1) {
+      const baseTime = eventTime(event);
+      const startTs = Math.min(event.foldedFirst ?? baseTime, event.foldedThrough ?? baseTime);
+      const endTs = Math.max(event.foldedFirst ?? baseTime, event.foldedThrough ?? baseTime);
+      const fmtTime = typeof formatTimeMs === 'function' ? formatTimeMs : channelTime;
+      foldHtml = '<span class="fold-badge">×' + event.folded + ' · ' + esc(fmtTime(startTs)) + '–' + esc(fmtTime(endTs)) + '</span>';
+    }
     const term = activeSearchTerm();
     let detailHtml = '';
     if (term && eventDetailMatchesSearch(event, term)) {
@@ -1312,13 +1556,13 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
       if (rendered.includes('mark class="search-hit"')) detailHtml = rendered;
     }
     const contextBtn = renderContextButton(event.sequence, true);
-    return '<article class="log-entry' + (failed ? ' is-failed' : '') + '" id="entry-' + event.sequence + '"><div class="log-row">' + typeHtml + '<div class="log-summary-col"><div class="log-summary">' + highlightSearch(summary(event)) + '</div><div class="log-timestamp">' + esc(meta) + '</div></div><div class="log-status">' + badge + '</div>' + durationHtml + '<div class="log-copy">' + contextBtn + '<button type="button" class="copy-btn" data-copy-kind="' + copyKind + '" data-copy-sequence="' + event.sequence + '" title="' + esc(t('common.copy')) + '">⧉</button></div><button type="button" class="log-expand" aria-expanded="false" aria-controls="detail-' + event.sequence + '" aria-label="' + esc(t('web.toggleDetails')) + '">›</button></div><div class="log-detail" id="detail-' + event.sequence + '"><div class="log-detail-inner">' + detailHtml + '</div></div></article>';
+    return '<article class="log-entry' + (failed ? ' is-failed' : '') + '" id="entry-' + event.sequence + '"><div class="log-row">' + typeHtml + '<div class="log-summary-col"><div class="log-summary">' + summaryHtml + '</div><div class="log-timestamp">' + esc(meta) + foldHtml + '</div></div><div class="log-status">' + badge + '</div>' + durationHtml + '<div class="log-copy">' + contextBtn + '<button type="button" class="copy-btn" data-copy-kind="' + copyKind + '" data-copy-sequence="' + event.sequence + '" title="' + esc(t('common.copy')) + '">⧉</button></div><button type="button" class="log-expand" aria-expanded="false" aria-controls="detail-' + event.sequence + '" aria-label="' + esc(t('web.toggleDetails')) + '">›</button></div><div class="log-detail" id="detail-' + event.sequence + '"><div class="log-detail-inner">' + detailHtml + '</div></div></article>';
   }
   function bindLogEntry(entry) {
     const toggle = entry.querySelector('.log-expand');
     const item = () => windowEvents().find(value => 'entry-' + value.sequence === entry.id);
     entry.querySelector('.log-row')?.addEventListener('click', event => {
-      if (event.target.closest('[data-copy-kind], [data-filter-id], [data-locate-context]')) return;
+      if (event.target.closest('[data-copy-kind], [data-filter-id], [data-locate-context], [data-console-tag]')) return;
       const expanded = entry.classList.toggle('expanded');
       toggle.setAttribute('aria-expanded', String(expanded));
       if (expanded) {
@@ -1337,6 +1581,25 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
       channelDetails.insertAdjacentHTML('beforeend', rawHtml);
     });
     entry.addEventListener('click', event => {
+      const tagBtn = event.target.closest('[data-console-tag]');
+      if (tagBtn) {
+        event.preventDefault();
+        event.stopPropagation();
+        const token = '[' + tagBtn.dataset.consoleTag + ']';
+        if (typeof state !== 'undefined') {
+          if (state.searchTimer && typeof clearTimeout === 'function') { clearTimeout(state.searchTimer); state.searchTimer = null; }
+          state.idFilter = null;
+          state.search = String(state.search || '').trim() === token ? '' : token;
+          state.activeHitIndex = -1;
+          state.page = 1;
+          const input = typeof $ === 'function' ? $('#searchInput') : null;
+          if (input) { input.value = state.search; input.title = ''; }
+          const clearBtn = typeof $ === 'function' ? $('#clearSearchBtn') : null;
+          if (clearBtn) clearBtn.hidden = !state.search;
+          if (typeof refreshLogList === 'function') refreshLogList();
+        }
+        return;
+      }
       const viewBtn = event.target.closest('[data-raw-view]');
       if (viewBtn) {
         event.preventDefault();
@@ -1475,9 +1738,9 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
     const visible = filtered.slice(start, start + PAGE_SIZE);
     if (!visible.length) {
       const count = windowEvents(state.selectedType).length;
-      const channel = isChannelType(state.selectedType);
-      const message = channel ? (count ? t('web.channelHiddenLogs', { count }) : t('web.channelNoLogs')) : t('web.noLogsMatch');
-      const action = channel && count ? '<button type="button" class="btn" id="showAllChannelLogs">' + esc(t('web.channelShowAll')) + '</button>' : '';
+      const levelScoped = isChannelType(state.selectedType) || isSeverityTab(state.selectedType);
+      const message = levelScoped ? (count ? t('web.channelHiddenLogs', { count }) : t('web.channelNoLogs')) : t('web.noLogsMatch');
+      const action = levelScoped && count ? '<button type="button" class="btn" id="showAllChannelLogs">' + esc(t('web.channelShowAll')) + '</button>' : '';
       mount.innerHTML = '<div class="empty" style="padding:40px"><p>' + esc(message) + '</p>' + action + '</div>';
       $('#showAllChannelLogs')?.addEventListener('click', () => {
         state.channelMinLevel = 'debug';
@@ -1689,10 +1952,12 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
       || Boolean(state.history || state.timeWindowPreset);
   }
   function renderChannelControls() {
-    if (!isChannelType(state.selectedType)) return '';
-    const modules = alignedChannelModules(state.selectedType);
+    const isChannel = isChannelType(state.selectedType);
+    const isSeverity = isSeverityTab(state.selectedType);
+    if (!isChannel && !isSeverity) return '';
+    const modules = isChannel ? alignedChannelModules(state.selectedType) : [];
     const hasModules = modules.length >= 2;
-    const exportModules = hasModules ? modules : availableChannelCategories(state.selectedType);
+    const exportModules = isChannel ? (hasModules ? modules : availableChannelCategories(state.selectedType)) : [];
     const hasExportModules = exportModules.length >= 2;
     const levels = [['info', 'Info'], ['error', 'Error'], ['debug', 'Debug']];
     const activeLevels = activeChannelLevels();
@@ -1705,11 +1970,11 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
       ? (activeModules.length === 1 ? activeModules[0] : '')
       : (exportModules.includes(state.selectedCategory) ? state.selectedCategory : '');
     const allModuleButton = '<button type="button" class="btn' + (allModulesActive ? ' on' : '') + '" data-module-toggle="all" aria-pressed="' + allModulesActive + '">' + esc(t('common.all')) + '</button>';
-    const moduleGroup = hasModules ? '<div class="channel-group"><span class="channel-group-label" data-tip="' + esc(t('web.channelModulesTip')) + '">' + esc(t('web.channelModules')) + '</span><div class="channel-modules" role="group" aria-label="' + esc(t('web.channelModules')) + '">'
+    const moduleGroup = !isChannel ? '' : (hasModules ? '<div class="channel-group"><span class="channel-group-label" data-tip="' + esc(t('web.channelModulesTip')) + '">' + esc(t('web.channelModules')) + '</span><div class="channel-modules" role="group" aria-label="' + esc(t('web.channelModules')) + '">'
       + allModuleButton + modules.map(module => {
         const on = enabled(module);
         return '<button type="button" class="btn channel-toggle' + (on ? ' on' : '') + '" data-module-toggle="' + esc(module) + '" aria-pressed="' + on + '" data-tip="' + esc(t('web.channelModuleHint')) + '">' + esc(module) + '</button>';
-      }).join('') + '</div></div>' : '<div id="channelCategories"></div>';
+      }).join('') + '</div></div>' : '<div id="channelCategories"></div>');
     const allLevelButton = '<button type="button" class="btn' + (allLevelsActive ? ' on' : '') + '" data-channel-level="all" aria-pressed="' + allLevelsActive + '">' + esc(t('common.all')) + '</button>';
     const levelButtons = allLevelButton + levels.map(([value, label]) => {
       const selected = !mixedLevels && activeLevels.includes(value);
@@ -1718,20 +1983,23 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
     }).join('');
     const levelLabel = esc(t(hasModules ? 'web.globalLevel' : 'web.level'));
     const levelTip = hasModules ? ' data-tip="' + esc(t('web.globalLevelTip')) + '"' : '';
-    const exportCaretSvg = '<svg viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5L6 7.5L9 4.5"/></svg>';
-    const hasHistory = Boolean(state.history);
-    const todayDate = typeof localInputTime === 'function' ? localInputTime(Date.now()).slice(0, 10) : '';
-    const exportRangeText = formatExportTimeRange(state.history);
-    const exportFields = '<div class="channel-export-fields" id="channelExportFields"' + (hasExportModules || hasHistory ? '' : ' hidden') + '>'
-      + '<label class="channel-export-field" id="channelExportModuleField"' + (hasExportModules ? '' : ' hidden') + '><span>' + esc(t('web.channelExportModule')) + '</span><span class="channel-export-select-wrap"><select id="channelExportModule" aria-label="' + esc(t('web.channelExportModule')) + '">'
-      + [['', t('common.all')], ...exportModules.map(module => [module, module])].map(([module, label]) => {
-        return '<option value="' + esc(module) + '"' + (module === defaultExportModule ? ' selected' : '') + '>' + esc(label) + '</option>';
-      }).join('') + '</select><span class="channel-export-caret" aria-hidden="true">' + exportCaretSvg + '</span></span></label>'
-      + '<label class="channel-export-field" id="channelExportDayField"' + (hasHistory ? ' hidden' : '') + '><span>' + esc(t('web.channelExportDay')) + '</span><input type="date" id="channelExportDay"' + (todayDate ? ' max="' + esc(todayDate) + '"' : '') + ' aria-label="' + esc(t('web.channelExportDay')) + '"></label>'
-      + '<div class="channel-export-field" id="channelExportRange"' + (hasHistory ? '' : ' hidden') + '><span>' + esc(t('web.channelExportRange')) + '</span><div class="channel-export-range-value" id="channelExportRangeValue">' + esc(exportRangeText) + '</div></div></div>';
-    const exportHint = '<div class="channel-export-hint" id="channelExportHint">' + esc(t(channelExportHintKey(hasExportModules, hasHistory))) + '</div>';
-    const exportMenu = '<details class="channel-export" id="channelExportMenu"><summary class="btn">' + esc(t('web.channelExport')) + '<span class="channel-export-btn-caret" aria-hidden="true">' + exportCaretSvg + '</span></summary><div class="channel-export-panel">'
-      + exportFields + '<div class="channel-export-actions"><button type="button" class="btn" id="channelTextExport">' + esc(t('web.channelTextExport')) + '</button><button type="button" class="btn" id="channelRawExport">' + esc(t('web.channelRawExport')) + '</button></div>' + exportHint + '</div></details>';
+    let exportMenu = '';
+    if (isChannel) {
+      const exportCaretSvg = '<svg viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5L6 7.5L9 4.5"/></svg>';
+      const hasHistory = Boolean(state.history);
+      const todayDate = typeof localInputTime === 'function' ? localInputTime(Date.now()).slice(0, 10) : '';
+      const exportRangeText = formatExportTimeRange(state.history);
+      const exportFields = '<div class="channel-export-fields" id="channelExportFields"' + (hasExportModules || hasHistory ? '' : ' hidden') + '>'
+        + '<label class="channel-export-field" id="channelExportModuleField"' + (hasExportModules ? '' : ' hidden') + '><span>' + esc(t('web.channelExportModule')) + '</span><span class="channel-export-select-wrap"><select id="channelExportModule" aria-label="' + esc(t('web.channelExportModule')) + '">'
+        + [['', t('common.all')], ...exportModules.map(module => [module, module])].map(([module, label]) => {
+          return '<option value="' + esc(module) + '"' + (module === defaultExportModule ? ' selected' : '') + '>' + esc(label) + '</option>';
+        }).join('') + '</select><span class="channel-export-caret" aria-hidden="true">' + exportCaretSvg + '</span></span></label>'
+        + '<label class="channel-export-field" id="channelExportDayField"' + (hasHistory ? ' hidden' : '') + '><span>' + esc(t('web.channelExportDay')) + '</span><input type="date" id="channelExportDay"' + (todayDate ? ' max="' + esc(todayDate) + '"' : '') + ' aria-label="' + esc(t('web.channelExportDay')) + '"></label>'
+        + '<div class="channel-export-field" id="channelExportRange"' + (hasHistory ? '' : ' hidden') + '><span>' + esc(t('web.channelExportRange')) + '</span><div class="channel-export-range-value" id="channelExportRangeValue">' + esc(exportRangeText) + '</div></div></div>';
+      const exportHint = '<div class="channel-export-hint" id="channelExportHint">' + esc(t(channelExportHintKey(hasExportModules, hasHistory))) + '</div>';
+      exportMenu = '<details class="channel-export" id="channelExportMenu"><summary class="btn">' + esc(t('web.channelExport')) + '<span class="channel-export-btn-caret" aria-hidden="true">' + exportCaretSvg + '</span></summary><div class="channel-export-panel">'
+        + exportFields + '<div class="channel-export-actions"><button type="button" class="btn" id="channelTextExport">' + esc(t('web.channelTextExport')) + '</button><button type="button" class="btn" id="channelRawExport">' + esc(t('web.channelRawExport')) + '</button></div>' + exportHint + '</div></details>';
+    }
     return '<div class="toolbar channel-bar">' + moduleGroup
       + '<div class="channel-group"><span class="channel-group-label"' + levelTip + '>' + levelLabel + '</span><div class="channel-levels" role="group" aria-label="' + levelLabel + '">' + levelButtons + '</div></div>'
       + '<div class="channel-actions"><button type="button" class="btn" id="channelFold" aria-pressed="' + (state.foldChannels !== false) + '" data-tip="' + esc(t('web.channelFoldTip')) + '" data-tip-align="right">Fold ×N</button>'
@@ -1744,6 +2012,22 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
     const fold = $('#channelFold');
     if (fold) {
       fold.setAttribute?.('aria-pressed', String(state.foldChannels !== false));
+    }
+    const foldPollBtn = $('#foldPollBtn');
+    if (foldPollBtn) {
+      const showFoldPoll = state.selectedType === 'network';
+      foldPollBtn.hidden = !showFoldPoll;
+      const pressed = state.foldNetworkPoll !== false;
+      foldPollBtn.classList?.toggle('on', pressed);
+      foldPollBtn.setAttribute?.('aria-pressed', String(pressed));
+    }
+    const exportTimelineBtn = $('#exportTimelineBtn');
+    if (exportTimelineBtn) {
+      exportTimelineBtn.hidden = Boolean(state.selectedType);
+    }
+    const failedToggle = $('#failedToggle');
+    if (failedToggle) {
+      failedToggle.hidden = isChannelType(state.selectedType) || isSeverityTab(state.selectedType);
     }
     const modules = alignedChannelModules(state.selectedType);
     const hasModules = modules.length >= 2;
@@ -1773,12 +2057,14 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
     const scope = windowEvents(state.selectedType);
     const badge = $('#channelErrorCount');
     if (badge) {
-      const count = scope.filter(event => {
-        const module = channelCategory(event.data);
-        return !state.disabledModules?.includes(module)
-          && (!state.selectedCategory || module === state.selectedCategory)
-          && (channelLevel(event.data) === 'error' || Number(event.data?.status) >= 400);
-      }).length;
+      const count = isSeverityTab(state.selectedType)
+        ? scope.filter(event => eventSeverityLevel(event) === 'error').length
+        : scope.filter(event => {
+          const module = channelCategory(event.data);
+          return !state.disabledModules?.includes(module)
+            && (!state.selectedCategory || module === state.selectedCategory)
+            && (channelLevel(event.data) === 'error' || Number(event.data?.status) >= 400);
+        }).length;
       badge.hidden = !count;
       badge.textContent = ' (' + count + ')';
     }
@@ -1859,6 +2145,8 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
       + searchNav
       + '<div class="time-window-wrap' + (timeActive ? ' on' : '') + '">' + clockIcon + '<select class="time-window-select' + (timeActive ? ' on' : '') + '" id="timeWindowSelect" aria-label="' + esc(t('web.timeWindow')) + '">' + timeOptions + '</select>' + caretIcon + '</div>'
       + '<button type="button" class="btn" id="sortOrderBtn" title="' + esc(t('web.sortToggleHint')) + '"></button>'
+      + '<button type="button" class="btn' + (state.foldNetworkPoll !== false ? ' on' : '') + '" id="foldPollBtn"' + (state.selectedType === 'network' ? '' : ' hidden') + ' aria-pressed="' + (state.foldNetworkPoll !== false) + '" title="' + esc(t('web.foldPollTip')) + '">' + esc(t('web.foldPoll')) + '</button>'
+      + '<button type="button" class="btn" id="exportTimelineBtn"' + (state.selectedType ? ' hidden' : '') + ' title="' + esc(t('web.exportTimelineTip')) + '">' + esc(t('web.exportTimeline')) + '</button>'
       + '<button type="button" class="toggle-label" id="failedToggle" aria-pressed="' + (state.failedOnly ? 'true' : 'false') + '">' + esc(t('web.failedOnly')) + ' <span class="toggle ' + (state.failedOnly ? 'on' : '') + '"></span></button>'
       + '<button type="button" class="btn" id="liveButton"></button><button type="button" class="btn" id="liveUpdateButton" hidden></button></div>'
       + customBar + historyBanner + contextBanner + '</div>';
@@ -1869,7 +2157,7 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
     updateDetailSessionMeta();
     function bindChannelControls() {
       updateChannelCategories();
-      $('#failedToggle').hidden = isChannelType(state.selectedType);
+      $('#failedToggle').hidden = isChannelType(state.selectedType) || isSeverityTab(state.selectedType);
       app.querySelectorAll('[data-channel-level]').forEach(button => button.addEventListener('click', () => {
         const level = button.dataset.channelLevel;
         const current = activeChannelLevels();
@@ -2144,6 +2432,8 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
       applySearch('');
     });
     $('#failedToggle').addEventListener('click', () => { state.failedOnly = !state.failedOnly; state.page = 1; $('#failedToggle .toggle').classList.toggle('on', state.failedOnly); $('#failedToggle').setAttribute('aria-pressed', state.failedOnly ? 'true' : 'false'); refreshLogList(); });
+    $('#foldPollBtn')?.addEventListener('click', () => { state.foldNetworkPoll = state.foldNetworkPoll === false; state.page = 1; refreshLogList(); });
+    $('#exportTimelineBtn')?.addEventListener('click', () => { exportAllCompactTimeline(); });
     $('#liveButton').addEventListener('click', () => { if (state.streamStatus !== 'paused') { closeStream(); refreshLogList(); updateLiveUpdateButton(); } else startStream(); });
     $('#liveUpdateButton').addEventListener('click', () => { state.pendingLiveUpdates = 0; state.page = newestPage(); refreshLogList(); updateLiveUpdateButton(); });
     app.querySelectorAll('[data-page]').forEach(button => button.addEventListener('click', () => { state.page = Number(button.dataset.page); state.activeHitIndex = -1; refreshLogList(); }));
@@ -2186,6 +2476,140 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
     link.click();
     link.remove();
     URL.revokeObjectURL(url);
+  }
+
+  const CHANNEL_TIMELINE_PREFIX_RE = /^\s*(?:\d{4}-)?\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?\s+\[[A-Za-z]+\]\s+[A-Za-z0-9_.-]+:\s*/gm;
+  function cleanTimelineLine(value, maxLen = 180) {
+    if (typeof value !== 'string') return '';
+    const collapsed = value.replace(/\s+/g, ' ').trim();
+    if (!collapsed) return '';
+    return collapsed.length > maxLen ? collapsed.slice(0, maxLen - 1) + '…' : collapsed;
+  }
+  function formatTimelineLocalOffset(epochMs) {
+    const date = new Date(epochMs);
+    if (Number.isNaN(date.getTime())) return 'local';
+    const offsetMinutes = -date.getTimezoneOffset();
+    const sign = offsetMinutes >= 0 ? '+' : '-';
+    const abs = Math.abs(offsetMinutes);
+    return sign + String(Math.floor(abs / 60)).padStart(2, '0') + ':' + String(abs % 60).padStart(2, '0');
+  }
+  function formatCompactTimelineSummary(event) {
+    const data = event?.data;
+    if (!data || typeof data !== 'object') {
+      return typeof data === 'string' ? cleanTimelineLine(data) : cleanTimelineLine(JSON.stringify(data ?? null) || '');
+    }
+    const type = String(event?.type || '');
+    if (type === 'network') {
+      const req = data.request && typeof data.request === 'object' ? data.request : data;
+      const method = req.method ? String(req.method).toUpperCase() : '';
+      let shortUrl = '';
+      const rawUrl = req.url || '';
+      if (typeof rawUrl === 'string' && rawUrl) {
+        try {
+          const parsed = new URL(rawUrl);
+          shortUrl = parsed.pathname + (parsed.search ? parsed.search.slice(0, 48) : '');
+        } catch {
+          shortUrl = rawUrl.slice(0, 96);
+        }
+      }
+      const status = data.response?.status ?? data.status;
+      const duration = typeof data.duration === 'number' && Number.isFinite(data.duration) ? Math.round(data.duration) + 'ms' : '';
+      const err = typeof data.error === 'string' ? cleanTimelineLine(data.error, 80) : (data.error && typeof data.error === 'object' ? cleanTimelineLine(data.error.message || data.error.code || '', 80) : '');
+      const left = [method, shortUrl].filter(Boolean).join(' ');
+      const rightParts = [];
+      if (status != null && status !== '') rightParts.push(String(status));
+      if (err) rightParts.push('ERR:' + err);
+      if (duration) rightParts.push('(' + duration + ')');
+      const right = rightParts.join(' ');
+      return cleanTimelineLine(left && right ? (left + ' -> ' + right) : (left || right));
+    }
+    if (type.startsWith('channel.') || isChannelType(type)) {
+      const category = typeof data.category === 'string' && data.category.trim() ? data.category.trim() : '';
+      const hasSummary = typeof data.summary === 'string' && data.summary.trim().length > 0;
+      const rawText = hasSummary
+        ? data.summary
+        : (typeof data.message === 'string' && data.message.trim()
+          ? data.message.replace(CHANNEL_TIMELINE_PREFIX_RE, '')
+          : (data.title || ''));
+      const text = cleanTimelineLine(rawText, 320);
+      if (!text) return '';
+      if (category && !text.toLowerCase().includes(category.toLowerCase())) {
+        return cleanTimelineLine('[' + category + '] ' + text, 320);
+      }
+      return text;
+    }
+    if (type === 'console') {
+      if (data.data !== undefined) {
+        const values = Array.isArray(data.data) ? data.data : [data.data];
+        const joined = values.filter(v => v !== undefined).map(v => typeof v === 'string' ? v : JSON.stringify(v)).filter(Boolean).join(' ');
+        if (joined) return cleanTimelineLine(joined);
+      }
+      if (typeof data.message === 'string' && data.message.trim()) return cleanTimelineLine(data.message);
+      if (Array.isArray(data.args) && data.args.length) {
+        const joined = data.args.map(a => typeof a === 'string' ? a : JSON.stringify(a)).filter(Boolean).join(' ');
+        if (joined) return cleanTimelineLine(joined);
+      }
+      return cleanTimelineLine(typeof data.error === 'string' ? data.error : (data.error?.message || ''));
+    }
+    if (type === 'native') {
+      const body = (typeof data.message === 'string' && data.message.trim()) || (typeof data.raw === 'string' && data.raw.trim()) || '';
+      const tag = typeof data.tag === 'string' && data.tag.trim() ? data.tag.trim() : '';
+      if (tag && body) return cleanTimelineLine('[' + tag + '] ' + body);
+      return cleanTimelineLine(body || tag);
+    }
+    if (type === 'navigation') {
+      const from = data.from || data.previousRoute || data.path || '';
+      const to = data.to || data.currentRoute || data.routeName || data.name || '';
+      const rawAction = typeof data.action === 'string' ? data.action.trim() : '';
+      const action = rawAction && rawAction !== 'change' ? rawAction : '';
+      const duration = typeof data.duration === 'number' && Number.isFinite(data.duration) ? ' (' + Math.round(data.duration) + 'ms)' : '';
+      const route = from && to && from !== to ? (from + ' -> ' + to) : (to ? String(to) : (from ? String(from) : ''));
+      if (action && route) return cleanTimelineLine(action + ': ' + route + duration);
+      if (route) return cleanTimelineLine(route + duration);
+      if (action) return cleanTimelineLine(action + duration);
+      return '';
+    }
+    if (type === 'state') {
+      const store = data.storeId || data.store || data.storeName || data.name || '';
+      const rawAction = typeof data.action === 'string' ? data.action : (data.action?.type || '');
+      const action = rawAction && rawAction !== 'change' ? rawAction : '';
+      const hasSnapshots = Object.prototype.hasOwnProperty.call(data, 'before') || Object.prototype.hasOwnProperty.call(data, 'after');
+      const diff = typeof data.summary === 'string' && data.summary.trim() ? data.summary.trim() : (hasSnapshots ? summarizeStateDiff(data.before, data.after, rawAction) : '');
+      if (diff) {
+        const detail = action && diff !== action && !diff.startsWith(action + ' · ') ? (action + ' · ' + diff) : diff;
+        return cleanTimelineLine(store ? (store + ': ' + detail) : detail);
+      }
+      if (store && action) return cleanTimelineLine(store + ': ' + action);
+      return cleanTimelineLine(String(store || action || ''));
+    }
+    if (type === 'track') {
+      return cleanTimelineLine(String(data.event || data.eventName || data.name || data.summary || ''));
+    }
+    return cleanTimelineLine(data.summary || data.message || JSON.stringify(data) || '');
+  }
+  function buildAllCompactTimelineText(events, sessionId) {
+    const sorted = [...events].sort((a, b) => eventTime(a) - eventTime(b) || a.sequence - b.sequence);
+    const firstTs = sorted.length ? eventTime(sorted[0]) : Date.now();
+    const tzLabel = formatTimelineLocalOffset(Number.isFinite(firstTs) ? firstTs : Date.now());
+    const sid = sessionId || 'session';
+    const lines = ['session=' + sid + ' count=' + sorted.length + ' tz=' + tzLabel + ' (entryId=' + sid + ':<seq>)'];
+    for (const ev of sorted) {
+      const ts = formatTimeMs(ev.timestamp ?? ev.receivedAt) || '--:--:--.---';
+      const sev = ev.severity || 'info';
+      const text = formatCompactTimelineSummary(ev);
+      lines.push('#' + ev.sequence + ' ' + ts + ' [' + ev.type + '/' + sev + ']' + (text ? ' ' + text : ''));
+    }
+    return lines.join('\n');
+  }
+  function exportAllCompactTimeline() {
+    const events = filteredEvents();
+    if (!events.length) return showToast(t('web.emptyExport'));
+    const content = buildAllCompactTimelineText(events, state.sessionId);
+    if (new Blob([content]).size > TXT_MAX_BYTES) return showToast(t('web.exportLimit'));
+    const suffix = state.history && Number.isFinite(state.history.since) && Number.isFinite(state.history.until)
+      ? '_' + exportRangeSuffix(state.history.since, state.history.until)
+      : '';
+    downloadChannelLogs(content, 'txt', 'timeline', state.sessionId, 'timeline-' + (state.sessionId || 'session') + suffix + '.txt');
   }
 
   function sessionPath(appId, sessionId) {
@@ -2480,7 +2904,7 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
     if (state.searchTimer && typeof clearTimeout === 'function') { clearTimeout(state.searchTimer); state.searchTimer = null; }
     const buckets = new Map();
     Object.assign(state, { sessionId, session, newerSession: null, dismissedNewerSessionId: null, contextReturn: null, eventBuckets: buckets, history: null, historyLoading: false, timeWindowPreset: '', sortOrder: null, activeHitIndex: -1, idFilter: null, selectedType: '', selectedCategory: '',
-      failedOnly: false, channelMinLevel: 'info-error', channelLevels: ['info', 'error'], moduleLevels: {}, disabledModules: [], foldChannels: true, search: '', page: 1, pendingLiveUpdates: 0 });
+      failedOnly: false, channelMinLevel: 'info-error', channelLevels: ['info', 'error'], moduleLevels: {}, disabledModules: [], foldChannels: true, foldNetworkPoll: true, search: '', page: 1, pendingLiveUpdates: 0 });
     writeHash(state.appId, sessionId, preserveQuery);
     app.innerHTML = '<div class="empty"><p>' + esc(t('web.loadingLogs')) + '</p></div>';
     const appId = state.appId;
@@ -3203,6 +3627,7 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
       moduleLevels: { ...(state.moduleLevels || {}) },
       disabledModules: [...(state.disabledModules || [])],
       foldChannels: state.foldChannels,
+      foldNetworkPoll: state.foldNetworkPoll,
       page: state.page,
     };
     state.contextReturn = saved;
@@ -3211,14 +3636,14 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
     state.activeHitIndex = -1;
     state.failedOnly = false;
     state.selectedCategory = '';
-    if (isChannelType(state.selectedType)) {
+    if (isChannelType(state.selectedType) || state.selectedType === 'console' || state.selectedType === 'native') {
       // Keep user's module toggles and Debug preference; only ensure Info+Error are visible around the target row.
       const nextLevels = [...currentLevels];
       if (!nextLevels.includes('info')) nextLevels.push('info');
       if (!nextLevels.includes('error')) nextLevels.push('error');
       state.channelLevels = nextLevels;
       state.channelMinLevel = nextLevels.includes('debug') ? 'debug' : 'info-error';
-      if (state.moduleLevels && Object.keys(state.moduleLevels).length) {
+      if (isChannelType(state.selectedType) && state.moduleLevels && Object.keys(state.moduleLevels).length) {
         const nextOverrides = { ...state.moduleLevels };
         for (const [mod, spec] of Object.entries(nextOverrides)) {
           if (spec === 'error') {
@@ -3230,6 +3655,10 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
         }
         state.moduleLevels = nextOverrides;
       }
+      state.foldChannels = false;
+    } else if (state.selectedType === 'network') {
+      state.foldNetworkPoll = false;
+    } else if (state.selectedType === 'state') {
       state.foldChannels = false;
     }
     let rows = channelDisplayRows(filteredEvents());
@@ -3267,6 +3696,19 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
         state.foldChannels = false;
         rows = channelDisplayRows(filteredEvents());
         index = rows.findIndex(event => event.sequence === sequence);
+      } else if (targetEvent && (targetEvent.type === 'console' || targetEvent.type === 'native')) {
+        const targetLevel = typeof eventSeverityLevel === 'function' ? eventSeverityLevel(targetEvent) : 'info';
+        const baseLevels = typeof activeChannelLevels === 'function'
+          ? [...activeChannelLevels()]
+          : (Array.isArray(state.channelLevels) ? [...state.channelLevels] : [...currentLevels]);
+        if (targetLevel && !baseLevels.includes(targetLevel)) {
+          baseLevels.push(targetLevel);
+          state.channelLevels = baseLevels;
+          if (targetLevel === 'debug' || baseLevels.includes('debug')) state.channelMinLevel = 'debug';
+        }
+        state.foldChannels = false;
+        rows = channelDisplayRows(filteredEvents());
+        index = rows.findIndex(event => event.sequence === sequence);
       }
     }
     if (index < 0) {
@@ -3281,6 +3723,7 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
       state.moduleLevels = { ...saved.moduleLevels };
       state.disabledModules = [...saved.disabledModules];
       state.foldChannels = saved.foldChannels;
+      state.foldNetworkPoll = saved.foldNetworkPoll;
       state.page = saved.page;
       showToast(t('web.contextNotFound'));
       return;
@@ -3306,6 +3749,7 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
     state.moduleLevels = { ...saved.moduleLevels };
     state.disabledModules = [...saved.disabledModules];
     state.foldChannels = saved.foldChannels;
+    state.foldNetworkPoll = saved.foldNetworkPoll;
     state.page = saved.page;
     renderDetail();
     focusEventRow(saved.sequence);
@@ -3358,17 +3802,20 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
     } else if (String(state.search || '').trim()) {
       params.set('q', state.search.trim());
     }
-    if (state.failedOnly && !isChannelType(state.selectedType)) params.set('failed', '1');
-    if (isChannelType(state.selectedType)) {
+    if (state.failedOnly && !isChannelType(state.selectedType) && state.selectedType !== 'console' && state.selectedType !== 'native') params.set('failed', '1');
+    if (isChannelType(state.selectedType) || state.selectedType === 'console' || state.selectedType === 'native') {
       const levels = activeChannelLevels();
       const defaultLevels = levels.length === 2 && levels.includes('info') && levels.includes('error');
       if (!defaultLevels) params.set('levels', levels.join(','));
-      if (state.disabledModules?.length) params.set('disabled', state.disabledModules.join(','));
-      const overrides = Object.entries(state.moduleLevels || {}).filter(([, value]) => Boolean(value));
-      if (overrides.length) params.set('ml', overrides.map(([k, v]) => k + ':' + (Array.isArray(v) ? v.join('|') : v)).join(','));
-      if (state.selectedCategory) params.set('cat', state.selectedCategory);
+      if (isChannelType(state.selectedType)) {
+        if (state.disabledModules?.length) params.set('disabled', state.disabledModules.join(','));
+        const overrides = Object.entries(state.moduleLevels || {}).filter(([, value]) => Boolean(value));
+        if (overrides.length) params.set('ml', overrides.map(([k, v]) => k + ':' + (Array.isArray(v) ? v.join('|') : v)).join(','));
+        if (state.selectedCategory) params.set('cat', state.selectedCategory);
+      }
       if (state.foldChannels === false) params.set('fold', '0');
     }
+    if (state.selectedType === 'network' && state.foldNetworkPoll === false) params.set('foldPoll', '0');
     if (state.sortOrder === 'asc' || state.sortOrder === 'desc') params.set('sort', state.sortOrder);
     if (state.history && Number.isFinite(state.history.since) && Number.isFinite(state.history.until)) {
       params.set('since', String(state.history.since));
@@ -3429,6 +3876,7 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
     const cat = params.get('cat');
     if (cat) state.selectedCategory = cat;
     if (params.get('fold') === '0') state.foldChannels = false;
+    if (params.get('foldPoll') === '0') state.foldNetworkPoll = false;
     const sort = params.get('sort');
     if (sort === 'asc' || sort === 'desc') state.sortOrder = sort;
 
@@ -3452,6 +3900,7 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
       moduleLevels: {},
       disabledModules: [],
       foldChannels: true,
+      foldNetworkPoll: true,
       sortOrder: null,
       history: null,
       timeWindowPreset: '',

@@ -137,5 +137,5 @@ test('resolveStateLogTitle prefers precomputed summary and falls back cleanly fo
     before: { locked: true, power: 'off' },
     after: { locked: false, power: 'on' },
   });
-  expect(legacyWithoutSummary.title).toBe('locked, power');
+  expect(legacyWithoutSummary.title).toBe('locked: true→false, power: off→on');
 });

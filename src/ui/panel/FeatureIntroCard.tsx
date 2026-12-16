@@ -3,6 +3,7 @@ import { View, Text, Pressable, TextInput, StyleSheet } from 'react-native';
 import { Colors } from '../theme/colors';
 import { FontSize, FontWeight, Radius, Spacing } from '../theme/layout';
 import type { FeatureSummary } from './buildFeatureSummary';
+import type { LogLevelFilter } from '../../utils/logSeverity';
 import { t } from '../../i18n';
 
 function hexWithAlpha(hex: string, alpha: string): string {
@@ -10,11 +11,18 @@ function hexWithAlpha(hex: string, alpha: string): string {
   return Colors.primaryGhost;
 }
 
+export type IntroFilterVariant = 'default' | 'severity' | 'network';
+
 interface FeatureIntroCardProps {
   title: string;
   summary: FeatureSummary;
   filterBad: boolean;
   onFilterBad: (bad: boolean) => void;
+  filterVariant?: IntroFilterVariant;
+  levelFilter?: LogLevelFilter;
+  onLevelFilterChange?: (level: LogLevelFilter) => void;
+  foldEnabled?: boolean;
+  onToggleFold?: () => void;
   searchQuery: string;
   onSearchChange: (text: string) => void;
   showSearch: boolean;
@@ -27,6 +35,11 @@ export function FeatureIntroCard({
   summary,
   filterBad,
   onFilterBad,
+  filterVariant = 'default',
+  levelFilter = 'info',
+  onLevelFilterChange,
+  foldEnabled = true,
+  onToggleFold,
   searchQuery,
   onSearchChange,
   showSearch,
@@ -39,6 +52,100 @@ export function FeatureIntroCard({
     summary.badCount != null ? t('panel.badItems', { count: summary.badCount }) : null,
     summary.latestLabel ? t('panel.latest', { value: summary.latestLabel }) : null,
   ].filter((item): item is string => Boolean(item));
+
+  const renderFilterControls = () => {
+    if (!supportsBadFilter) {
+      return null;
+    }
+    if (filterVariant === 'severity') {
+      return (
+        <>
+          <View style={styles.filterRow}>
+            <Pressable
+              style={[styles.chip, styles.chipCompact, levelFilter === 'info' && styles.chipActive]}
+              accessibilityRole="button"
+              accessibilityState={{ selected: levelFilter === 'info' }}
+              onPress={() => onLevelFilterChange?.('info')}
+            >
+              <Text style={[styles.chipText, levelFilter === 'info' && styles.chipTextActive]}>Info+</Text>
+            </Pressable>
+            <Pressable
+              style={[styles.chip, styles.chipCompact, levelFilter === 'error' && styles.chipBadActive]}
+              accessibilityRole="button"
+              accessibilityState={{ selected: levelFilter === 'error' }}
+              onPress={() => onLevelFilterChange?.('error')}
+            >
+              <Text style={[styles.chipText, levelFilter === 'error' && styles.chipTextBad]}>Error</Text>
+            </Pressable>
+            <Pressable
+              style={[styles.chip, styles.chipCompact, levelFilter === 'debug' && styles.chipActive]}
+              accessibilityRole="button"
+              accessibilityState={{ selected: levelFilter === 'debug' }}
+              onPress={() => onLevelFilterChange?.('debug')}
+            >
+              <Text style={[styles.chipText, levelFilter === 'debug' && styles.chipTextActive]}>Debug</Text>
+            </Pressable>
+          </View>
+          {levelFilter === 'debug' && (
+            <Pressable
+              style={[styles.foldChip, foldEnabled && styles.foldChipActive]}
+              accessibilityRole="button"
+              accessibilityLabel="Fold ×N"
+              accessibilityState={{ selected: foldEnabled }}
+              onPress={() => onToggleFold?.()}
+            >
+              <Text style={[styles.chipText, foldEnabled && styles.foldChipTextActive]}>Fold ×N</Text>
+            </Pressable>
+          )}
+        </>
+      );
+    }
+
+    if (filterVariant === 'network') {
+      return (
+        <>
+          <View style={styles.filterRow}>
+            <Pressable
+              style={[styles.chip, styles.chipCompact, !filterBad && styles.chipActive]}
+              accessibilityRole="button"
+              accessibilityState={{ selected: !filterBad }}
+              onPress={() => onFilterBad(false)}
+            >
+              <Text style={[styles.chipText, !filterBad && styles.chipTextActive]}>{t('common.all')}</Text>
+            </Pressable>
+            <Pressable
+              style={[styles.chip, styles.chipCompact, filterBad && styles.chipBadActive]}
+              accessibilityRole="button"
+              accessibilityState={{ selected: filterBad }}
+              onPress={() => onFilterBad(true)}
+            >
+              <Text style={[styles.chipText, filterBad && styles.chipTextBad]}>{t('panel.failed')}</Text>
+            </Pressable>
+          </View>
+          <Pressable
+            style={[styles.foldChip, foldEnabled && styles.foldChipActive]}
+            accessibilityRole="button"
+            accessibilityLabel={t('panel.foldPoll')}
+            accessibilityState={{ selected: foldEnabled }}
+            onPress={() => onToggleFold?.()}
+          >
+            <Text style={[styles.chipText, foldEnabled && styles.foldChipTextActive]}>{t('panel.foldPoll')}</Text>
+          </Pressable>
+        </>
+      );
+    }
+
+    return (
+      <View style={styles.filterRow}>
+        <Pressable style={[styles.chip, !filterBad && styles.chipActive]} onPress={() => onFilterBad(false)}>
+          <Text style={[styles.chipText, !filterBad && styles.chipTextActive]}>{t('common.all')}</Text>
+        </Pressable>
+        <Pressable style={[styles.chip, filterBad && styles.chipBadActive]} onPress={() => onFilterBad(true)}>
+          <Text style={[styles.chipText, filterBad && styles.chipTextBad]}>{t('common.bad')}</Text>
+        </Pressable>
+      </View>
+    );
+  };
 
   return (
     <View style={styles.bar}>
@@ -91,16 +198,7 @@ export function FeatureIntroCard({
               </View>
             )}
             <View style={styles.actionRow}>
-              {supportsBadFilter && (
-                <View style={styles.filterRow}>
-                  <Pressable style={[styles.chip, !filterBad && styles.chipActive]} onPress={() => onFilterBad(false)}>
-                    <Text style={[styles.chipText, !filterBad && styles.chipTextActive]}>{t('common.all')}</Text>
-                  </Pressable>
-                  <Pressable style={[styles.chip, filterBad && styles.chipBadActive]} onPress={() => onFilterBad(true)}>
-                    <Text style={[styles.chipText, filterBad && styles.chipTextBad]}>{t('common.bad')}</Text>
-                  </Pressable>
-                </View>
-              )}
+              {renderFilterControls()}
               {showSearch && (
                 <Pressable
                   style={[styles.searchTrigger, !!searchQuery && styles.searchTriggerActive]}
@@ -164,7 +262,7 @@ const styles = StyleSheet.create({
   actionBlock: {
     alignItems: 'flex-end',
     gap: Spacing.XS,
-    maxWidth: 174,
+    flexShrink: 0,
   },
   statusChip: {
     maxWidth: 174,
@@ -208,6 +306,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     backgroundColor: Colors.surfaceInset,
   },
+  chipCompact: {
+    minWidth: 34,
+    paddingHorizontal: Spacing.XS,
+  },
   chipActive: {
     backgroundColor: Colors.primary,
   },
@@ -224,6 +326,23 @@ const styles = StyleSheet.create({
   },
   chipTextBad: {
     color: Colors.textInverse,
+  },
+  foldChip: {
+    height: 24,
+    paddingHorizontal: Spacing.XS,
+    borderRadius: Radius.MD,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: Colors.surfaceInset,
+  },
+  foldChipActive: {
+    borderColor: Colors.primary,
+    backgroundColor: Colors.primaryGhost,
+  },
+  foldChipTextActive: {
+    color: Colors.primary,
   },
   searchRow: {
     minHeight: 50,

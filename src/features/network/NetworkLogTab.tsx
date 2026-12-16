@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import {
   View,
   Text,
@@ -11,10 +11,28 @@ import { CollapsibleSection } from '../../ui/shared/CollapsibleSection';
 import { JsonView } from '../../ui/shared/JsonView';
 import { CopyButton } from '../../ui/shared/CopyButton';
 import { fmt } from '../../utils/copyToComputer';
+import {
+  foldConsecutiveRows,
+  formatFoldBadge,
+  formatTimeMs,
+  getNetworkPollFoldKey,
+} from '../../utils/logPresentation';
 import { LogListScreen } from '../../ui/shared/LogListScreen';
 import { LogRow, LogRowMetaText } from '../../ui/shared/LogRow';
 import type { DebugFeatureRenderProps, NetworkLogEntry } from '../../types';
 import { t } from '../../i18n';
+
+interface NetworkFoldMeta {
+  count: number;
+  firstTimestamp: number;
+  lastTimestamp: number;
+}
+
+interface NetworkDisplayItem {
+  id: string;
+  entry: NetworkLogEntry;
+  foldMeta?: NetworkFoldMeta;
+}
 
 const formatSize = (data: unknown): string => {
   if (!data) return '';
@@ -55,7 +73,7 @@ const buildCurl = (log: NetworkLogEntry): string => {
   return c;
 };
 
-export function renderNetworkLogRow(item: NetworkLogEntry) {
+export function renderNetworkLogRow(item: NetworkLogEntry, foldMeta?: NetworkFoldMeta) {
   const ok = !item.error && (!item.response || item.response.status < 400);
   const statusColor = ok ? Colors.success : Colors.error;
   const urlParts = formatUrlParts(item.request.url);
@@ -84,7 +102,16 @@ export function renderNetworkLogRow(item: NetworkLogEntry) {
         </>
       )}
       trailingMetadata={(
-        <Text style={s.time}>{new Date(item.timestamp).toLocaleTimeString()}</Text>
+        <>
+          {foldMeta && foldMeta.count > 1 ? (
+            <View style={s.foldBadge}>
+              <Text style={s.foldBadgeText}>
+                {formatFoldBadge(foldMeta.count, foldMeta.firstTimestamp, foldMeta.lastTimestamp)}
+              </Text>
+            </View>
+          ) : null}
+          <Text style={s.time}>{formatTimeMs(item.timestamp)}</Text>
+        </>
       )}
     />
   );
@@ -92,16 +119,37 @@ export function renderNetworkLogRow(item: NetworkLogEntry) {
 
 export const NetworkLogTab: React.FC<DebugFeatureRenderProps<NetworkLogEntry[]>> = React.memo(({
   snapshot,
+  foldEnabled = true,
 }) => {
-  const sorted = [...snapshot].sort((a, b) => b.timestamp - a.timestamp);
+  const rows = useMemo<NetworkDisplayItem[]>(() => {
+    const chronological = [...snapshot].sort((a, b) => a.timestamp - b.timestamp);
+    return foldConsecutiveRows(chronological, {
+      enabled: foldEnabled,
+      getTimestamp: (entry) => entry.timestamp,
+      getFoldKey: getNetworkPollFoldKey,
+      preferLatestEntry: true,
+    })
+      .map((folded) => ({
+        id: folded.entry.id,
+        entry: folded.entry,
+        foldMeta: folded.count > 1
+          ? {
+              count: folded.count,
+              firstTimestamp: folded.firstTimestamp,
+              lastTimestamp: folded.lastTimestamp,
+            }
+          : undefined,
+      }))
+      .reverse();
+  }, [snapshot, foldEnabled]);
 
   return (
     <LogListScreen
-      data={sorted}
+      data={rows}
       reversed={false}
       emptyText={t('network.noRequests')}
-      renderRow={renderNetworkLogRow}
-      renderDetailHeader={(log) => {
+      renderRow={(row) => renderNetworkLogRow(row.entry, row.foldMeta)}
+      renderDetailHeader={({ entry: log }) => {
         const statusColor = log.error || (log.response && log.response.status >= 400) ? Colors.error : Colors.success;
         return (
           <View style={s.detailHeaderCenter}>
@@ -112,10 +160,11 @@ export const NetworkLogTab: React.FC<DebugFeatureRenderProps<NetworkLogEntry[]>>
               <Text style={s.statusPillText}>{statusLabel(log)}</Text>
             </View>
             {log.duration != null && <Text style={s.durationText}>{log.duration}ms</Text>}
+            <Text style={s.detailTime}>{formatTimeMs(log.timestamp)}</Text>
           </View>
         );
       }}
-      renderDetailBody={(log) => {
+      renderDetailBody={({ entry: log }) => {
         const curlStr = buildCurl(log);
         return (
           <ScrollView style={s.detailBody} contentContainerStyle={s.detailBodyContent}>
@@ -221,13 +270,32 @@ const s = StyleSheet.create({
     color: Colors.textMuted,
     fontWeight: FontWeight.semibold,
     flexShrink: 0,
+    fontVariant: ['tabular-nums'],
   },
   hostText: {
     fontSize: FontSize.XXS,
     color: Colors.textSecondary,
     fontWeight: FontWeight.semibold,
   },
-  time: { fontSize: FontSize.XXS, color: Colors.textMuted },
+  foldBadge: {
+    backgroundColor: Colors.surfaceInset,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    paddingHorizontal: Spacing.XS,
+    paddingVertical: 1,
+    borderRadius: Radius.XS,
+  },
+  foldBadgeText: {
+    fontSize: FontSize.XXS,
+    fontWeight: FontWeight.semibold,
+    color: Colors.textSecondary,
+    fontVariant: ['tabular-nums'],
+  },
+  time: {
+    fontSize: FontSize.XXS,
+    color: Colors.textMuted,
+    fontVariant: ['tabular-nums'],
+  },
   detailHeaderCenter: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -242,7 +310,19 @@ const s = StyleSheet.create({
   methodBadgeText: { color: Colors.textInverse, fontSize: FontSize.MD, fontWeight: FontWeight.bold },
   statusPill: { paddingHorizontal: Spacing.SM, paddingVertical: 2, borderRadius: Radius.SM },
   statusPillText: { color: Colors.textInverse, fontSize: FontSize.XS, fontWeight: FontWeight.bold },
-  durationText: { fontSize: FontSize.SM, color: Colors.textSecondary, fontWeight: FontWeight.medium },
+  durationText: {
+    fontSize: FontSize.SM,
+    color: Colors.textSecondary,
+    fontWeight: FontWeight.medium,
+    fontVariant: ['tabular-nums'],
+  },
+  detailTime: {
+    flex: 1,
+    fontSize: FontSize.XS,
+    color: Colors.textSecondary,
+    textAlign: 'right',
+    fontVariant: ['tabular-nums'],
+  },
   detailBody: { flex: 1 },
   detailBodyContent: { padding: Spacing.MD, paddingBottom: 32 },
   urlCard: {

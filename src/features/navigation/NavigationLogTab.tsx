@@ -4,25 +4,33 @@ import { Colors } from '../../ui/theme/colors';
 import { FontSize, FontWeight, Radius, Spacing } from '../../ui/theme/layout';
 import { CopyButton } from '../../ui/shared/CopyButton';
 import { LogRow } from '../../ui/shared/LogRow';
+import { formatNavigationSingleLine, formatTimeMs } from '../../utils/logPresentation';
 import type { DebugFeatureRenderProps, NavigationLogEntry } from '../../types';
 import { t } from '../../i18n';
 
+const GENERIC_NAVIGATION_ACTIONS = new Set(['change']);
+
 export function renderNavigationLogRow(item: NavigationLogEntry) {
+  const namedAction = item.action && !GENERIC_NAVIGATION_ACTIONS.has(item.action)
+    ? item.action
+    : null;
+  const copySummary = formatNavigationSingleLine(item);
+
   return (
     <View style={styles.logItem}>
       <LogRow
         content={`${item.from || '—'} → ${item.to}`}
         contentStyle={styles.routeValue}
-        metadata={<Text style={styles.action}>{item.action}</Text>}
+        metadata={namedAction ? <Text style={styles.action}>{namedAction}</Text> : undefined}
         trailingMetadata={(
           <>
             {item.duration != null && <Text style={styles.duration}>{item.duration}ms</Text>}
             <CopyButton
-              text={`${item.action}: ${item.from || '—'} → ${item.to}`}
+              text={copySummary || `${item.from || '—'} -> ${item.to}`}
               label="Navigation"
               compact
             />
-            <Text style={styles.time}>{new Date(item.timestamp).toLocaleTimeString()}</Text>
+            <Text style={styles.time}>{formatTimeMs(item.timestamp)}</Text>
           </>
         )}
       />
@@ -69,7 +77,15 @@ const styles = StyleSheet.create({
     borderRadius: Radius.LG,
   },
   action: { fontSize: FontSize.MD, fontWeight: FontWeight.bold, color: Colors.primary },
-  duration: { fontSize: FontSize.SM, color: Colors.textMuted },
+  duration: {
+    fontSize: FontSize.SM,
+    color: Colors.textMuted,
+    fontVariant: ['tabular-nums'],
+  },
   routeValue: { fontSize: FontSize.SM, color: Colors.text, lineHeight: 18 },
-  time: { fontSize: FontSize.XS, color: Colors.textMuted },
+  time: {
+    fontSize: FontSize.XS,
+    color: Colors.textMuted,
+    fontVariant: ['tabular-nums'],
+  },
 });

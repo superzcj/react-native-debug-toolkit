@@ -85,9 +85,8 @@ function validField(field: string, value: unknown): boolean {
     case 'maxLogs': case 'maxSessions': case 'pollIntervalMs':
       return typeof value === 'number' && Number.isSafeInteger(value) && value >= (field === 'pollIntervalMs' ? 100 : 1);
     case 'excludeUrls':
-      return isList(value, item => isString(item) || item instanceof RegExp);
     case 'includeTags': case 'excludeTags':
-      return isList(value, isString);
+      return isList(value, item => isString(item) || item instanceof RegExp);
     case 'minLevel':
       return isString(value) && LEVELS.includes(value);
     case 'adapters':
