@@ -88,7 +88,7 @@ describe('FormattedLogDetail & mobile log tabs', () => {
     expect(rawCopyButtons[1]!.props.text).toBe(rawMessage);
   });
 
-  it('renders an extra DATA card when both message JSON and structured data exist', () => {
+  it('renders an extra DATA card only when structured data differs from message JSON', () => {
     jest.mocked(useState).mockImplementation((initial?: unknown) => [initial, jest.fn()]);
     const nodes = descendants(FormattedLogDetail({
       rawMessage: 'POST /orders\n{"orderId":"ord-1"}',
@@ -96,6 +96,13 @@ describe('FormattedLogDetail & mobile log tabs', () => {
     }));
     expect(nodes.some(node => node.props.title === 'PAYLOAD')).toBe(true);
     expect(nodes.some(node => node.props.title === 'DATA' && node.props.data && (node.props.data as { traceId: string }).traceId === 't-1')).toBe(true);
+
+    const duplicateNodes = descendants(FormattedLogDetail({
+      rawMessage: 'POST /orders\n{"orderId":"ord-1"}',
+      data: { orderId: 'ord-1' },
+    }));
+    expect(duplicateNodes.some(node => node.props.title === 'PAYLOAD')).toBe(true);
+    expect(duplicateNodes.some(node => node.props.title === 'DATA')).toBe(false);
   });
 
   it('omits Formatted/Raw toggle for unstructured plain text', () => {

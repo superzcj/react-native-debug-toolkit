@@ -209,7 +209,7 @@ test('row arrow expands inline with formatted Copy and opens full-panel detail v
   const state: unknown[] = ['info'];
   jest.mocked(useState).mockImplementation((initial?: unknown) => {
     const slot = index++;
-    if (!(slot in state)) state[slot] = initial;
+    if (!(slot in state)) {state[slot] = initial;}
     return [state[slot], (value: unknown) => { state[slot] = value; }];
   });
   const renderTab = () => {

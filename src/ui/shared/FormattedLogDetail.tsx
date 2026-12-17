@@ -5,7 +5,7 @@ import {
   buildMobileDiagnosticSnippet,
   extractLogIdentifiers,
   formatLogTextForCopy,
-  hasRenderableStructuredData,
+  hasDistinctExtraData,
   parseFormattedLog,
   shortenIdentifier,
   type DiagnosticSnippetMeta,
@@ -48,7 +48,10 @@ export const FormattedLogDetail: React.FC<FormattedLogDetailProps> = ({
     () => messageParsed ?? parseFormattedLog(rawMessage, data),
     [messageParsed, rawMessage, data],
   );
-  const hasExtraData = Boolean(messageParsed && hasRenderableStructuredData(data));
+  const hasExtraData = useMemo(
+    () => hasDistinctExtraData(messageParsed, data),
+    [messageParsed, data],
+  );
   const formattedText = useMemo(() => formatLogTextForCopy(rawMessage, data), [rawMessage, data]);
   const rawDisplayText = useMemo(() => {
     if (rawMessage && data !== undefined && data !== null) {

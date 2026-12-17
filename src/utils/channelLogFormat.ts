@@ -162,6 +162,11 @@ function safePrettyJson(value: unknown): string {
   }
 }
 
+export function hasDistinctExtraData(messageParsed: ParsedLogDetail | null, data?: unknown): boolean {
+  if (!messageParsed || !hasRenderableStructuredData(data)) {return false;}
+  return safePrettyJson(messageParsed.payload) !== safePrettyJson(data);
+}
+
 /**
  * Format a log entry into readable pretty-printed text for copying or inline display.
  */
@@ -185,11 +190,8 @@ export function formatLogTextForCopy(message: string, data?: unknown): string {
     formatted = headline ? `${headline}\n\n${body}` : body;
   }
 
-  if (messageParsed && hasRenderableStructuredData(data)) {
-    const extraJson = safePrettyJson(data);
-    if (!formatted.includes(extraJson)) {
-      return `${formatted}\n\nDATA:\n${extraJson}`;
-    }
+  if (hasDistinctExtraData(messageParsed, data)) {
+    return `${formatted}\n\nDATA:\n${safePrettyJson(data)}`;
   }
 
   return formatted;
