@@ -3,6 +3,8 @@ import { StyleSheet, Text } from 'react-native';
 import { CopyButton } from '../../ui/shared/CopyButton';
 import { Colors } from '../../ui/theme/colors';
 import { LogChannelTab } from '../../features/logChannels/LogChannelTab';
+import { FullPanelDetailShell } from '../../ui/panel/PanelOverlayContext';
+import { FormattedLogDetail } from '../../ui/shared/FormattedLogDetail';
 import { filterFeatureSnapshot } from '../../ui/panel/filterFeatureSnapshot';
 import { FeatureStatusView } from '../../ui/panel/FeatureStatusView';
 import { configureLocale, getLocale } from '../../i18n';
@@ -145,7 +147,14 @@ test('channelSignal marks error level or HTTP >= 400 status as error', () => {
   });
 });
 
-jest.mock('react', () => ({ ...jest.requireActual('react'), useState: jest.fn() }));
+jest.mock('react', () => ({
+  ...jest.requireActual('react'),
+  useCallback: (cb: unknown) => cb,
+  useContext: () => null,
+  useEffect: jest.fn(),
+  useRef: (current: unknown) => ({ current }),
+  useState: jest.fn(),
+}));
 jest.mock('react-native', () => ({
   ...jest.requireActual('react-native'),
   FlatList: 'FlatList',
@@ -182,7 +191,7 @@ test('toolbar merges declared channelDescriptor.categories with observed categor
   expect(filterLabels('debug')).toEqual(['Info', 'Warn', 'Error (1)', 'Debug', 'Fold ×N', 'ALL', 'TX', 'RX', 'CTRL', 'EXTRA']);
 });
 
-test('row expansion formats JSON body, renders red failure status/timing, and Copy retains exact message', () => {
+test('row arrow expands inline with formatted Copy and opens full-panel detail via Details entry', () => {
   const timestamp = new Date(2026, 11, 9, 12, 0, 0, 3).getTime();
   expect(channelTime(timestamp)).toBe('12:00:00.003');
   const message = 'POST /orders\n{"orderId":"ord-1"}';
@@ -200,12 +209,15 @@ test('row expansion formats JSON body, renders red failure status/timing, and Co
   const state: unknown[] = ['info'];
   jest.mocked(useState).mockImplementation((initial?: unknown) => {
     const slot = index++;
-    if (!(slot in state)) state[slot] = initial;
+    if (!(slot in state)) {state[slot] = initial;}
     return [state[slot], (value: unknown) => { state[slot] = value; }];
   });
-  const renderRow = () => {
+  const renderTab = () => {
     index = 0;
-    const tree = descendants(LogChannelTab({ snapshot: [entry], feature: channel }));
+    return descendants(LogChannelTab({ snapshot: [entry], feature: channel }));
+  };
+  const renderRow = () => {
+    const tree = renderTab();
     const list = tree.find(node => node.type === 'FlatList')!;
     const row = (list.props.renderItem as (input: { item: unknown }) => ReactNode)({ item: (list.props.data as unknown[])[0] });
     return descendants(row);
@@ -214,6 +226,7 @@ test('row expansion formats JSON body, renders red failure status/timing, and Co
   const closed = renderRow();
   const toggle = closed.find(node => node.type === 'TouchableOpacity')!;
   expect(toggle.props.accessibilityState).toEqual({ expanded: false });
+  expect(closed.some(node => node.type === Text && textContent(node.props.children as ReactNode) === '›')).toBe(true);
   expect(closed.some(node => node.type === Text && textContent(node.props.children as ReactNode) === '503')).toBe(true);
   expect(closed.some(node => node.type === Text && textContent(node.props.children as ReactNode) === '175ms')).toBe(true);
   expect(StyleSheet.flatten(closed.find(node => node.props.children === 'POST /orders')?.props.style))
@@ -221,9 +234,31 @@ test('row expansion formats JSON body, renders red failure status/timing, and Co
 
   (toggle.props.onPress as () => void)();
   const opened = renderRow();
-  expect(opened.filter(node => node.type === CopyButton).map(node => node.props.text)).toEqual([message]);
-  const detail = opened.find(node => node.type === 'TouchableOpacity' && node.props.activeOpacity === 1)!;
-  expect(textContent(detail.props.children as ReactNode)).toBe('POST /orders\n\n{\n  "orderId": "ord-1"\n}');
+  expect(opened.some(node => node.type === Text && textContent(node.props.children as ReactNode) === '⌄')).toBe(true);
+  const expectedFormatted = formatChannelDetail(message, entry.data);
+  expect(expectedFormatted).toContain('"orderId": "ord-1"');
+  expect(expectedFormatted).toContain('DATA:\n');
+  expect(expectedFormatted).toContain('"plaintextPdu": "00 01 ff"');
+  expect(opened.filter(node => node.type === CopyButton).map(node => node.props.text)).toEqual([expectedFormatted]);
+  expect(opened.some(node => node.type === Text && node.props.selectable === true && textContent(node.props.children as ReactNode) === expectedFormatted)).toBe(true);
+
+  const detailBtn = opened.find(
+    node => node.type === 'TouchableOpacity' && textContent(node.props.children as ReactNode).includes('Details'),
+  )!;
+  (detailBtn.props.onPress as () => void)();
+  const withDetail = renderTab();
+  const shell = withDetail.find(node => node.type === FullPanelDetailShell)!;
+  expect(shell).toBeDefined();
+  const bodyNodes = descendants(shell.props.body as ReactNode);
+  const detail = bodyNodes.find(node => node.type === FormattedLogDetail)!;
+  expect(detail.props.rawMessage).toBe(message);
+  expect(detail.props.data).toEqual(entry.data);
+  expect(detail.props.meta).toMatchObject({
+    title: '蓝牙',
+    category: 'HTTP',
+    level: 'error',
+    timestamp,
+  });
 });
 
 test('mobile list is newest first with numeric ID tie-breaks and folds adjacent single-line or summarized debug repeats', () => {

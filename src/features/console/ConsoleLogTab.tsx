@@ -3,10 +3,12 @@ import { View, Text, StyleSheet, ScrollView } from 'react-native';
 import { Colors } from '../../ui/theme/colors';
 import { FontSize, FontWeight, Radius, Spacing } from '../../ui/theme/layout';
 import { CollapsibleSection } from '../../ui/shared/CollapsibleSection';
+import { FormattedLogDetail } from '../../ui/shared/FormattedLogDetail';
 import { JsonView } from '../../ui/shared/JsonView';
 import { CopyButton } from '../../ui/shared/CopyButton';
 import { LogListScreen } from '../../ui/shared/LogListScreen';
 import { LogRow } from '../../ui/shared/LogRow';
+import { formatLogTextForCopy, parseFormattedLog } from '../../utils/channelLogFormat';
 import { fmt } from '../../utils/copyToComputer';
 import {
   extractConsoleTag,
@@ -39,7 +41,7 @@ export function formatConsoleSingleLineSummary(item: ConsoleLogEntry): string {
 
 export function formatConsoleAllArguments(item: ConsoleLogEntry): string {
   return item.data
-    .map((d) => (typeof d === 'object' && d !== null ? fmt(d) : String(d)))
+    .map((d) => (typeof d === 'object' && d !== null ? fmt(d) : formatLogTextForCopy(String(d))))
     .join('\n\n');
 }
 
@@ -71,6 +73,7 @@ export function renderConsoleLogRow(item: ConsoleLogEntry, foldMeta?: LogRowFold
             </View>
           ) : null}
           <Text style={s.time}>{formatTimeMs(item.timestamp)}</Text>
+          <Text style={s.chevron}>›</Text>
         </>
       )}
     />
@@ -112,6 +115,7 @@ export const ConsoleLogTab: React.FC<DebugFeatureRenderProps<ConsoleLogEntry[]>>
   return (
     <LogListScreen
       data={rows}
+      detailPresentation="fullPanel"
       emptyText={hasHiddenLogs ? t('panel.channelHiddenLogs', { count: totalCount }) : t('console.noLogs')}
       emptyActionLabel={hasHiddenLogs && onShowAll ? t('panel.showAll') : undefined}
       onEmptyAction={hasHiddenLogs ? onShowAll : undefined}
@@ -139,21 +143,33 @@ export const ConsoleLogTab: React.FC<DebugFeatureRenderProps<ConsoleLogEntry[]>>
               </View>
             </View>
             {item.data.map((d, index) => {
-              const formatted = typeof d === 'object' && d !== null ? fmt(d) : String(d);
+              const argLabel = t('console.argument', { index: index + 1 });
+              const isObject = typeof d === 'object' && d !== null;
+              const rawText = isObject ? '' : String(d);
+              const isStructuredString = !isObject && parseFormattedLog(rawText) !== null;
+              const formatted = isObject ? fmt(d) : formatLogTextForCopy(rawText);
               return (
                 <CollapsibleSection
                   key={index}
-                  title={`${t('console.argument', { index: index + 1 })}${typeof d === 'object' && d !== null ? ` (${t('console.object')})` : ''}`}
-                  initiallyExpanded={index === 0}
+                  title={`${argLabel}${isObject ? ` (${t('console.object')})` : ''}`}
+                  initiallyExpanded={index === 0 || (item.data.length <= 2 && index === 1)}
                 >
-                  <View style={s.sectionWithCopy}>
-                    <CopyButton text={formatted} label={t('console.argument', { index: index + 1 })} />
-                    {typeof d === 'object' && d !== null ? (
-                      <JsonView data={d} maxHeight={250} />
-                    ) : (
-                      <Text style={s.plainText} selectable>{String(d)}</Text>
-                    )}
-                  </View>
+                  {isObject ? (
+                    <View style={s.sectionWithCopy}>
+                      <CopyButton text={formatted} label={argLabel} />
+                      <JsonView data={d} scrollable={false} />
+                    </View>
+                  ) : isStructuredString ? (
+                    <FormattedLogDetail
+                      rawMessage={rawText}
+                      copyLabel={argLabel}
+                    />
+                  ) : (
+                    <View style={s.sectionWithCopy}>
+                      <CopyButton compact text={rawText} label={argLabel} />
+                      <Text style={s.plainText} selectable>{rawText}</Text>
+                    </View>
+                  )}
                 </CollapsibleSection>
               );
             })}
@@ -203,6 +219,12 @@ const s = StyleSheet.create({
     fontSize: FontSize.XS,
     color: Colors.textSecondary,
     fontVariant: ['tabular-nums'],
+  },
+  chevron: {
+    fontSize: 16,
+    lineHeight: 16,
+    fontWeight: FontWeight.medium,
+    color: Colors.textMuted,
   },
   levelBadge: { paddingHorizontal: Spacing.MD, paddingVertical: Spacing.XXS, borderRadius: Radius.SM },
   levelBadgeText: { color: Colors.textInverse, fontSize: FontSize.XS, fontWeight: FontWeight.bold },

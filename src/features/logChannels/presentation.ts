@@ -1,4 +1,5 @@
 import type { LogChannelEntry } from '../../types/logChannel';
+import { formatLogTextForCopy } from '../../utils/channelLogFormat';
 import { formatTimeMs } from '../../utils/logPresentation';
 
 export const CHANNEL_LEVELS = [
@@ -78,25 +79,8 @@ export function channelSignal(entry: Pick<LogChannelEntry, 'status' | 'durationM
   };
 }
 
-export function formatChannelDetail(message: string): string {
-  const trimmed = message.trim();
-  if (!trimmed) return message;
-  try {
-    return JSON.stringify(JSON.parse(trimmed), null, 2);
-  } catch {
-    const firstBreak = message.indexOf('\n');
-    if (firstBreak >= 0) {
-      const rest = message.slice(firstBreak + 1).trim();
-      if (rest.startsWith('{') || rest.startsWith('[')) {
-        try {
-          return message.slice(0, firstBreak) + '\n\n' + JSON.stringify(JSON.parse(rest), null, 2);
-        } catch {
-          // Return original text when body is not complete JSON.
-        }
-      }
-    }
-    return message;
-  }
+export function formatChannelDetail(message: string, data?: unknown): string {
+  return formatLogTextForCopy(message, data);
 }
 
 export function channelTime(timestamp: number): string {

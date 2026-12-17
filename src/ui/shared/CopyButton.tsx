@@ -9,6 +9,7 @@ import { t } from '../../i18n';
 interface CopyButtonProps {
   text: string;
   label?: string;
+  buttonText?: string;
   compact?: boolean;
   copy?: CopyAction;
 }
@@ -17,7 +18,7 @@ interface CopyButtonProps {
 export const CopyActionContext = createContext<CopyAction>((text, options) =>
   copyToComputer(text, { ...options, enabled: false, channels: {} }));
 
-export const CopyButton: React.FC<CopyButtonProps> = ({ text, label, compact, copy }) => {
+export const CopyButton: React.FC<CopyButtonProps> = ({ text, label, buttonText, compact, copy }) => {
   const hostCopy = useContext(CopyActionContext);
   const action = copy ?? hostCopy;
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -60,7 +61,7 @@ export const CopyButton: React.FC<CopyButtonProps> = ({ text, label, compact, co
       activeOpacity={0.7}
     >
       <Text style={[s.copyBtnText, feedback && s.copyBtnTextFeedback]}>
-        {feedback ?? t('common.copy')}
+        {feedback ?? buttonText ?? t('common.copy')}
       </Text>
     </TouchableOpacity>
   );

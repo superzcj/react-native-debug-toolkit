@@ -3,8 +3,10 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Colors } from '../../ui/theme/colors';
 import { FontSize, FontWeight, Radius, Spacing } from '../../ui/theme/layout';
 import { CopyButton } from '../../ui/shared/CopyButton';
+import { FormattedLogDetail } from '../../ui/shared/FormattedLogDetail';
 import { LogListScreen } from '../../ui/shared/LogListScreen';
 import { LogRow, LogRowMetaText } from '../../ui/shared/LogRow';
+import { parseFormattedLog } from '../../utils/channelLogFormat';
 import { fmt } from '../../utils/copyToComputer';
 import {
   foldConsecutiveRows,
@@ -56,6 +58,7 @@ export function renderNativeLogRow(item: NativeLogEntry, foldMeta?: NativeFoldMe
             </View>
           ) : null}
           <Text style={s.time}>{formatTimeMs(item.timestamp)}</Text>
+          <Text style={s.chevron}>›</Text>
         </>
       )}
     />
@@ -97,6 +100,7 @@ export const NativeLogTab: React.FC<DebugFeatureRenderProps<NativeLogEntry[]>> =
   return (
     <LogListScreen
       data={rows}
+      detailPresentation="fullPanel"
       emptyText={hasHiddenLogs ? t('panel.channelHiddenLogs', { count: totalCount }) : t('native.noLogs')}
       emptyActionLabel={hasHiddenLogs && onShowAll ? t('panel.showAll') : undefined}
       onEmptyAction={hasHiddenLogs ? onShowAll : undefined}
@@ -109,15 +113,27 @@ export const NativeLogTab: React.FC<DebugFeatureRenderProps<NativeLogEntry[]>> =
           <Text style={s.detailTime}>{formatTimeMs(item.timestamp)}</Text>
         </>
       )}
-      renderDetailBody={({ entry: item }) => (
-        <ScrollView style={s.detailBody} contentContainerStyle={s.detailContent}>
-          <View style={s.copyRow}>
-            <CopyButton text={fmt(item)} label="Native Log" />
-          </View>
-          <Text style={s.messageBlock} selectable>{item.message}</Text>
-          <Text style={s.rawBlock} selectable>{fmt(item)}</Text>
-        </ScrollView>
-      )}
+      renderDetailBody={({ entry: item }) => {
+        const isStructured = parseFormattedLog(item.message) !== null;
+        return (
+          <ScrollView style={s.detailBody} contentContainerStyle={s.detailContent}>
+            {isStructured ? (
+              <FormattedLogDetail
+                rawMessage={item.message}
+                copyLabel={item.tag || 'Native Log'}
+              />
+            ) : (
+              <>
+                <View style={s.copyRow}>
+                  <CopyButton text={fmt(item)} label="Native Log" />
+                </View>
+                <Text style={s.messageBlock} selectable>{item.message}</Text>
+              </>
+            )}
+            <Text style={s.rawBlock} selectable>{fmt(item)}</Text>
+          </ScrollView>
+        );
+      }}
     />
   );
 });
@@ -152,6 +168,12 @@ const s = StyleSheet.create({
     color: Colors.textSecondary,
     fontVariant: ['tabular-nums'],
   },
+  chevron: {
+    fontSize: 16,
+    lineHeight: 16,
+    fontWeight: FontWeight.medium,
+    color: Colors.textMuted,
+  },
   badge: { paddingHorizontal: Spacing.MD, paddingVertical: Spacing.XXS, borderRadius: Radius.SM },
   badgeText: { color: Colors.textInverse, fontSize: FontSize.SM, fontWeight: FontWeight.bold },
   detailTime: {
@@ -162,7 +184,7 @@ const s = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   detailBody: { flex: 1 },
-  detailContent: { padding: Spacing.MD, gap: Spacing.MD },
+  detailContent: { padding: Spacing.MD, paddingBottom: 32, gap: Spacing.MD },
   copyRow: { alignItems: 'flex-end' },
   messageBlock: { fontFamily: 'Courier', fontSize: FontSize.SM, color: Colors.text, lineHeight: 20 },
   rawBlock: { fontFamily: 'Courier', fontSize: FontSize.XS, color: Colors.textSecondary, lineHeight: 18 },

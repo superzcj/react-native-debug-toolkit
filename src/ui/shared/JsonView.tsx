@@ -16,11 +16,14 @@ const MAX_CHILDREN = 100;
 export const JsonView: React.FC<{
   data: unknown;
   maxHeight?: number;
+  /** Disable inner ScrollView when embedded inside an outer ScrollView detail page. */
+  scrollable?: boolean;
   /** Top-level object keys to emphasize (e.g. zustand changed fields). */
   highlightKeys?: readonly string[];
 }> = React.memo(({
   data,
   maxHeight,
+  scrollable = true,
   highlightKeys,
 }) => {
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
@@ -44,6 +47,28 @@ export const JsonView: React.FC<{
     });
   }, []);
 
+  const content = (
+    <View style={s.block}>
+      <Node
+        value={data}
+        depth={0}
+        isLast
+        path=""
+        collapsed={collapsed}
+        toggle={toggle}
+        highlightKeys={highlightSet}
+      />
+    </View>
+  );
+
+  if (!scrollable) {
+    return (
+      <View style={[s.scroll, maxHeight != null && { maxHeight }]}>
+        {content}
+      </View>
+    );
+  }
+
   return (
     <ScrollView
       style={[s.scroll, maxHeight != null && { maxHeight }]}
@@ -51,17 +76,7 @@ export const JsonView: React.FC<{
       bounces={false}
       showsVerticalScrollIndicator
     >
-      <View style={s.block}>
-        <Node
-          value={data}
-          depth={0}
-          isLast
-          path=""
-          collapsed={collapsed}
-          toggle={toggle}
-          highlightKeys={highlightSet}
-        />
-      </View>
+      {content}
     </ScrollView>
   );
 });
@@ -193,6 +208,7 @@ const s = StyleSheet.create({
     fontSize: FontSize.SM,
     lineHeight: 17,
     color: Colors.codeText,
+    flexShrink: 1,
   },
   indent: {
     paddingLeft: Spacing.LG,
