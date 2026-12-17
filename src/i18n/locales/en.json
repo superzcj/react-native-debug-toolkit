@@ -225,5 +225,11 @@
   "status.hint.environment": "Provide environment.items to switch environments.",
   "status.hint.accounts": "Provide accounts.items or accounts.source to inspect debug accounts.",
   "status.hint.tabs": "Provide tabs.items to add custom pages.",
-  "quickActions.open": "Open quick actions"
+  "quickActions.open": "Open quick actions",
+  "detail.formatted": "Formatted",
+  "detail.raw": "Raw",
+  "detail.copySnippet": "Copy Snippet",
+  "detail.payload": "PAYLOAD",
+  "detail.openDetail": "Details",
+  "detail.data": "DATA"
 }

@@ -16,6 +16,7 @@ import { FeatureRail } from './FeatureRail';
 import type { RailItem } from './FeatureRail';
 import { FeatureIntroCard } from './FeatureIntroCard';
 import { FeatureStatusView } from './FeatureStatusView';
+import { PanelOverlayHost } from './PanelOverlayContext';
 import { buildFeatureSummary } from './buildFeatureSummary';
 import { filterFeatureSnapshot } from './filterFeatureSnapshot';
 import {
@@ -343,7 +344,8 @@ export function FloatPanelView({
             syncLabel={panelConnectionStatus?.label}
             syncColor={panelConnectionStatus?.color}
           >
-            <View style={styles.body}>
+            <PanelOverlayHost>
+              <View style={styles.body}>
               <FeatureRail items={railItems} activeIndex={activeFeature ? features.indexOf(activeFeature) : -1} onSelectTab={(index) => {
                 const feature = features[index];
                 if (!feature) return;
@@ -398,6 +400,7 @@ export function FloatPanelView({
                 </View>
               </View>
             </View>
+            </PanelOverlayHost>
           </DebugPanel>
         )}
       </View>

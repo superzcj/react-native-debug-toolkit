@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -9,6 +9,7 @@ import {
 } from 'react-native';
 import { Colors } from '../theme/colors';
 import { FontSize, FontWeight, Radius, Spacing } from '../theme/layout';
+import { FullPanelDetailShell, usePanelOverlay } from '../panel/PanelOverlayContext';
 import { useSlideDetailAnimation } from './useSlideDetailAnimation';
 import { t } from '../../i18n';
 
@@ -26,6 +27,8 @@ interface LogListScreenProps<T extends LogListItem> {
   emptyActionLabel?: string;
   onEmptyAction?: () => void;
   reversed?: boolean;
+  /** 'fullPanel' renders detail above FeatureRail via PanelOverlayHost when available. */
+  detailPresentation?: 'inline' | 'fullPanel';
 }
 
 export function LogListScreen<T extends LogListItem>({
@@ -38,21 +41,55 @@ export function LogListScreen<T extends LogListItem>({
   emptyActionLabel,
   onEmptyAction,
   reversed = true,
+  detailPresentation = 'inline',
 }: LogListScreenProps<T>) {
   const [selected, setSelected] = useState<T | null>(null);
-  const { detailTranslateX, listTranslateX, listOpacity } = useSlideDetailAnimation(selected);
+  const panelOverlay = usePanelOverlay();
+  const useFullPanel = detailPresentation === 'fullPanel' && panelOverlay !== null;
+  const { detailTranslateX, listTranslateX, listOpacity } = useSlideDetailAnimation(
+    useFullPanel ? null : selected,
+  );
+  const overlayOwnerRef = useRef<symbol | null>(null);
+  if (!overlayOwnerRef.current) {
+    overlayOwnerRef.current = Symbol('LogListScreenDetail');
+  }
+  const renderDetailHeaderRef = useRef(renderDetailHeader);
+  renderDetailHeaderRef.current = renderDetailHeader;
+  const renderDetailBodyRef = useRef(renderDetailBody);
+  renderDetailBodyRef.current = renderDetailBody;
 
   const displayData = useMemo(
     () => (reversed ? [...data].reverse() : data),
     [data, reversed],
   );
 
+  useEffect(() => {
+    if (!panelOverlay) { return; }
+    const owner = overlayOwnerRef.current!;
+    if (useFullPanel && selected) {
+      panelOverlay.setOverlay(
+        owner,
+        <FullPanelDetailShell
+          key={selected.id}
+          onBack={() => setSelected(null)}
+          header={renderDetailHeaderRef.current?.(selected)}
+          body={renderDetailBodyRef.current(selected)}
+        />,
+      );
+    } else {
+      panelOverlay.setOverlay(owner, null);
+    }
+    return () => {
+      panelOverlay.setOverlay(owner, null);
+    };
+  }, [panelOverlay, useFullPanel, selected]);
+
   return (
     <View style={styles.container}>
       <Animated.View
         style={[
           styles.listWrap,
-          selected
+          !useFullPanel && selected
             ? { opacity: listOpacity, transform: [{ translateX: listTranslateX }] }
             : null,
         ]}
@@ -94,8 +131,9 @@ export function LogListScreen<T extends LogListItem>({
         )}
       </Animated.View>
 
-      {selected && (
+      {!useFullPanel && selected ? (
         <Animated.View
+          key={selected.id}
           style={[styles.detailOverlay, { transform: [{ translateX: detailTranslateX }] }]}
         >
           <View style={styles.detailWrap}>
@@ -113,7 +151,7 @@ export function LogListScreen<T extends LogListItem>({
             {renderDetailBody(selected)}
           </View>
         </Animated.View>
-      )}
+      ) : null}
     </View>
   );
 }
