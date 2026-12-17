@@ -2387,15 +2387,3 @@ test('selecting an operation opens chronological all-type view and reloads a typ
   expect(state).toMatchObject({ selectedType: '', sortOrder: 'asc', idFilter: { kind: 'aid', value: 'op-1' }, page: 1 });
   expect(loadHistory).toHaveBeenCalledWith(10, 20, 'custom', { type: '', through: 42 });
 });
-
-test('unconfirmed and timeout command outcomes do not count as confirmed failures', () => {
-  const isFailed = fn('isFailed', 'networkStatusLabel', {
-    isRecord: value => value !== null && typeof value === 'object' && !Array.isArray(value),
-    isChannelType: type => type.startsWith('channel.'),
-  });
-  const event = outcome => ({ type: 'channel.vehicle', severity: 'error', data: { level: 'error', data: { aid: 'op-1', verb: 'lock', outcome } } });
-  expect(isFailed(event('unconfirmed'))).toBe(false);
-  expect(isFailed(event('timeout'))).toBe(false);
-  expect(isFailed(event('failed'))).toBe(true);
-  expect(isFailed(event('rejected'))).toBe(true);
-});

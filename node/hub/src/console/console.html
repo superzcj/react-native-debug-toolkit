@@ -480,9 +480,6 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
   function summary(event) { const data = event.data || {}; if (isChannelType(event.type)) return data.summary || data.message || ''; if (event.type === 'network') { const request = data.request || data; if (request.method || request.url) return formatUrlParts(request.url || '').path; } if (event.type === 'console') { const values = Array.isArray(data.data) ? data.data : data.data !== undefined ? [data.data] : [data.message]; return values.filter(value => value !== undefined).map(value => typeof value === 'string' ? value : stringify(value)).join(' ').slice(0, 240); } if (event.type === 'navigation') return formatNavigationSummary(data); if (event.type === 'track') return data.eventName || data.event || data.name || t('web.event'); if (event.type === 'state') return formatStateSummary(data); if (event.type === 'native') return [data.tag, data.message].filter(Boolean).join(': ') || t('web.nativeLog'); return data.message || data.text || stringify(data).slice(0, 240); }
   function isFailed(event) {
     const data = event.data || {};
-    // 结果未知不等于车辆执行失败；保留原始日志级别供排障查看。
-    if (isChannelType(event.type) && data.data?.aid && data.data?.verb
-      && ['unconfirmed', 'timeout'].includes(data.data.outcome)) return false;
     if (event.type === 'network') {
       const response = isRecord(data.response) ? data.response : data;
       const status = Number(response && response.status);
