@@ -213,5 +213,6 @@
   "web.foldPollTip": "将连续同路径的快速（<1秒）2xx GET/HEAD 轮询请求折叠为 ×N",
   "web.exportTimeline": "导出时间线 (.txt)",
   "web.exportTimelineTip": "按时间正序导出跨模块单行紧凑时间线 (.txt)",
-  "web.filterByTagHint": "按 [{tag}] 筛选"
+  "web.filterByTagHint": "按 [{tag}] 筛选",
+  "web.operationId": "操作"
 }

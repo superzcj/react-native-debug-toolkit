@@ -333,11 +333,12 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
     const headers = data.request?.headers ?? data.headers ?? data.data?.request?.headers ?? data.data?.headers;
     const headerId = Object.entries(headers || {}).find(([name]) => name.toLowerCase() === 'x-correlation-id')?.[1];
     return {
+      aid: data.data?.aid ?? data.aid,
       correlationId: data.data?.correlationId ?? data.correlationId ?? headerId,
       commandId: data.data?.commandId ?? data.commandId ?? data.data?.cmdId ?? data.cmdId ?? data.response?.data?.commandId,
     };
   }
-  function copyPayload(event, kind) { if (!event) return ''; if (kind === 'snippet') return typeof buildDiagnosticSnippet === 'function' ? buildDiagnosticSnippet(event) : stringify(event); const data = isRecord(event.data) ? event.data : { value: event.data }; const request = isRecord(data.request) ? data.request : data; const response = isRecord(data.response) ? data.response : null; if (kind === 'correlationId' || kind === 'commandId') return String(eventIdentifiers(event)[kind] ?? ''); if (kind === 'url') return request.url || ''; if (kind === 'request') return request.body == null ? '' : formatJson(request.body); if (kind === 'response') return response && response.data != null ? formatJson(response.data) : data.error ? String(data.error) : ''; if (kind === 'curl') return buildCurl(request); if (kind === 'channel-message') return data.message ?? ''; if (kind === 'message') { const messages = Array.isArray(data.data) ? data.data : data.data !== undefined ? [data.data] : [data.message]; return messages.filter(value => value !== undefined).map(value => typeof value === 'string' ? value : formatJson(value)).join('\n'); } return stringify(event); }
+  function copyPayload(event, kind) { if (!event) return ''; if (kind === 'snippet') return typeof buildDiagnosticSnippet === 'function' ? buildDiagnosticSnippet(event) : stringify(event); const data = isRecord(event.data) ? event.data : { value: event.data }; const request = isRecord(data.request) ? data.request : data; const response = isRecord(data.response) ? data.response : null; if (kind === 'aid' || kind === 'correlationId' || kind === 'commandId') return String(eventIdentifiers(event)[kind] ?? ''); if (kind === 'url') return request.url || ''; if (kind === 'request') return request.body == null ? '' : formatJson(request.body); if (kind === 'response') return response && response.data != null ? formatJson(response.data) : data.error ? String(data.error) : ''; if (kind === 'curl') return buildCurl(request); if (kind === 'channel-message') return data.message ?? ''; if (kind === 'message') { const messages = Array.isArray(data.data) ? data.data : data.data !== undefined ? [data.data] : [data.message]; return messages.filter(value => value !== undefined).map(value => typeof value === 'string' ? value : formatJson(value)).join('\n'); } return stringify(event); }
   function copyButton(kind, sequence, label) { const title = esc(t('common.copy') + ' ' + label); return '<button type="button" class="copy-btn" data-copy-kind="' + esc(kind) + '" data-copy-sequence="' + sequence + '" title="' + title + '" aria-label="' + title + '">⧉</button>'; }
   function idFilterButton(kind, value) {
     const label = esc(value ? t('web.filterByIdHint', { key: kind, value: String(value) }) : t('web.filterId', { kind }));
@@ -479,6 +480,9 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
   function summary(event) { const data = event.data || {}; if (isChannelType(event.type)) return data.summary || data.message || ''; if (event.type === 'network') { const request = data.request || data; if (request.method || request.url) return formatUrlParts(request.url || '').path; } if (event.type === 'console') { const values = Array.isArray(data.data) ? data.data : data.data !== undefined ? [data.data] : [data.message]; return values.filter(value => value !== undefined).map(value => typeof value === 'string' ? value : stringify(value)).join(' ').slice(0, 240); } if (event.type === 'navigation') return formatNavigationSummary(data); if (event.type === 'track') return data.eventName || data.event || data.name || t('web.event'); if (event.type === 'state') return formatStateSummary(data); if (event.type === 'native') return [data.tag, data.message].filter(Boolean).join(': ') || t('web.nativeLog'); return data.message || data.text || stringify(data).slice(0, 240); }
   function isFailed(event) {
     const data = event.data || {};
+    // 结果未知不等于车辆执行失败；保留原始日志级别供排障查看。
+    if (isChannelType(event.type) && data.data?.aid && data.data?.verb
+      && ['unconfirmed', 'timeout'].includes(data.data.outcome)) return false;
     if (event.type === 'network') {
       const response = isRecord(data.response) ? data.response : data;
       const status = Number(response && response.status);
@@ -924,6 +928,18 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
     if (type) return isChannelType(type) ? state.eventBuckets.get(type) || [] : (state.eventBuckets.get('') || []).filter(event => event.type === type);
     return [...state.eventBuckets.values()].flat();
   }
+  function operationIdentifiers(aid) {
+    const source = state.history || state.eventBuckets;
+    if (state.operationLinks?.source === source && state.operationLinks.aid === aid) return state.operationLinks;
+    const correlations = new Set(), commands = new Set();
+    for (const event of windowEvents()) {
+      const ids = eventIdentifiers(event);
+      if (String(ids.aid ?? '') !== aid) continue;
+      if (ids.correlationId != null && String(ids.correlationId)) correlations.add(String(ids.correlationId));
+      if (ids.commandId != null && String(ids.commandId)) commands.add(String(ids.commandId));
+    }
+    return state.operationLinks = { source, aid, correlations, commands };
+  }
   function countsByType() { return windowEvents().reduce((counts, event) => { counts[event.type] = (counts[event.type] || 0) + 1; return counts; }, Object.create(null)); }
   function failedCountsByType() {
     const counts = Object.create(null);
@@ -1146,7 +1162,12 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
     if (type && event.type !== type) return false;
     if (state.failedOnly && !isChannelType(type) && !isSeverityTab(type) && !isFailed(event)) return false;
     if (state.idFilter) {
-      return String(eventIdentifiers(event)[state.idFilter.kind] ?? '') === state.idFilter.value;
+      const ids = eventIdentifiers(event);
+      if (state.idFilter.kind !== 'aid') return String(ids[state.idFilter.kind] ?? '') === state.idFilter.value;
+      if (ids.aid != null) return String(ids.aid) === state.idFilter.value;
+      const links = operationIdentifiers(state.idFilter.value);
+      return (ids.correlationId != null && links.correlations.has(String(ids.correlationId)))
+        || (ids.commandId != null && links.commands.has(String(ids.commandId)));
     }
     const hasModules = alignedChannelModules(event.type).length >= 2;
     if (isChannelType(event.type) && (type || !hasModules)) {
@@ -1453,7 +1474,7 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
   function renderChannelIdChips(event) {
     const rawIds = typeof eventIdentifiers === 'function' ? eventIdentifiers(event) : null;
     if (!rawIds) return '';
-    return [['correlationId', 'corrId'], ['commandId', 'cmdId']].map(([key, label]) => {
+    return [['aid', t('web.operationId')], ['correlationId', 'corrId'], ['commandId', 'cmdId']].map(([key, label]) => {
       const value = rawIds[key];
       if (value === undefined || value === null || String(value).trim() === '') return '';
       const text = String(value).trim();
@@ -1830,6 +1851,7 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
     if (typeof syncViewHash === 'function') syncViewHash();
   }
   function retainEvent(event) {
+    state.operationLinks = null;
     const key = isChannelType(event.type) ? event.type : '';
     let bucket = state.eventBuckets.get(key);
     if (!bucket) state.eventBuckets.set(key, bucket = []);
@@ -3154,6 +3176,10 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
     if (!text) return;
     if (state.searchTimer) { clearTimeout(state.searchTimer); state.searchTimer = null; }
     state.idFilter = { kind, value: text };
+    if (kind === 'aid') {
+      state.selectedType = '';
+      state.sortOrder = 'asc';
+    }
     state.search = '';
     state.activeHitIndex = -1;
     state.selectedCategory = '';
@@ -3164,6 +3190,10 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
     state.disabledModules = [];
     state.page = 1;
     renderDetail();
+    if (kind === 'aid' && state.history?.type) {
+      const { since, until, preset, through } = state.history;
+      void loadHistory(since, until, preset, { type: '', through });
+    }
     showToast(t('web.filteredByIdToast', { key: kind || 'ID' }));
     if (typeof window !== 'undefined' && window.scrollTo) window.scrollTo({ top: 0, behavior: 'smooth' });
   }
@@ -3848,7 +3878,7 @@ select.channel-col-level.is-override{color:var(--cyan);background:var(--cyan-dim
 
     const idKind = params.get('idKind');
     const idVal = params.get('id');
-    if ((idKind === 'correlationId' || idKind === 'commandId') && idVal) {
+    if ((idKind === 'aid' || idKind === 'correlationId' || idKind === 'commandId') && idVal) {
       state.idFilter = { kind: idKind, value: idVal };
       state.search = '';
     } else {

@@ -2309,3 +2309,93 @@ test('keeps an account filter when that account leaves the loaded session page',
   expect(accountSelect.innerHTML).toContain('账号 A');
   expect(mount.innerHTML).toContain('web.accountOutsidePage');
 });
+
+test('operation view links only matching action, retry request IDs and command IDs across types', () => {
+  const channel = (sequence, fields) => ({
+    sequence, timestamp: sequence, type: 'channel.telemetry',
+    data: { category: '4G', level: 'info', message: 'command', data: fields },
+  });
+  const events = [
+    channel(1, { aid: 'op-1', correlationId: 'request-1' }),
+    channel(2, { aid: 'op-1', correlationId: 'request-2', attempt: 2 }),
+    { sequence: 3, timestamp: 3, type: 'network', data: { request: { headers: { 'X-Correlation-Id': 'request-2' } } } },
+    channel(4, { commandId: 'ble-1' }),
+    channel(5, { aid: 'op-1', commandId: 'ble-1', outcome: 'unconfirmed' }),
+    { sequence: 6, timestamp: 5, type: 'state', data: { message: 'nearby state' } },
+    channel(7, { aid: 'op-2', correlationId: 'request-2' }),
+  ];
+  const view = liveChannel(events, '');
+  view.state.idFilter = { kind: 'aid', value: 'op-1' };
+  view.state.sortOrder = 'asc';
+  view.refreshLogList();
+  expect(view.rows.map(row => row.id)).toEqual(['entry-1', 'entry-2', 'entry-3', 'entry-4', 'entry-5']);
+  expect(view.markup).toContain('data-filter-id="aid"');
+  view.appendLiveEvent(channel(8, { aid: 'op-1', correlationId: 'request-3', attempt: 3 }));
+  view.appendLiveEvent({ sequence: 9, timestamp: 9, type: 'network', data: { request: { headers: { 'x-correlation-id': 'request-3' } } } });
+  expect(view.rows.map(row => row.id)).toEqual(['entry-1', 'entry-2', 'entry-3', 'entry-4', 'entry-5', 'entry-8', 'entry-9']);
+});
+
+test('operation links stay within the selected live or history window', () => {
+  const operation = (sequence, commandId) => ({
+    sequence, timestamp: sequence, type: 'channel.vehicle',
+    data: { message: 'command.ble-frame', data: { aid: 'op-1', commandId } },
+  });
+  const frame = (sequence, cmdId) => ({
+    sequence, timestamp: sequence, type: 'channel.vehicle',
+    data: { message: 'frame.command', data: { cmdId } },
+  });
+  const view = liveChannel([operation(4, 'B2'), frame(5, 'B2'), frame(6, 'A1')], '');
+  view.state.idFilter = { kind: 'aid', value: 'op-1' };
+  view.state.sortOrder = 'asc';
+  view.refreshLogList();
+  expect(view.rows.map(row => row.id)).toEqual(['entry-4', 'entry-5']);
+
+  view.state.history = { events: [frame(3, 'B2'), frame(2, 'A1'), operation(1, 'A1')] };
+  view.refreshLogList();
+  expect(view.rows.map(row => row.id)).toEqual(['entry-1', 'entry-2']);
+  view.state.history = null;
+  view.refreshLogList();
+  expect(view.rows.map(row => row.id)).toEqual(['entry-4', 'entry-5']);
+});
+
+test('copy and shared links preserve the exact operation ID and chronological view', () => {
+  const copy = fn('copyPayload', 'copyButton', {
+    isRecord: value => value !== null && typeof value === 'object' && !Array.isArray(value),
+    eventIdentifiers: fn('eventIdentifiers', 'copyPayload'),
+  });
+  const aid = 'Op-1234';
+  expect(copy({ data: { data: { aid, correlationId: 'request-1' } } }, 'aid')).toBe(aid);
+  const state = { selectedType: '', idFilter: { kind: 'aid', value: aid }, sortOrder: 'asc' };
+  const serialize = fn('serializeViewParams', 'syncViewHash', { state, URLSearchParams, isChannelType: () => false });
+  const params = new URLSearchParams(serialize());
+  const restored = { selectedType: 'channel.vehicle', search: 'stale' };
+  const apply = fn('applyHashParams', 'applySameSessionHash', { state: restored, orderedTypes: Object.keys });
+  apply(params, { 'channel.vehicle': 1 });
+  expect(restored).toMatchObject({ ...state, search: '' });
+});
+
+test('selecting an operation opens chronological all-type view and reloads a type-limited history', () => {
+  const state = {
+    selectedType: 'channel.telemetry', history: { type: 'channel.telemetry', since: 10, until: 20, preset: 'custom', through: 42 },
+    search: '', page: 2,
+  };
+  const loadHistory = jest.fn();
+  const filter = fn('filterByIdentifier', 'findNewerDeviceSession', {
+    state, loadHistory, renderDetail: jest.fn(), showToast: jest.fn(), t: key => key, window: { scrollTo: jest.fn() },
+  });
+  filter('aid', 'op-1');
+  expect(state).toMatchObject({ selectedType: '', sortOrder: 'asc', idFilter: { kind: 'aid', value: 'op-1' }, page: 1 });
+  expect(loadHistory).toHaveBeenCalledWith(10, 20, 'custom', { type: '', through: 42 });
+});
+
+test('unconfirmed and timeout command outcomes do not count as confirmed failures', () => {
+  const isFailed = fn('isFailed', 'networkStatusLabel', {
+    isRecord: value => value !== null && typeof value === 'object' && !Array.isArray(value),
+    isChannelType: type => type.startsWith('channel.'),
+  });
+  const event = outcome => ({ type: 'channel.vehicle', severity: 'error', data: { level: 'error', data: { aid: 'op-1', verb: 'lock', outcome } } });
+  expect(isFailed(event('unconfirmed'))).toBe(false);
+  expect(isFailed(event('timeout'))).toBe(false);
+  expect(isFailed(event('failed'))).toBe(true);
+  expect(isFailed(event('rejected'))).toBe(true);
+});
